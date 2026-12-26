@@ -1,0 +1,27 @@
+// Ametralladora coaxial MG 34 de 7,92 mm del Panzer II. Unidades SI salvo donde se aclara.
+//
+// Fuentes:
+//   [1] https://en.wikipedia.org/wiki/K_bullet (masa, velocidad y perforación de la SmK)
+//   [2] https://en.wikipedia.org/wiki/Panzer_II (dotación de 2.250 cartuchos)
+(
+    name: "MG 34",
+    fire_rate: 900,
+    magazine: 150, // ESTIMADO: 15 bolsas de 150 dan los 2.250 cartuchos
+    dispersion: 0.9, // milirradianes. ESTIMADO
+    rounds: [
+        (
+            name: "SmK",
+            kind: Solid,
+            mass: 0.0115, // [1]
+            caliber: 0.00792,
+            muzzle_velocity: 785, // [1]
+            // ESTIMADO: algo más frenada que la bala común s.S., a la que se le atribuye un coeficiente G1 de 0,56.
+            form_factor: 0.52,
+            penetration: [(100, 10)],
+            explosive: 0,
+            tracer_range: Some(900), // ESTIMADO
+            self_destruct: None,
+            magazines: 15, // [2]
+        ),
+    ],
+)

@@ -1,0 +1,53 @@
+// Cañón automático 2 cm KwK 30 L/55 del Panzer II. Unidades SI salvo donde se aclara.
+//
+// Fuentes:
+//   [1] https://en.wikipedia.org/wiki/2_cm_KwK_30 (masas, velocidades, perforación, cadencia, trazadoras)
+//   Factores de forma: calculados para reproducir la caída de perforación publicada entre 100 y 500 m con la ley de
+//   De Marre. El de la explosiva se toma igual al de la Pzgr. 39 y llega a 2.000 m dentro del tiempo de su espoleta.
+(
+    name: "2 cm KwK 30",
+    fire_rate: 280, // [1]
+    magazine: 10,
+    dispersion: 0.5, // milirradianes. ESTIMADO: no encontré una tabla de dispersión de este cañón
+    rounds: [
+        (
+            name: "Pzgr. 39",
+            kind: Solid,
+            mass: 0.148, // [1]
+            caliber: 0.020,
+            muzzle_velocity: 780, // [1]
+            form_factor: 1.07,
+            penetration: [(100, 23), (500, 14)], // [1]
+            explosive: 0,
+            tracer_range: Some(1000), // la fuente se la asigna a otras variantes de 148 g
+            self_destruct: None,
+            magazines: 9, // ESTIMADO
+        ),
+        (
+            name: "Pzgr. 40",
+            kind: TungstenCore,
+            mass: 0.100, // [1]
+            caliber: 0.020,
+            muzzle_velocity: 1050, // [1]
+            form_factor: 1.10,
+            penetration: [(100, 40), (500, 20)], // [1]
+            explosive: 0,
+            tracer_range: Some(600), // [1]
+            self_destruct: None,
+            magazines: 3, // ESTIMADO
+        ),
+        (
+            name: "Sprgr. 39",
+            kind: Explosive,
+            mass: 0.115, // [1]
+            caliber: 0.020,
+            muzzle_velocity: 888, // [1]
+            form_factor: 1.07,
+            penetration: [],
+            explosive: 6.2, // gramos [1]
+            tracer_range: Some(2000), // hasta que se autodestruye
+            self_destruct: Some((5.5, 6.5)), // [1]
+            magazines: 6, // ESTIMADO
+        ),
+    ],
+)

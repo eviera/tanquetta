@@ -4,9 +4,10 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 y 2 hechas, y aspecto visual adelantado** (parte de la fase 7). El Panzer II se maneja por el desierto
-con físicas y choques; todavía no dispara. Emi pidió hacer el manejo antes que la balística. Sigue la fase 1, cuando Emi
-apruebe el manejo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+**Estado: fases 0, 1 y 2 hechas, y aspecto visual adelantado** (parte de la fase 7). El Panzer II se maneja por el desierto
+con físicas y choques, y el motor de balística está verificado, pero **todavía no conectado al juego: no se dispara**. Sigue
+la fase 3. Pendiente anotado por Emi: algo raro en cómo la torreta sigue el punto de mira; revisarlo al hacer el disparo.
+Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -225,8 +226,10 @@ perforación publicada entre 100 y 500 m con la ley de De Marre: **1,07 para la 
 - Validación independiente: con `i` = 1,07 la Sprgr. llega a 2.000 m en 6,1 s, dentro de los 5,5–6,5 s de su
   autodestrucción histórica.
 - Viento cruzado de 5 m/s: 3,7 m de desvío a 1.000 m (Pzgr. 39). Se va a notar mucho.
-- Coriolis a 35° N: 1,7 cm a 500 m y 13 cm a 1.200 m. Casi imperceptible con este cañón; va a importar con
+- Coriolis a 35° N: 1,6 cm a 500 m y 11 cm a 1.200 m. Casi imperceptible con este cañón; va a importar con
   calibres y distancias mayores.
+- Los tests de `crates/ballistics` reproducen todo esto con menos de 3 % de error. Para ver las tablas de tiro:
+  `cargo run -p ballistics --example tabla`.
 
 ## 7. Blindaje y daño
 
@@ -346,10 +349,10 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 - [x] **Fase 0. Base y riesgos.** Workspace, CI en macOS y Windows, Git LFS, Blender. Escena mínima con cielo y
       sombras. **Probar el control de Xbox One en la Mac y en Windows.**
       *Listo cuando:* la misma escena abre en las dos máquinas y se leen los sticks y gatillos.
-- [ ] **Fase 1. Balística.** Crate `ballistics`, datos de munición y tablas de tiro.
+- [x] **Fase 1. Balística.** Crate `ballistics`, datos de munición y tablas de tiro.
       *Listo cuando:* los tests reproducen la sección 6 con error menor al 3 %.
 - [x] **Fase 2. Manejo y cámara.** Suspensión, orugas animadas, torreta, cámara, controles y choques. *Hecha antes que la 1.*
-      *Listo cuando:* se maneja bien por terreno irregular con teclado y con control. **Falta que Emi lo pruebe.**
+      *Listo cuando:* se maneja bien por terreno irregular con teclado y con control. Probada por Emi con el control; quedan ajustes finos.
 - [ ] **Fase 3. Disparo.** Cañón, MG 34, cargadores, trazadoras e impactos.
       *Listo cuando:* se ve la parábola del proyectil y pega donde predice la tabla de tiro.
 - [ ] **Fase 4. Blindaje y daño.** Crate `armor`, mallas de blindaje, módulos, tripulación y HUD.
