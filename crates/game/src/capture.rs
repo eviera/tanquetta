@@ -10,7 +10,8 @@
 //! `--fire arma,segundos` mantiene el gatillo: 0, 1 y 2 son las municiones del cañón y 3 la ametralladora. Informa
 //! cada impacto. `--doom objetivo,final` condena un tanque (0 explosión, 1 munición que arde, 2 incendio, 3 sin tripulación)
 //! y `--incoming munición,cantidad` le tira al jugador desde adelante a la derecha. `--warmup cuadros` cambia la espera inicial.
-//! `--seed número` cambia el azar, que en las capturas es fijo. `--place x,z,orientación` lo coloca en otro punto del mapa.
+//! `--seed número` cambia el azar, que en las capturas es fijo. `--sight distancia` mira por la TZF 4, con 0 para la
+//! distancia estimada. `--place x,z,orientación` lo coloca en otro punto del mapa.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
 use std::path::PathBuf;
@@ -26,8 +27,9 @@ use bevy::{
 
 use crate::{
     camera::{self, FixedView, Orbit},
-    controls::{self, Player},
+    controls::{self, CameraInput, Player},
     damage::{Damage, Dying},
+    sight::Sight,
     terrain::Terrain,
     vehicle::{Driver, Turret, VehicleState},
     weapons::{Armament, Dice, Impact, Projectile, Trigger},
@@ -66,6 +68,8 @@ pub struct CapturePlugin {
     incoming: Option<(usize, u32)>,
     fire: Option<(usize, f32)>,
     seed: Option<u64>,
+    /// Entra a la mira con esta distancia; 0 deja la estimada.
+    sight: Option<f32>,
     pub colliders: bool,
 }
 
@@ -86,6 +90,7 @@ impl CapturePlugin {
             look: values("--look").map(numbers).find(|n| n.len() == 2).map(|n| Vec2::new(n[0], n[1])),
             doom: values("--doom").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1] as usize)),
             incoming: values("--incoming").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1] as u32)),
+            sight: values("--sight").find_map(|text| text.parse().ok()),
             seed: values("--seed").find_map(|text| text.parse().ok()),
             fire: values("--fire").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1])),
             colliders: args.iter().any(|arg| arg == "--colliders"),
@@ -123,6 +128,7 @@ impl Plugin for CapturePlugin {
             .add_systems(PreUpdate, scripted_drive.after(controls::drive))
             .add_systems(PreUpdate, scripted_fire.after(controls::shoot))
             .add_systems(Update, (aim_at_target.after(camera::aim), report_impacts, doom, incoming))
+            .add_systems(PreUpdate, scripted_sight.after(controls::shoot))
             .add_systems(PostStartup, place_player);
         if let Some(seed) = self.seed {
             app.insert_resource(Dice(seed));
@@ -197,13 +203,27 @@ fn scripted_fire(
     }
 }
 
+/// Entra a la mira un rato antes de la primera captura, cuando la torreta ya apunta.
+fn scripted_sight(capture: Res<CapturePlugin>, mut frame: Local<u32>, mut input: ResMut<CameraInput>, mut sight: ResMut<Sight>) {
+    let Some(range) = capture.sight else { return };
+    *frame += 1;
+    input.sight |= *frame == capture.warmup - 60;
+    if *frame > capture.warmup - 60 && range > 0.0 {
+        sight.range = range;
+    }
+}
+
 fn aim_at_target(
     capture: Res<CapturePlugin>,
+    sight: Res<Sight>,
     cast: Res<Cast>,
     places: Query<&Transform, Without<Orbit>>,
     mut orbit: Single<&mut Orbit>,
     mut player: Query<&mut Turret, With<Player>>,
 ) {
+    if sight.active {
+        return;
+    }
     if let Some(look) = capture.look {
         (orbit.yaw, orbit.pitch) = (look.x.to_radians(), look.y.to_radians());
     }

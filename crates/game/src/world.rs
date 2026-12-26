@@ -5,8 +5,8 @@ use bevy::{
     camera::Exposure,
     core_pipeline::tonemapping::Tonemapping,
     light::{
-        Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, SunDisk,
-        atmosphere::ScatteringMedium, light_consts::lux,
+        Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap,
+        SunDisk, atmosphere::ScatteringMedium, light_consts::lux,
     },
     pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion},
     post_process::bloom::Bloom,
@@ -58,8 +58,7 @@ fn spawn_sky_and_camera(mut commands: Commands, mut mediums: ResMut<Assets<Scatt
             illuminance: lux::RAW_SUNLIGHT,
             ..default()
         },
-        CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 11.0, maximum_distance: 420.0, ..default() }
-            .build(),
+        sun_shadows(false),
         Transform::from_xyz(-0.75, 0.62, 0.50).looking_at(Vec3::ZERO, Vec3::Y),
         SunDisk::EARTH,
     ));
@@ -77,6 +76,12 @@ fn spawn_sky_and_camera(mut commands: Commands, mut mediums: ResMut<Assets<Scatt
         TemporalAntiAliasing::default(),
         ScreenSpaceAmbientOcclusion::default(),
     ));
+}
+
+/// Hasta dónde llegan las sombras. Por la mira se ve un campo angosto y lejano: se reparten sobre más distancia.
+pub fn sun_shadows(through_sight: bool) -> CascadeShadowConfig {
+    let (first_cascade_far_bound, maximum_distance) = if through_sight { (90.0, 1300.0) } else { (11.0, 420.0) };
+    CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound, maximum_distance, ..default() }.build()
 }
 
 fn spawn_tanks(

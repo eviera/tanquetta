@@ -1,7 +1,7 @@
 //! Controles del jugador: teclado, mouse y control de Xbox. Toda la asignación de botones está en este archivo.
 
 use bevy::{
-    input::mouse::AccumulatedMouseMotion,
+    input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
@@ -21,6 +21,12 @@ pub struct CameraInput {
     /// Giro (positivo a la izquierda) y elevación (positivo hacia abajo), en radianes.
     pub look: Vec2,
     pub recenter: bool,
+    /// Entra o sale de la mira.
+    pub sight: bool,
+    /// Lo mismo que `look`, a la velocidad que hace falta mirando por la mira.
+    pub fine: Vec2,
+    /// Puntos que se mueve el dial de distancia.
+    pub range: i32,
 }
 
 /// Pide enderezar el tanque si quedó volcado.
@@ -33,7 +39,7 @@ impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CameraInput>()
             .add_message::<ResetTank>()
-            .add_systems(PreUpdate, (drive, look, shoot, grab_cursor).chain().after(bevy::input::InputSystems));
+            .add_systems(PreUpdate, (drive, look, use_sight, shoot, grab_cursor).chain().after(bevy::input::InputSystems));
     }
 }
 
@@ -43,6 +49,14 @@ const STICK_SPEED: f32 = 2.6;
 const KEY_SPEED: f32 = 1.6;
 /// Velocidad de la mira hacia arriba y hacia abajo, respecto de la de los costados, con el stick y las teclas.
 const VERTICAL: f32 = 0.4;
+
+/// Por la mira todo se ve más cerca y la torreta va a manivela: el stick a fondo apenas supera su velocidad real.
+const FINE_MOUSE: f32 = 0.0009;
+const FINE_STICK: f32 = 0.28;
+const FINE_KEY: f32 = 0.10;
+/// Segundos hasta que se repite el dial al mantenerlo apretado, y entre repeticiones.
+const DIAL_WAIT: f32 = 0.35;
+const DIAL_REPEAT: f32 = 0.09;
 
 fn axis(keys: &ButtonInput<KeyCode>, plus: KeyCode, minus: KeyCode) -> f32 {
     keys.pressed(plus) as i8 as f32 - keys.pressed(minus) as i8 as f32
@@ -120,18 +134,62 @@ fn look(
 ) {
     let dt = time.delta_secs();
     *camera = CameraInput::default();
-    camera.look += Vec2::new(axis(&keys, KeyCode::KeyA, KeyCode::KeyD), axis(&keys, KeyCode::KeyS, KeyCode::KeyW) * VERTICAL)
-        * KEY_SPEED
-        * dt;
+    let arrows = Vec2::new(axis(&keys, KeyCode::KeyA, KeyCode::KeyD), axis(&keys, KeyCode::KeyS, KeyCode::KeyW) * VERTICAL);
+    camera.look += arrows * KEY_SPEED * dt;
+    camera.fine += arrows * FINE_KEY * dt;
     if cursor.iter().any(|cursor| cursor.grab_mode != CursorGrabMode::None) {
-        camera.look += Vec2::new(-motion.delta.x, motion.delta.y) * MOUSE_SENSITIVITY;
+        let motion = Vec2::new(-motion.delta.x, motion.delta.y);
+        camera.look += motion * MOUSE_SENSITIVITY;
+        camera.fine += motion * FINE_MOUSE;
     }
     camera.recenter = keys.just_pressed(KeyCode::KeyC);
     for gamepad in &gamepads {
         let stick = look_stick(gamepad.right_stick());
-        camera.look += Vec2::new(-stick.x, -stick.y) * STICK_SPEED * dt;
+        camera.look -= stick * STICK_SPEED * dt;
+        camera.fine -= stick * FINE_STICK * dt;
         camera.recenter |= gamepad.just_pressed(GamepadButton::RightThumb);
     }
+}
+
+/// Botones de la mira: entrar, salir y poner la distancia.
+#[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
+fn use_sight(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    scroll: Res<AccumulatedMouseScroll>,
+    gamepads: Query<&Gamepad>,
+    mut held: Local<f32>,
+    mut wheel: Local<f32>,
+    mut camera: ResMut<CameraInput>,
+) {
+    let tapped = |button| gamepads.iter().any(|gamepad| gamepad.just_pressed(button));
+    let pressed = |button| gamepads.iter().any(|gamepad| gamepad.pressed(button));
+    camera.sight =
+        tapped(GamepadButton::LeftTrigger2) || buttons.just_pressed(MouseButton::Right) || keys.just_pressed(KeyCode::KeyQ);
+
+    let farther = keys.pressed(KeyCode::KeyX) || pressed(GamepadButton::DPadUp);
+    let nearer = keys.pressed(KeyCode::KeyZ) || pressed(GamepadButton::DPadDown);
+    let way = farther as i32 - nearer as i32;
+    if way == 0 {
+        *held = 0.0;
+    } else {
+        // Un toque mueve un punto; mantenerlo, sigue.
+        if *held == 0.0 {
+            camera.range += way;
+        }
+        *held += time.delta_secs().max(1e-4);
+        if *held > DIAL_WAIT + DIAL_REPEAT {
+            *held -= DIAL_REPEAT;
+            camera.range += way;
+        }
+    }
+    *wheel += match scroll.unit {
+        MouseScrollUnit::Line => scroll.delta.y,
+        MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
+    };
+    camera.range += *wheel as i32;
+    *wheel = wheel.fract();
 }
 
 pub fn shoot(
@@ -238,6 +296,22 @@ mod tests {
         let trigger = app.world().get::<Trigger>(tank).unwrap();
         assert!(trigger.main && trigger.coaxial && !trigger.reload);
         assert_eq!(trigger.cycle, 1);
+    }
+
+    /// Un toque de L2 pide la mira una sola vez, aunque se lo mantenga apretado, y la cruceta mueve el dial.
+    #[test]
+    fn left_trigger_and_cross_work_the_sight() {
+        let (mut app, _) = setup();
+        let mut gamepad = Gamepad::default();
+        gamepad.digital_mut().press(GamepadButton::LeftTrigger2);
+        gamepad.digital_mut().press(GamepadButton::DPadUp);
+        let gamepad = app.world_mut().spawn(gamepad).id();
+        app.world_mut().run_system_cached(use_sight).unwrap();
+        let input = app.world().resource::<CameraInput>();
+        assert!(input.sight && input.range == 1);
+        app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().clear();
+        app.world_mut().run_system_cached(use_sight).unwrap();
+        assert!(!app.world().resource::<CameraInput>().sight);
     }
 
     #[test]

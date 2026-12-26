@@ -7,6 +7,7 @@ use crate::{
     controls::{CameraInput, Player},
     noise::fbm,
     physics::Layer,
+    sight::{self, Sight, angles},
     terrain::Terrain,
     vehicle::{
         Tank, Turret, VehicleState,
@@ -56,7 +57,7 @@ pub fn aim_direction(view: &Transform) -> Vec3 {
 }
 
 /// Cuánto sube (positivo) o baja el plano del casco hacia donde mira la cámara, en radianes.
-fn hull_slope(hull: Quat, yaw: f32) -> f32 {
+pub fn hull_slope(hull: Quat, yaw: f32) -> f32 {
     let up = hull * Vec3::Y;
     let ahead = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
     // Con el tanque volcado no hay plano que valga.
@@ -73,11 +74,27 @@ fn pitch_limits((lowest, highest): (f32, f32), slope: f32) -> (f32, f32) {
 #[derive(Resource, Default)]
 pub struct Shake(pub f32);
 
+/// Todo lo que ubica la cámara en este cuadro. Lo que se dibuja según la vista va después.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CameraSet;
+
 pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Shake>().add_systems(Update, (follow, aim).chain());
+        app.init_resource::<Shake>()
+            .init_resource::<Sight>()
+            .add_systems(Update, (sight::toggle, follow, aim, sight::look_through).chain().in_set(CameraSet));
+    }
+}
+
+/// Acomoda la cámara en tercera persona para que la mira quede sobre un punto.
+pub fn orbit_towards(orbit: &mut Orbit, tank: Vec3, point: Vec3) {
+    // La cámara se corre al girar, así que se corrige unas veces.
+    for _ in 0..4 {
+        let backward = Quat::from_euler(EulerRot::YXZ, orbit.yaw, -orbit.pitch, 0.0) * Vec3::Z;
+        let (yaw, pitch) = angles(point - (tank + Vec3::Y * FOCUS_HEIGHT + backward * orbit.distance));
+        (orbit.yaw, orbit.pitch) = (yaw, AIM_LIFT - pitch);
     }
 }
 
@@ -92,6 +109,7 @@ pub fn follow(
     time: Res<Time>,
     input: Res<CameraInput>,
     fixed: Option<Res<FixedView>>,
+    sight: Res<Sight>,
     terrain: Res<Terrain>,
     spatial: SpatialQuery,
     player: Query<(Entity, &VehicleState, &Tank), With<Player>>,
@@ -99,6 +117,9 @@ pub fn follow(
     mut shake: ResMut<Shake>,
     camera: Single<(&mut Orbit, &mut Follow, &mut Transform)>,
 ) {
+    if sight.active {
+        return;
+    }
     let dt = time.delta_secs();
     let (mut orbit, mut follow, mut transform) = camera.into_inner();
     let Ok((player, state, Tank(spec))) = player.single() else { return };
@@ -167,12 +188,13 @@ pub fn follow(
 /// La torreta del jugador busca el punto que está debajo de la mira.
 pub fn aim(
     fixed: Option<Res<FixedView>>,
+    sight: Res<Sight>,
     spatial: SpatialQuery,
     camera: Single<(&Transform, &Follow), With<Orbit>>,
     bodies: Query<&ColliderOf>,
     mut player: Query<(Entity, &mut Turret), With<Player>>,
 ) {
-    if fixed.is_some() {
+    if fixed.is_some() || sight.active {
         return;
     }
     let (view, follow) = *camera;
@@ -237,7 +259,7 @@ mod tests {
         app.update();
         for frame in 0..90 {
             let look = if frame < 20 { Vec2::new(0.01, -0.02) } else { Vec2::ZERO };
-            app.insert_resource(CameraInput { look, recenter: frame == 0 });
+            app.insert_resource(CameraInput { look, recenter: frame == 0, ..default() });
             app.update();
         }
         let orbit = app.world().get::<Orbit>(camera).unwrap();

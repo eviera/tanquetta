@@ -22,3 +22,4 @@ faldones laterales de posguerra. Los autores originales no avalan estos cambios.
 
 - Imágenes e iconos de las municiones (`textures/hud/*`): hechos para el juego con `tools/blender/build_ammo_icons.py` y
   `tools/textures/build_hud_icons.py`. CC0.
+- Mira (`textures/hud/sight_*`): dibujada para el juego con `tools/textures/build_sight.py`. CC0. Fuentes en el script.

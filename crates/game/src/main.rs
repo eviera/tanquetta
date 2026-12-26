@@ -8,6 +8,7 @@ mod hud;
 mod noise;
 mod physics;
 mod scatter;
+mod sight;
 mod tank;
 mod terrain;
 mod vehicle;
@@ -85,7 +86,7 @@ fn main() {
     )
     .add_systems(Update, (toggle_colliders, limit_colliders.run_if(on_timer(Duration::from_millis(500))), reset_tank));
     if capture.as_ref().is_none_or(|capture| capture.shows_game()) {
-        app.add_plugins((hud::HudPlugin, damage::bar::BarPlugin));
+        app.add_plugins((hud::HudPlugin, sight::SightHudPlugin, damage::bar::BarPlugin));
     }
     if let Some(capture) = capture {
         app.add_plugins(capture);

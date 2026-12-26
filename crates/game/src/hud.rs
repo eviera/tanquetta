@@ -5,8 +5,9 @@ use ballistics::Shot;
 use bevy::prelude::*;
 
 use crate::{
-    camera::{aim, aim_direction},
+    camera::{CameraSet, aim_direction},
     controls::Player,
+    sight::Sight,
     vehicle::{Tank, Turret, VehicleState},
     weapons::{Armament, Weather, gun::Gun, muzzles, projectile::Scene},
 };
@@ -23,6 +24,9 @@ struct Slot(usize);
 struct SlotReady(usize);
 #[derive(Component)]
 struct SlotCount(usize);
+/// Fila de recuadros.
+#[derive(Component)]
+struct SlotRow;
 /// A dónde se quiere apuntar.
 #[derive(Component)]
 struct Crosshair;
@@ -37,6 +41,7 @@ Cámara y torreta: mouse (clic para capturarlo, Esc lo libera) o W A S D / stick
 Disparar lo elegido: clic o Espacio / RT     Recargar: R / X
 Elegir: 1, 2, 3, 4 / LB o cruceta ← →
 Ametralladora sin elegirla: F / RB
+Mira: L2 o clic derecho o Q (entrar y salir)     Distancia: cruceta ↑ ↓, rueda o Z / X
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista
@@ -59,7 +64,7 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, (spawn_hud, spawn_slots))
-            .add_systems(Update, (update_dashboard, update_slots, toggle_help, place_markers.after(aim)));
+            .add_systems(Update, (update_dashboard, update_slots, toggle_help, (make_room, place_markers).after(CameraSet)));
     }
 }
 
@@ -124,16 +129,42 @@ fn toggle_help(keys: Res<ButtonInput<KeyCode>>, mut help: Single<&mut Visibility
     }
 }
 
+/// Por la mira solo quedan los aparatos de puntería: se va la ayuda y los recuadros pasan al costado, fuera del círculo.
+#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
+fn make_room(sight: Res<Sight>, mut nodes: Query<(&mut Node, Has<SlotRow>), Or<(With<SlotRow>, With<Help>)>>) {
+    if !sight.is_changed() {
+        return;
+    }
+    for (mut node, slots) in &mut nodes {
+        let mut wanted = node.clone();
+        if slots {
+            (wanted.flex_direction, wanted.width, wanted.right) = match sight.active {
+                true => (FlexDirection::Column, auto(), px(14)),
+                false => (FlexDirection::Row, percent(100), auto()),
+            };
+            wanted.row_gap = px(6);
+        } else {
+            wanted.display = if sight.active { Display::None } else { Display::Flex };
+        }
+        node.set_if_neq(wanted);
+    }
+}
+
 /// Ubica la mira y la marca del cañón. Esta última muestra dónde pegaría el tiro: calcula la trayectoria entera.
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 fn place_markers(
     fixed: Res<Time<Fixed>>,
+    sight: Res<Sight>,
     mut scene: Scene,
     weather: Res<Weather>,
     player: Query<(Entity, &Tank, &Turret, &Armament, &Transform, &LinearVelocity), With<Player>>,
     camera: Single<(&Camera, &Transform)>,
     mut markers: Query<(&mut Node, &mut Visibility, Has<GunMarker>), Or<(With<GunMarker>, With<Crosshair>)>>,
 ) {
+    if sight.active {
+        markers.iter_mut().for_each(|(_, mut visibility, _)| *visibility = Visibility::Hidden);
+        return;
+    }
     let (camera, view) = *camera;
     let lens = GlobalTransform::from(*view);
     let Ok((tank, Tank(spec), turret, armament, transform, velocity)) = player.single() else { return };
@@ -171,14 +202,17 @@ fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
         )
     };
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            bottom: px(14),
-            justify_content: JustifyContent::Center,
-            column_gap: px(6),
-            ..default()
-        })
+        .spawn((
+            SlotRow,
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                bottom: px(14),
+                justify_content: JustifyContent::Center,
+                column_gap: px(6),
+                ..default()
+            },
+        ))
         .with_children(|row| {
             for (i, (file, name, icon)) in SLOTS.into_iter().enumerate() {
                 row.spawn((

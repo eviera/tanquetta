@@ -38,7 +38,7 @@ impl Plugin for FatePlugin {
         app.add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| {
             commands.insert_resource(WreckModel(assets.load(GltfAssetLabel::Scene(0).from_asset("models/sherman_wreck.glb"))));
         })
-        .add_systems(Update, (smolder, perish, char, fade_lights).after(camera::follow));
+        .add_systems(Update, (smolder, perish, char, fade_lights).after(camera::CameraSet));
     }
 }
 

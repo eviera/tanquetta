@@ -18,8 +18,9 @@ use crate::vehicle::{
 use gun::Gun;
 pub use projectile::{Impact, Projectile, Surface};
 
-/// Distancia a la que se cruzan la ametralladora y el cañón, en metros. ESTIMADO.
-const CONVERGENCE: f32 = 300.0;
+/// Distancia a la que se cruzan la ametralladora y el cañón, en metros. ESTIMADO: así el desvío respecto de la mira no pasa
+/// de 60 cm en toda la escala.
+const CONVERGENCE: f32 = 800.0;
 /// Cuánto se espera después de recorrer las opciones antes de tocar el cargador, en segundos.
 const SETTLE: f64 = 0.35;
 
@@ -92,13 +93,15 @@ pub struct Armament {
     slot: usize,
     /// Segundos hasta cambiar de verdad el cargador, para poder pasar de largo por las opciones.
     settle: f64,
+    /// Distancia puesta en la mira. Sin mira, el artillero usa la del blanco.
+    pub sight: Option<f64>,
 }
 
 impl Armament {
     pub fn panzer_ii() -> Self {
         let environment = Environment::default();
         let cannon = Gun::new(Weapon::kwk_30(), &environment);
-        Self { cannon, coaxial: Gun::new(Weapon::mg_34(), &environment), slot: 0, settle: 0.0 }
+        Self { cannon, coaxial: Gun::new(Weapon::mg_34(), &environment), slot: 0, settle: 0.0, sight: None }
     }
 
     pub fn slot(&self) -> usize {
@@ -188,7 +191,7 @@ fn lay_guns(mut tanks: Query<(&Armament, &Position, &mut Turret)>) {
     for (armament, position, mut turret) in &mut tanks {
         let Some(target) = turret.target else { continue };
         let table = armament.active().table();
-        let range = (target.distance(position.0) as f64).min(table.max_range());
+        let range = armament.sight.unwrap_or(target.distance(position.0) as f64).min(table.max_range());
         turret.superelevation = table.at(range).map_or(0.0, |solution| solution.elevation as f32);
     }
 }

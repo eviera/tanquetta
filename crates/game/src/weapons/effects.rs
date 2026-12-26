@@ -38,7 +38,7 @@ impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Particles>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (emit, animate, draw).chain().after(camera::follow));
+            .add_systems(Update, (emit, animate, draw).chain().after(camera::CameraSet));
     }
 }
 

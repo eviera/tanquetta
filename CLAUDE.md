@@ -4,9 +4,9 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 4 hechas, y adelantadas** la barra de daño y la destrucción (fase 6) y el aspecto visual (fase 7). El
-Panzer II se maneja, dispara con balística real y **los Sherman reciben daño por zona, se incendian y explotan**. La fase 4
-espera la prueba de Emi. Sigue la fase 5. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+**Estado: fases 0 a 5 hechas, y adelantadas** la barra de daño y la destrucción (fase 6) y el aspecto visual (fase 7). El
+Panzer II se maneja, dispara con balística real, **apunta por la mira TZF 4** y los Sherman reciben daño por zona, se incendian
+y explotan. La fase 5 espera la prueba de Emi. Sigue la fase 6. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -104,6 +104,7 @@ cargo run -p game --release             # jugar
 cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
     # sin --view muestra lo que ve el jugador; repetible: --view objetivo,giro,inclinación,distancia (grados y metros; 0 = Panzer)
     # --drive acelerador,dirección,segundos maneja solo; --aim, --look y --fire apuntan y disparan; más opciones en capture.rs
+    # --sight distancia mira por la TZF 4 (0 = distancia estimada)
     # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación); --incoming le tira al jugador
 cargo test --workspace                  # tests, incluye validación balística
 cargo clippy --workspace --all-targets -- -D warnings
@@ -282,14 +283,18 @@ amarillo, dónde pegaría el tiro ahora (se calcula la trayectoria entera, con l
 artillero corrige solo la caída, con la tabla de tiro. El punto blanco está más arriba que el centro de la pantalla: así el
 tanque no lo tapa y con la cámara en su lugar se apunta a lo lejos.
 
-**Mira TZF 4:** vista monocular circular con 2,5 aumentos y 25° de campo, retícula de triángulos y escala de
-distancia. El jugador **elige la distancia** (0 a 1.200 m) y la elevación sale de la tabla de tiro de la munición
-cargada, calculada con el mismo integrador. Medir la distancia y calcular la anticipación quedan a su cargo.
-La mira y el cañón no están en el mismo punto: se simula el paralaje. El dibujo exacto de la retícula y de su
-escala se verifica con fotos o manuales antes de la fase 5.
+**Mira TZF 4** (`sight.rs`): se entra y se sale con un toque, no hace falta mantener nada apretado (pedido de Emi). Vista
+circular con 2,5 aumentos y 25° de campo, fija al cañón: se mueve a la velocidad de la manivela. Se apunta con la **punta del
+triángulo grande**. El jugador **pone la distancia** (0 a 1.200 m, de a 50): el disco gira hasta que el número queda bajo el
+puntero, el triángulo baja y el cañón sube lo que dice la tabla de tiro. Al entrar, la distancia ya viene estimada; corregirla y
+calcular la anticipación quedan a su cargo. La mira está unos 30 cm a la derecha del cañón y paralela a él: ese corrimiento se simula.
 
-2,5 aumentos es lo histórico, pero es poco zoom. Si no alcanza para apuntar lejos, se agrega un nivel extra
-opcional que no sea el predeterminado.
+**La retícula es una reconstrucción.** No apareció un dibujo de la TZF 4: el mecanismo y la disposición son los de la TZF 5b, del
+mismo fabricante. La escala hasta 1.200 m para las dos armas sí es de la TZF 4. La separación de los triángulos (8 milésimas) es
+`ESTIMADA`. La dibuja `tools/textures/build_sight.py`. Si aparece un dibujo original, reemplaza a esta.
+
+2,5 aumentos es lo histórico, pero es poco zoom: a 800 m un Sherman es más chico que el triángulo. Si a Emi no le alcanza, se
+agrega un nivel extra opcional que no sea el predeterminado.
 
 **Torreta fija al doblar:** aunque el casco gire, sigue apuntando al mismo lugar. Es una ayuda de juego pedida por Emi, no
 histórica (`holds_aim` en la ficha). Para llegar a un blanco nuevo sí gira a su velocidad real.
@@ -307,7 +312,7 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Girar cámara / apuntar | Mouse, o W A S D | Stick derecho |
 | Disparar lo elegido | Clic izquierdo o Espacio | RT |
 | Disparar la MG 34 sin elegirla | F | RB |
-| Mira con zoom | Clic derecho (mantener) o Q (alternar) | LT (mantener) |
+| Entrar a la mira y salir | Clic derecho o Q | LT (L2) |
 | Elegir | 1 Pzgr. 39 · 2 Pzgr. 40 · 3 Sprgr. · 4 MG 34 | LB (siguiente) o cruceta ← → |
 | Recargar | R | X |
 | Distancia de la mira (solo con la mira puesta) | Rueda, o Z / X | Cruceta ↑ ↓ |
@@ -317,8 +322,8 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Ayuda / formas de choque | H / F3 | – |
 | Liberar el mouse (y, más adelante, pausa) | Esc | Menú |
 
-La cámara en tercera persona **no tiene zoom**: el zoom es entrar al modo mira (fase 5), donde se ven solo los aparatos de puntería.
-La mira y la pausa llegan con su fase. Se puede jugar entero sin mouse.
+La cámara en tercera persona **no tiene zoom**: el zoom es entrar a la mira, donde se ven solo los aparatos de puntería.
+La pausa llega con su fase. Se puede jugar entero sin mouse.
 No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ## 9. Mundo, enemigos y presentación
@@ -370,6 +375,7 @@ blender -b --factory-startup --python tools/blender/build_scatter.py -- DESCARGA
 python tools/textures/build_terrain.py DESCARGAS_POLY_HAVEN TRABAJO
 blender -b --factory-startup --python tools/blender/build_ammo_icons.py
 python tools/textures/build_hud_icons.py
+python tools/textures/build_sight.py
 ```
 
 ## 10. Plan de trabajo
@@ -385,9 +391,9 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* se maneja bien por terreno irregular con teclado y con control. Probada por Emi con el control; quedan ajustes finos.
 - [x] **Fase 3. Disparo.** Cañón, MG 34, cargadores, trazadoras e impactos.
       *Listo cuando:* se ve la parábola del proyectil y pega donde predice la tabla de tiro.
-- [x] **Fase 4. Blindaje y daño.** Crate `armor`, placas, módulos, tripulación, marcas y HUD. Falta que Emi la pruebe.
+- [x] **Fase 4. Blindaje y daño.** Crate `armor`, placas, módulos, tripulación, marcas y HUD. Aprobada por Emi.
       *Listo cuando:* los tests cubren cada zona del Sherman con cada munición.
-- [ ] **Fase 5. Mira TZF 4.** Vista óptica, retícula, distancia, paralaje.
+- [x] **Fase 5. Mira TZF 4.** Vista óptica, retícula, distancia, paralaje. Falta que Emi la pruebe.
       *Listo cuando:* con la distancia correcta se le pega a un Sherman quieto a 800 m.
 - [ ] **Fase 6. Sherman y barra de daño.** 2 quietos y 2 en recorrido aleatorio, integridad, barra, explosión, sonidos
       básicos, victoria y reinicio.
@@ -422,6 +428,8 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
   <https://ww2-weapons.com/panzer-ii> (chapas agregadas) y <https://ww2db.com/vehicle_spec.php?q=c257> (techo y piso)
 - KwK 30, munición y perforación: <https://en.wikipedia.org/wiki/2_cm_KwK_30>
 - Miras alemanas (TM-E 30-451, 1945): <https://lonesentry.com/blog/german-tank-and-armored-car-sights.html>
+- Retícula: <https://panzerworld.com/german-armor-optics> y, sobre la TZF 5b,
+  <https://lonesentry.com/articles/ttt08/coaxial-sighting-telescope.html>
 - Sherman M4A1: <https://afvdatabase.com/usa/m4sherman.html>
 - Cañón M3 de 75 mm: <https://www.theshermantank.com/wp-content/uploads/M3-gun-Data.pdf>
 - Bala SmK: <https://en.wikipedia.org/wiki/K_bullet>

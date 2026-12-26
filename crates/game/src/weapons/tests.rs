@@ -9,9 +9,11 @@ use bevy::{math::DVec3, prelude::*, time::TimeUpdateStrategy};
 
 use super::{projectile::ricochet, *};
 use crate::{
-    controls::Player,
+    camera::{Follow, Orbit, Shake, aim_direction},
+    controls::{CameraInput, Player},
     damage::{Damage, DamagePlugin, Dying, part_of},
     physics::{PhysicsCorePlugin, TICK_RATE, ground_layers},
+    sight::{Sight, look_through, toggle},
     vehicle::{Driver, VehiclePlugin, spawn_body},
 };
 
@@ -30,6 +32,10 @@ impl Range {
         app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin))
             .add_plugins((PhysicsCorePlugin, VehiclePlugin, WeaponsPlugin, DamagePlugin))
             .init_resource::<Log>()
+            .init_resource::<Sight>()
+            .init_resource::<Shake>()
+            .init_resource::<CameraInput>()
+            .add_systems(Update, (toggle, look_through).chain())
             .add_systems(Update, |mut impacts: MessageReader<Impact>, mut log: ResMut<Log>| {
                 log.0.extend(impacts.read().cloned());
             })
@@ -318,4 +324,86 @@ fn model_parts_are_recognised_by_name() {
     assert_eq!(part_of("Link_L_012"), Some((Part::Track, Some(Side::Left))));
     assert_eq!(part_of("Wheel_R3"), Some((Part::Wheel, Some(Side::Right))));
     assert_eq!(part_of("Material.001"), None);
+}
+
+/// Entra a la mira apuntando a un lugar, con una distancia puesta, y tira. Devuelve dónde pegó.
+fn through_the_sight(distance: f32, dial: f32, round: usize, tilt: f32) -> (Range, Impact) {
+    let mut range = Range::new(distance, tilt);
+    range.app.world_mut().entity_mut(range.tank).insert(Player);
+    range.app.world_mut().spawn((Orbit { yaw: 0.0, pitch: 0.2, distance: 10.0 }, Follow::default(), Transform::default()));
+    let target = Vec3::new(3.0, 4.0, -distance);
+    let mut tank = range.app.world_mut().entity_mut(range.tank);
+    tank.get_mut::<Turret>().unwrap().target = Some(target);
+    tank.get_mut::<Trigger>().unwrap().select = Some(round);
+    range.run(5.0);
+    range.app.insert_resource(CameraInput { sight: true, ..default() });
+    range.app.update();
+    range.app.insert_resource(CameraInput::default());
+    let mut sight = range.app.world_mut().resource_mut::<Sight>();
+    assert!(sight.active);
+    assert!((sight.range - distance).abs() <= 25.0 || distance > 1200.0, "estimó {} m", sight.range);
+    sight.range = dial;
+    range.run(3.0);
+    range.pull(true, false);
+    range.run(0.05);
+    range.pull(false, false);
+    range.run(4.0);
+    let impact = range.app.world().resource::<Log>().0[0].clone();
+    (range, impact)
+}
+
+/// Lo que define la fase 5: con la distancia correcta se le pega a un Sherman a 800 m; con una equivocada, no.
+#[test]
+fn the_right_range_hits_a_sherman_at_800_metres() {
+    let off = |distance, dial, round, tilt| {
+        let impact = through_the_sight(distance, dial, round, tilt).1;
+        impact.point - Vec3::new(3.0, 4.0, -distance)
+    };
+    for (round, name) in ["Pzgr. 39", "Pzgr. 40", "Sprgr. 39", "MG 34"].into_iter().enumerate() {
+        for distance in [100.0, 400.0, 800.0] {
+            let miss = off(distance, distance, round, 0.0);
+            println!("{name} a {distance} m: {:+.2} m de costado y {:+.2} m de alto", miss.x, miss.y);
+            // La mira está a 30 cm del cañón y paralela a él: ese corrimiento queda.
+            assert!(miss.x.abs() < 0.9 && miss.y.abs() < 0.5, "{name} a {distance} m: {miss}");
+        }
+    }
+    let near = through_the_sight(100.0, 100.0, 0, 0.0).1.point.x - 3.0;
+    assert!((-0.40..-0.20).contains(&near), "corrimiento {near}");
+    // El Sherman mide 2,7 m de alto.
+    assert!(off(800.0, 600.0, 0, 0.0).y < -2.0 && off(800.0, 1000.0, 0, 0.0).y > 2.0);
+}
+
+/// Al salir, la cámara queda mirando al mismo lugar y el artillero vuelve a estimar la distancia.
+#[test]
+fn leaving_the_sight_keeps_the_aim() {
+    let (mut range, _) = through_the_sight(400.0, 400.0, 0, 0.0);
+    range.app.insert_resource(CameraInput { sight: true, ..default() });
+    range.app.update();
+    let world = range.app.world_mut();
+    assert!(!world.resource::<Sight>().active && world.get::<Armament>(range.tank).unwrap().sight.is_none());
+    let place = *world.get::<Transform>(range.tank).unwrap();
+    let orbit = *world.query::<&Orbit>().single(world).unwrap();
+    let rotation = Quat::from_euler(EulerRot::YXZ, orbit.yaw, -orbit.pitch, 0.0);
+    let view = Transform::from_translation(place.translation + Vec3::Y * 2.1 + rotation * Vec3::Z * 10.0).with_rotation(rotation);
+    let ahead = aim_direction(&view);
+    let seen = view.translation + ahead * (-400.0 - view.translation.z) / ahead.z;
+    assert!((seen - Vec3::new(3.0, 4.0, -400.0)).length() < 0.6, "{seen}");
+}
+
+/// El stick mueve la mira parejo, sin pasar la velocidad de la manivela, y al soltarlo se detiene enseguida.
+#[test]
+fn the_sight_follows_the_stick_and_stops() {
+    let (mut range, _) = through_the_sight(400.0, 400.0, 0, 0.0);
+    let yaw = |range: &Range| range.app.world().get::<Turret>(range.tank).unwrap().yaw.to_degrees();
+    let start = yaw(&range);
+    for _ in 0..240 {
+        range.app.insert_resource(CameraInput { fine: Vec2::new(0.28 / TICK_RATE as f32, 0.0), ..default() });
+        range.app.update();
+    }
+    let turned = yaw(&range) - start;
+    range.app.insert_resource(CameraInput::default());
+    range.run(1.0);
+    let coasted = yaw(&range) - start - turned;
+    assert!((20.0..24.1).contains(&turned), "giró {turned}°");
+    assert!(coasted.abs() < 1.6, "siguió {coasted}°");
 }

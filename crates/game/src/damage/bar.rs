@@ -11,12 +11,14 @@ const HOLD: f32 = 2.6;
 const FADE: f32 = 0.9;
 /// Altura sobre el suelo del tanque, en metros.
 const HEIGHT: f32 = 3.7;
+/// Separación mínima con el centro del tanque, en puntos: de lejos, la barra no tiene que tapar el blanco.
+const CLEARANCE: f32 = 52.0;
 
 pub struct BarPlugin;
 
 impl Plugin for BarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (show, update).chain().after(camera::follow));
+        app.add_systems(Update, (show, update).chain().after(camera::CameraSet));
     }
 }
 
@@ -103,10 +105,12 @@ fn update(
             }
             continue;
         };
-        let Ok(position) = camera.world_to_viewport(&lens, place.translation + Vec3::Y * HEIGHT) else {
+        let on_screen = |height: f32| camera.world_to_viewport(&lens, place.translation + Vec3::Y * height).ok();
+        let (Some(mut position), Some(middle)) = (on_screen(HEIGHT), on_screen(HEIGHT * 0.4)) else {
             *visibility = Visibility::Hidden;
             continue;
         };
+        position.y = position.y.min(middle.y - CLEARANCE);
         *visibility = Visibility::Inherited;
         (node.left, node.top) = (px(position.x - SIZE.x / 2.0), px(position.y - SIZE.y / 2.0));
         back.0 = Color::srgba(0.05, 0.05, 0.05, 0.65 * alpha);

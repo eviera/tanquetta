@@ -6,6 +6,7 @@
 //   [2] https://www.historyofwar.org/articles/weapons_panzer_II_ausf_A_B_C.html (40 km/h)
 //   [3] https://ww2-weapons.com/panzer-ii (chapas adicionales de 20 mm adelante desde mayo de 1940)
 //   [4] https://tank-afv.com/ww2/germany/Panzer-II.php (blindaje base de 14,5 mm)
+//   [5] https://panzerworld.com/german-armor-optics, que cita los manuales alemanes de la época
 //   Medidas y posiciones de las ruedas: tomadas del modelo 3D, que coincide con las reales a menos del 1 %.
 (
     name: "Panzer II Ausf. C",
@@ -67,6 +68,8 @@
         barrel: (-0.25, 1.01, 0.035),
         // Boca de la MG 34, respecto del mismo eje.
         coaxial: Some((0.326, -0.03, -0.53)),
+        // TZF 4: 2,5 aumentos, campo de 25° y escala hasta 1200 m en la versión tardía [5]. Posición tomada del modelo.
+        sight: Some((position: (0.05, 0.03, -0.32), field: 25, max_range: 1200)),
     ),
 
     // Formas de choque del casco: prismas convexos con un perfil (y, z) y un ancho (desde x, hasta x).
