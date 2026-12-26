@@ -110,8 +110,8 @@ pub fn drive(
     mut reset: MessageWriter<ResetTank>,
     mut player: Query<&mut Driver, (With<Player>, With<Tank>)>,
 ) {
-    let mut throttle = axis(&keys, KeyCode::ArrowUp, KeyCode::ArrowDown);
-    let mut steer = axis(&keys, KeyCode::ArrowRight, KeyCode::ArrowLeft);
+    let mut throttle = axis(&keys, KeyCode::KeyW, KeyCode::KeyS);
+    let mut steer = axis(&keys, KeyCode::KeyD, KeyCode::KeyA);
     let mut wants_reset = keys.just_pressed(KeyCode::Backspace);
     for gamepad in &gamepads {
         let stick = thumb.steady(drive_stick(gamepad.left_stick()));
@@ -137,7 +137,10 @@ fn look(
 ) {
     let dt = time.delta_secs();
     *camera = CameraInput::default();
-    let arrows = Vec2::new(axis(&keys, KeyCode::KeyA, KeyCode::KeyD), axis(&keys, KeyCode::KeyS, KeyCode::KeyW) * VERTICAL);
+    let arrows = Vec2::new(
+        axis(&keys, KeyCode::ArrowLeft, KeyCode::ArrowRight),
+        axis(&keys, KeyCode::ArrowDown, KeyCode::ArrowUp) * VERTICAL,
+    );
     camera.look += arrows * KEY_SPEED * dt;
     camera.fine += arrows * FINE_KEY * dt;
     if cursor.iter().any(|cursor| cursor.grab_mode != CursorGrabMode::None) {
@@ -286,14 +289,30 @@ mod tests {
     }
 
     #[test]
-    fn arrows_drive() {
+    fn wasd_drives() {
         let (mut app, tank) = setup();
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.press(KeyCode::ArrowUp);
-        keys.press(KeyCode::ArrowLeft);
+        keys.press(KeyCode::KeyW);
+        keys.press(KeyCode::KeyA);
         app.update();
         let driver = app.world().get::<Driver>(tank).unwrap();
         assert_eq!((driver.throttle, driver.steer), (1.0, -1.0));
+        assert_eq!(app.world().resource::<CameraInput>().look, Vec2::ZERO);
+    }
+
+    /// Las flechas giran la cámara a la izquierda y hacia arriba, sin mover el tanque.
+    #[test]
+    fn arrows_look() {
+        let (mut app, tank) = setup();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::ArrowLeft);
+        keys.press(KeyCode::ArrowUp);
+        app.update();
+        let input = app.world().resource::<CameraInput>();
+        assert!(input.look.x > 0.0 && input.look.y < 0.0);
+        assert!(input.fine.x > 0.0 && input.fine.y < 0.0);
+        let driver = app.world().get::<Driver>(tank).unwrap();
+        assert_eq!((driver.throttle, driver.steer), (0.0, 0.0));
     }
 
     #[test]

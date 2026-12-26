@@ -36,9 +36,9 @@ struct Crosshair;
 struct GunMarker;
 
 const HELP: &str = "CONTROLES (H para ocultar)
-Avanzar, retroceder, girar: flechas / stick izquierdo
+Avanzar, retroceder, girar: W A S D / stick izquierdo
 Frenar: empujar hacia atrás; si seguís, retrocede
-Cámara y torreta: mouse (clic para capturarlo, Esc lo libera) o W A S D / stick derecho
+Cámara y torreta: mouse (clic para capturarlo, Esc lo libera) o flechas / stick derecho
 Disparar lo elegido: clic o Espacio / RT     Recargar: R / X
 Elegir: 1, 2, 3, 4 / LB o cruceta ← →
 Ametralladora sin elegirla: F / RB

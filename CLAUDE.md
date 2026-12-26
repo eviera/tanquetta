@@ -35,7 +35,7 @@ de manera más o menos aleatoria. La idea es encararlos, pegarles en distintos l
 Pedido explícitamente:
 
 - Cámara en tercera persona estilo GTA, que gira con el jugador.
-- Teclado (flechas) y control de Xbox One, en macOS y en Windows.
+- Teclado (W A S D para manejar, flechas para la cámara) y control de Xbox One, en macOS y en Windows.
 - Munición seleccionable: perforante y explosiva, según la dotación real del Panzer II.
 - Ametralladora con botón propio.
 - Daño según munición, punto de impacto y blindaje de cada zona (frente, costado, orugas, etc.).
@@ -310,15 +310,15 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 
 | Acción | Teclado y mouse | Xbox One |
 |---|---|---|
-| Avanzar, retroceder, girar | Flechas | Stick izquierdo |
-| Girar cámara / apuntar | Mouse, o W A S D | Stick derecho |
+| Avanzar, retroceder, girar | W A S D | Stick izquierdo |
+| Girar cámara / apuntar | Mouse, o flechas | Stick derecho |
 | Disparar lo elegido | Clic izquierdo o Espacio | RT |
 | Disparar la MG 34 sin elegirla | F | RB |
 | Entrar a la mira y salir | Clic derecho o Q | LT (L2) |
 | Elegir | 1 Pzgr. 39 · 2 Pzgr. 40 · 3 Sprgr. · 4 MG 34 | LB (siguiente) o cruceta ← → |
 | Recargar | R | X |
 | Distancia de la mira (solo con la mira puesta) | Rueda, o Z / X | Cruceta ↑ ↓ |
-| Frenar | Flecha contraria a la marcha; si se mantiene, retrocede | Stick izquierdo, igual |
+| Frenar | Tecla contraria a la marcha (S si avanza); si se mantiene, retrocede | Stick izquierdo, igual |
 | Cámara a su posición original | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
 | Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
