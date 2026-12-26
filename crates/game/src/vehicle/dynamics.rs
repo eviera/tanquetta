@@ -88,8 +88,6 @@ pub fn drive_tanks(
         let velocity = forces.linear_velocity();
         let speed = velocity.dot(ahead);
         let motion = &mut state.motion;
-        let acceleration = (speed - motion.speed) / dt;
-        motion.acceleration += (acceleration - motion.acceleration) * (1.0 - (-dt * 10.0).exp());
         motion.speed = speed;
         motion.yaw_rate = -forces.angular_velocity().dot(up);
         motion.tracks = [state.tracks[0].speed, state.tracks[1].speed];
@@ -208,25 +206,18 @@ pub fn drive_tanks(
                     reaction += force.x;
                     weight += contact.load;
                 }
-                let mass = track.mass + drive.engine_mass[side];
+                let mass = track.mass;
                 let rolling = weight * (soil.rolling_resistance + soil.rolling_resistance_per_speed * speed.abs());
                 let free = speed + (drive.force[side] - reaction) * h / mass;
                 let friction = (drive.brake[side] + rolling) * h / mass;
                 state.tracks[side].speed = free - free.clamp(-friction, friction);
             }
-            // El eje común iguala las dos orugas mientras ningún embrague esté suelto.
-            let mean = (state.tracks[0].speed + state.tracks[1].speed) / 2.0;
-            for track in &mut state.tracks {
-                track.speed += (mean - track.speed) * 0.5 * drive.coupling;
-            }
         }
 
-        state.motion.ground_force = [0.0; 2];
-        for (side, (contacts, track)) in contacts.iter().zip(&mut state.tracks).enumerate() {
+        for (contacts, track) in contacts.iter().zip(&mut state.tracks) {
             for contact in contacts {
                 let force = contact.forward * contact.force.x + contact.side * contact.force.y;
                 forces.apply_force_at_point(force + contact.normal * contact.load, contact.point);
-                state.motion.ground_force[side] += force.dot(ahead);
                 track.shear[contact.slot] = contact.forward * contact.shear.x + contact.side * contact.shear.y;
             }
             track.travel += track.speed * dt;

@@ -25,28 +25,33 @@
         idler: (0.548, 1.946, 0.35, 0.32),
     ),
     // Ballestas: cuánto ceden con el tanque quieto y hasta dónde suben. ESTIMADO
-    suspension: (static_deflection: 0.11, bump_travel: 0.13, damping_ratio: 0.28),
+    suspension: (static_deflection: 0.075, bump_travel: 0.13, damping_ratio: 0.55),
 
     engine: (
         // (rpm, N·m). El último punto da los 140 CV a 2600 rpm [1]; el resto de la curva es ESTIMADO.
         torque: [(500, 300), (1000, 380), (1600, 415), (2100, 405), (2600, 378)],
         idle_rpm: 600,
         max_rpm: 2600,
-        inertia: 0.3, // kg·m², ESTIMADO
-        drag_torque: 70, // freno motor a máximas rpm, ESTIMADO
     ),
     gearbox: (
         // Velocidad de cada marcha a máximas rpm, en km/h. Seis adelante y una atrás; 40 km/h es la máxima [2].
         // El escalonamiento es ESTIMADO.
         forward: [5.0, 9.5, 15.5, 22.5, 31.0, 40.0],
         reverse: 6.5,
-        shift_time: 0.45,
         efficiency: 0.80,
     ),
     // Fuerza máxima de frenado por oruga, en newtons. ESTIMADO: unos 6 m/s² de frenada.
     brake_force: 26000,
-    // Giro que busca el conductor: máximo en grados/s y aceleración lateral que se anima a tomar, en m/s². ESTIMADO
-    steering: (max_yaw_rate: 45, max_lateral_acceleration: 3.5),
+    // Cómo maneja el conductor: en m/s², grados/s y grados/s². Todo ESTIMADO, elegido para que sea fluido.
+    handling: (
+        top_speed: 27, // km/h en arena; los 40 son en ruta
+        acceleration: 1.3,
+        coasting: 1.1,
+        braking: 4.0,
+        max_yaw_rate: 42,
+        yaw_acceleration: 110,
+        max_lateral_acceleration: 2.8,
+    ),
 
     turret: (
         pivot: (-0.156, 1.358, -0.146),

@@ -22,17 +22,23 @@
         torque: [(500, 900), (1000, 1080), (1800, 1140), (2400, 1024)],
         idle_rpm: 500,
         max_rpm: 2400,
-        inertia: 3.0,
-        drag_torque: 200,
     ),
     gearbox: (
         forward: [4.5, 11.0, 18.0, 27.0, 38.0], // ESTIMADO
         reverse: 5.0,
-        shift_time: 0.5,
         efficiency: 0.80,
     ),
     brake_force: 140000, // ESTIMADO
-    steering: (max_yaw_rate: 30, max_lateral_acceleration: 3.0), // ESTIMADO
+    // Cómo maneja el conductor: en m/s², grados/s y grados/s². Todo ESTIMADO, elegido para que sea fluido.
+    handling: (
+        top_speed: 25,
+        acceleration: 1.0,
+        coasting: 0.8,
+        braking: 3.0,
+        max_yaw_rate: 30,
+        yaw_acceleration: 80,
+        max_lateral_acceleration: 2.5,
+    ),
     turret: (
         pivot: (0.0, 1.985, 0.040),
         traverse_speed: 24, // [1]

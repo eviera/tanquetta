@@ -17,7 +17,7 @@ pub struct TankSpec {
     pub engine: EngineSpec,
     pub gearbox: GearboxSpec,
     pub brake_force: f32,
-    pub steering: SteeringSpec,
+    pub handling: HandlingSpec,
     pub turret: TurretSpec,
     pub hull: Vec<Prism>,
     pub tracks: Vec<Prism>,
@@ -50,8 +50,6 @@ pub struct EngineSpec {
     pub torque: Vec<(f32, f32)>,
     pub idle_rpm: f32,
     pub max_rpm: f32,
-    pub inertia: f32,
-    pub drag_torque: f32,
 }
 
 #[derive(Deserialize, Debug)]
@@ -60,15 +58,22 @@ pub struct GearboxSpec {
     /// Velocidad de cada marcha a máximas rpm, en km/h.
     pub forward: Vec<f32>,
     pub reverse: f32,
-    pub shift_time: f32,
     pub efficiency: f32,
 }
 
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
-pub struct SteeringSpec {
+pub struct HandlingSpec {
+    /// Velocidad a campo traviesa con el stick a fondo, en km/h.
+    pub top_speed: f32,
+    /// m/s²
+    pub acceleration: f32,
+    pub coasting: f32,
+    pub braking: f32,
     /// Grados por segundo.
     pub max_yaw_rate: f32,
+    /// Grados por segundo cuadrado.
+    pub yaw_acceleration: f32,
     pub max_lateral_acceleration: f32,
 }
 
@@ -148,6 +153,12 @@ impl TankSpec {
             NoAutoAngularInertia,
             NoAutoCenterOfMass,
         )
+    }
+
+    /// Resistencia a girar sobre el eje vertical, en kg·m².
+    pub fn yaw_inertia(&self) -> f32 {
+        let (w, _, l) = self.inertia_box;
+        (w * w + l * l) * self.mass / 12.0
     }
 
     /// Carga que soporta cada rueda con el tanque quieto en suelo plano, en newtons.

@@ -1,7 +1,7 @@
 //! Controles del jugador: teclado, mouse y control de Xbox. Toda la asignación de botones está en este archivo.
 
 use bevy::{
-    input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
+    input::mouse::AccumulatedMouseMotion,
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
@@ -17,8 +17,6 @@ pub struct Player;
 pub struct CameraInput {
     /// Giro (positivo a la izquierda) y elevación (positivo hacia abajo), en radianes.
     pub look: Vec2,
-    /// Factor de acercamiento, en logaritmo.
-    pub zoom: f32,
     pub recenter: bool,
 }
 
@@ -51,35 +49,53 @@ fn shape_stick(stick: Vec2) -> Vec2 {
     if length < 0.12 { Vec2::ZERO } else { stick / length * ((length - 0.12) / 0.88).min(1.0).powf(1.5) }
 }
 
+/// Filtra el temblor del pulgar: los cambios chicos no mueven el pedido, así el tanque no acelera y frena sin motivo.
+#[derive(Default)]
+pub struct Thumb(Vec2);
+
+impl Thumb {
+    const PLAY: Vec2 = Vec2::new(0.03, 0.09);
+
+    pub fn steady(&mut self, stick: Vec2) -> Vec2 {
+        self.0 = self.0.clamp(stick - Self::PLAY, stick + Self::PLAY);
+        // El centro y el fondo se respetan exactos.
+        let settle = |held: f32, stick: f32, play: f32| if stick == 0.0 { 0.0 } else { (held / (1.0 - play)).clamp(-1.0, 1.0) };
+        Vec2::new(settle(self.0.x, stick.x, Self::PLAY.x), settle(self.0.y, stick.y, Self::PLAY.y))
+    }
+}
+
+/// Stick de manejo. El pulgar nunca empuja perfectamente derecho: cuanto más se empuja hacia un lado, más desvío del
+/// otro se ignora. Así avanzar recto y girar en el lugar salen sin puntería.
+pub fn drive_stick(stick: Vec2) -> Vec2 {
+    // En diagonal el stick llega a 0,7 de cada lado: se estira para poder ir a fondo y doblar a fondo a la vez.
+    let stick = stick * (stick.length() / stick.abs().max_element().max(1e-3));
+    let ease = |value: f32, other: f32| {
+        let dead = 0.11 + 0.08 * other.abs();
+        ((value.abs() - dead) / (0.95 - dead)).clamp(0.0, 1.0) * value.signum()
+    };
+    let (x, y) = (ease(stick.x, stick.y), ease(stick.y, stick.x));
+    // Más fino cerca del centro para dirigir.
+    Vec2::new(x * x.abs().powf(0.2), y)
+}
+
 pub fn drive(
-    time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
-    mut smooth_steer: Local<f32>,
+    mut thumb: Local<Thumb>,
     mut reset: MessageWriter<ResetTank>,
     mut player: Query<&mut Driver, (With<Player>, With<Tank>)>,
 ) {
     let mut throttle = axis(&keys, KeyCode::ArrowUp, KeyCode::ArrowDown);
-    let key_steer = axis(&keys, KeyCode::ArrowRight, KeyCode::ArrowLeft);
-    let mut brake = keys.pressed(KeyCode::ShiftLeft) as u8 as f32;
-    let mut stick_steer = 0.0;
+    let mut steer = axis(&keys, KeyCode::ArrowRight, KeyCode::ArrowLeft);
     let mut wants_reset = keys.just_pressed(KeyCode::Backspace);
     for gamepad in &gamepads {
-        let stick = shape_stick(gamepad.left_stick());
+        let stick = thumb.steady(drive_stick(gamepad.left_stick()));
         throttle += stick.y;
-        stick_steer += stick.x;
-        brake = brake.max(gamepad.pressed(GamepadButton::East) as u8 as f32);
+        steer += stick.x;
         wants_reset |= gamepad.just_pressed(GamepadButton::Select);
     }
-    // Con teclas, el conductor mueve la palanca en un cuarto de segundo en vez de golpe.
-    let step = time.delta_secs() * 4.0;
-    *smooth_steer += (key_steer - *smooth_steer).clamp(-step, step);
     for mut driver in &mut player {
-        *driver = Driver {
-            throttle: throttle.clamp(-1.0, 1.0),
-            steer: (*smooth_steer + stick_steer).clamp(-1.0, 1.0),
-            brake: brake.clamp(0.0, 1.0),
-        };
+        *driver = Driver { throttle: throttle.clamp(-1.0, 1.0), steer: steer.clamp(-1.0, 1.0) };
     }
     if wants_reset {
         reset.write(ResetTank);
@@ -90,7 +106,6 @@ fn look(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
     gamepads: Query<&Gamepad>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
     mut camera: ResMut<CameraInput>,
@@ -102,14 +117,11 @@ fn look(
     if cursor.iter().any(|cursor| cursor.grab_mode != CursorGrabMode::None) {
         camera.look += Vec2::new(-motion.delta.x, motion.delta.y) * MOUSE_SENSITIVITY;
     }
-    camera.zoom -= scroll.delta.y * if scroll.unit == MouseScrollUnit::Line { 0.10 } else { 0.004 };
     camera.recenter = keys.just_pressed(KeyCode::KeyC);
     for gamepad in &gamepads {
         let stick = shape_stick(gamepad.right_stick());
         camera.look += Vec2::new(-stick.x, -stick.y) * STICK_SPEED * dt;
         camera.recenter |= gamepad.just_pressed(GamepadButton::RightThumb);
-        let pad = |button| gamepad.pressed(button) as i8 as f32;
-        camera.zoom += (pad(GamepadButton::DPadDown) - pad(GamepadButton::DPadUp)) * 1.2 * dt;
     }
 }
 
@@ -149,29 +161,32 @@ mod tests {
     }
 
     #[test]
-    fn arrows_and_shift_drive() {
+    fn arrows_drive() {
         let (mut app, tank) = setup();
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(KeyCode::ArrowUp);
         keys.press(KeyCode::ArrowLeft);
-        keys.press(KeyCode::ShiftLeft);
-        std::thread::sleep(std::time::Duration::from_millis(20));
         app.update();
         let driver = app.world().get::<Driver>(tank).unwrap();
-        assert_eq!((driver.throttle, driver.brake), (1.0, 1.0));
-        assert!(driver.steer < 0.0);
+        assert_eq!((driver.throttle, driver.steer), (1.0, -1.0));
     }
 
     #[test]
-    fn left_stick_and_b_drive() {
+    fn left_stick_drives() {
         let (mut app, tank) = setup();
         let mut gamepad = Gamepad::default();
         gamepad.analog_mut().set(GamepadAxis::LeftStickY, -1.0);
-        gamepad.analog_mut().set(GamepadAxis::LeftStickX, 0.0);
-        gamepad.digital_mut().press(GamepadButton::East);
         app.world_mut().spawn(gamepad);
         app.update();
         let driver = app.world().get::<Driver>(tank).unwrap();
-        assert_eq!((driver.throttle, driver.brake), (-1.0, 1.0));
+        assert_eq!((driver.throttle, driver.steer), (-1.0, 0.0));
+    }
+
+    #[test]
+    fn a_shaky_thumb_still_goes_straight() {
+        assert_eq!(drive_stick(Vec2::new(0.15, 0.95)).x, 0.0);
+        assert_eq!(drive_stick(Vec2::new(0.95, -0.15)).y, 0.0);
+        assert_eq!(drive_stick(Vec2::new(0.02, 0.05)), Vec2::ZERO);
+        assert!(drive_stick(Vec2::new(0.5, 0.8)).x > 0.1);
     }
 }

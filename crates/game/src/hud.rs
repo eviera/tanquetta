@@ -18,10 +18,9 @@ struct GunMarker;
 
 const HELP: &str = "CONTROLES (H para ocultar)
 Avanzar, retroceder, girar: flechas / stick izquierdo
-Frenar: Shift izquierdo / B
+Frenar: empujar hacia atrás; si seguís, retrocede
 Cámara y torreta: mouse (clic para capturarlo, Esc lo libera) o W A S D / stick derecho
-Alejar y acercar: rueda / cruceta
-Cámara atrás del tanque: C / apretar stick derecho
+Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista
 Ver las formas de choque: F3";
 

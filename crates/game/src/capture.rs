@@ -168,7 +168,7 @@ fn scripted_drive(
     });
     let Ok((mut driver, state, transform)) = player.single_mut() else { return };
     let step = step.copied().unwrap_or_default();
-    *driver = Driver { throttle: step.x, steer: step.y, brake: 0.0 };
+    *driver = Driver { throttle: step.x, steer: step.y };
     if before.floor() != clock.floor() {
         info!(
             "{:.0} s: {:.1} km/h marcha {} en {:.1}",

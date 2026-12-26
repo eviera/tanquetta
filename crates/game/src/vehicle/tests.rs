@@ -52,7 +52,7 @@ impl Track {
     }
 
     fn drive(&mut self, throttle: f32, steer: f32, seconds: f32) {
-        *self.app.world_mut().get_mut::<Driver>(self.tank).unwrap() = Driver { throttle, steer, brake: 0.0 };
+        *self.app.world_mut().get_mut::<Driver>(self.tank).unwrap() = Driver { throttle, steer };
         for _ in 0..(seconds as f64 * TICK_RATE) as usize {
             self.app.update();
         }
@@ -138,9 +138,9 @@ fn braking_dips_the_nose_and_stops() {
     }
     let distance = track.position().distance(start);
     println!("frenada desde {speed:.1} km/h: {distance:.1} m, {seconds:.2} s, cabeceo {lowest:.2}°");
-    assert!(lowest < -1.0, "no cabeceó: {lowest}");
+    assert!((-3.5..-1.0).contains(&lowest), "tiene que cabecear un poco, no de más: {lowest}");
     let ideal = (speed / 3.6).powi(2) / (2.0 * 0.72 * 9.81);
-    assert!(distance > ideal * 0.8 && distance < ideal * 2.0, "{distance} contra {ideal}");
+    assert!(distance > ideal * 0.8 && distance < ideal * 2.5, "{distance} contra {ideal}");
 }
 
 #[test]
@@ -314,7 +314,7 @@ fn survives_the_real_map() {
             } else {
                 0.0
             };
-            *app.world_mut().get_mut::<Driver>(tank).unwrap() = Driver { throttle: 1.0, steer, brake: 0.0 };
+            *app.world_mut().get_mut::<Driver>(tank).unwrap() = Driver { throttle: 1.0, steer };
         }
         for _ in 0..TICK_RATE as usize {
             app.update();
@@ -358,4 +358,141 @@ fn keeps_moving_through_turns() {
         println!("{log}");
         assert!(slowest > 2.0 && track.speed() > 3.0, "se quedó doblando con {steer}");
     }
+}
+
+/// Medidas de suavidad mientras se maneja con un stick de pulso humano: nunca derecho ni a fondo.
+#[derive(Default, Debug)]
+struct Ride {
+    /// Velocidad de cabeceo y de rolido, en grados por segundo (media cuadrática).
+    pitch_rate: f32,
+    roll_rate: f32,
+    /// Veces por segundo que el tanque pasa de acelerar a frenar o al revés.
+    surges: f32,
+    /// Cambio de la velocidad de giro, en grados/s² (media cuadrática).
+    yaw_jerk: f32,
+    slowest: f32,
+    fastest: f32,
+}
+
+fn ride(app: &mut App, tank: Entity, stick: Vec2, seconds: f32) -> Ride {
+    let mut ride = Ride { slowest: f32::MAX, ..default() };
+    let mut thumb = crate::controls::Thumb::default();
+    let steps = (seconds as f64 * TICK_RATE) as usize;
+    let (mut velocity, mut slow, mut sign, mut yaw_before) = (None::<f32>, 0.0f32, 0.0f32, None::<f32>);
+    for i in 0..steps {
+        let t = i as f32 / TICK_RATE as f32;
+        // Temblor rápido y deriva lenta del pulgar.
+        let wobble =
+            Vec2::new(0.07 * (t * 2.1).sin() + 0.03 * (t * 13.0).sin(), 0.05 * (t * 1.3).cos() + 0.02 * (t * 17.0).sin());
+        let input = if stick == Vec2::ZERO {
+            Vec2::ZERO
+        } else {
+            thumb.steady(crate::controls::drive_stick((stick + wobble).clamp_length_max(1.0)))
+        };
+        *app.world_mut().get_mut::<Driver>(tank).unwrap() = Driver { throttle: input.y, steer: input.x };
+        app.update();
+        let rotation = app.world().get::<Rotation>(tank).unwrap().0;
+        let spin = rotation.inverse() * app.world().get::<AngularVelocity>(tank).unwrap().0 * 57.3;
+        let speed = (rotation.inverse() * app.world().get::<LinearVelocity>(tank).unwrap().0).z * -3.6;
+        ride.pitch_rate += spin.x * spin.x;
+        ride.roll_rate += spin.z * spin.z;
+        ride.yaw_jerk += ((spin.y - yaw_before.unwrap_or(spin.y)) * TICK_RATE as f32).powi(2);
+        yaw_before = Some(spin.y);
+        ride.slowest = ride.slowest.min(speed);
+        ride.fastest = ride.fastest.max(speed);
+        let acceleration = (speed - velocity.unwrap_or(speed)) / 3.6 * TICK_RATE as f32;
+        velocity = Some(speed);
+        slow += (acceleration - slow) * 0.08;
+        if slow.abs() > 0.3 && slow.signum() != sign {
+            ride.surges += if sign == 0.0 { 0.0 } else { 1.0 };
+            sign = slow.signum();
+        }
+    }
+    let n = steps as f32;
+    ride.pitch_rate = (ride.pitch_rate / n).sqrt();
+    ride.roll_rate = (ride.roll_rate / n).sqrt();
+    ride.yaw_jerk = (ride.yaw_jerk / n).sqrt();
+    ride.surges /= seconds;
+    ride
+}
+
+/// (nombre, stick, segundos), en el orden en que se manejan.
+const STICK_ROUTE: [(&str, Vec2, f32); 9] = [
+    ("arranque", Vec2::new(0.0, 0.8), 6.0),
+    ("derecho", Vec2::new(0.0, 0.8), 10.0),
+    ("curva suave", Vec2::new(0.35, 0.8), 6.0),
+    ("curva cerrada", Vec2::new(-0.7, 0.65), 6.0),
+    ("derecho otra vez", Vec2::new(0.0, 0.9), 6.0),
+    ("a media palanca", Vec2::new(0.0, 0.5), 6.0),
+    ("soltar", Vec2::ZERO, 5.0),
+    ("girar parado", Vec2::new(0.9, 0.0), 5.0),
+    ("marcha atrás", Vec2::new(0.0, -0.8), 5.0),
+];
+
+#[test]
+fn stick_ride_on_flat_ground() {
+    let mut track = Track::new(0.0);
+    for (name, stick, seconds) in STICK_ROUTE {
+        let ride = ride(&mut track.app, track.tank, stick, seconds);
+        println!("plano {name:>16}: {ride:.1?} rumbo {:.0}", track.heading());
+        assert!(ride.surges <= 0.35, "{name}: da tirones");
+        assert!(ride.pitch_rate < 2.5, "{name}: cabecea demasiado");
+    }
+}
+
+#[test]
+fn stick_ride_on_the_real_map() {
+    use crate::terrain::Terrain;
+    let mut app = headless();
+    app.insert_resource(Terrain::generate()).add_plugins(crate::physics::GroundPlugin);
+    app.finish();
+    app.cleanup();
+    app.update();
+    let place = app.world().resource::<Terrain>().resting_transform(0.0, 0.0, 14f32.to_radians(), 1.4);
+    let tank = spawn_body(&mut app.world_mut().commands(), Arc::new(TankSpec::panzer_ii()), place, 0.0);
+    app.world_mut().flush();
+    ride(&mut app, tank, Vec2::ZERO, 2.0);
+    for (name, stick, seconds) in STICK_ROUTE {
+        let ride = ride(&mut app, tank, stick, seconds);
+        println!("mapa {name:>16}: {ride:.1?}");
+        // Lo que cabecearía un tanque rígido apoyado en el terreno a esa velocidad.
+        let (position, rotation) = (app.world().get::<Position>(tank).unwrap().0, app.world().get::<Rotation>(tank).unwrap().0);
+        let ahead = (rotation * Vec3::NEG_Z).with_y(0.0).normalize();
+        let terrain = app.world().resource::<Terrain>();
+        let slope = |d: f32, reach: f32| {
+            let h = |d: f32| terrain.height(position.x + ahead.x * d, position.z + ahead.z * d);
+            ((h(d + reach) - h(d - reach)) / (2.0 * reach)).atan().to_degrees()
+        };
+        let rate = |reach: f32| {
+            let changes = (0..200).map(|i| (slope(i as f32 * 0.5 + 0.5, reach) - slope(i as f32 * 0.5, reach)).powi(2) * 4.0);
+            (changes.sum::<f32>() / 200.0).sqrt() * ride.fastest / 3.6
+        };
+        println!("     terreno a esa velocidad: {:.1} °/s (tramos de 2,5 m), {:.1} °/s (8 m)", rate(1.25), rate(4.0));
+    }
+}
+
+/// Lo que se ve avanza parejo aunque los cuadros no coincidan con los pasos de la simulación.
+#[test]
+fn drawn_motion_is_even_between_frames() {
+    let mut track = Track::new(0.0);
+    track.drive(1.0, 0.0, 12.0);
+    let frame = 1.0 / 73.0;
+    track.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(frame)));
+    let drawn = |track: &Track| track.app.world().get::<Transform>(track.tank).unwrap().translation.z;
+    for _ in 0..5 {
+        track.app.update();
+    }
+    let mut before = drawn(&track);
+    let speeds: Vec<f32> = (0..60)
+        .map(|_| {
+            track.app.update();
+            let now = drawn(&track);
+            let speed = (before - now) / frame as f32;
+            before = now;
+            speed
+        })
+        .collect();
+    let (low, high) = speeds.iter().fold((f32::MAX, f32::MIN), |(low, high), &v| (low.min(v), high.max(v)));
+    println!("velocidad dibujada entre {low:.2} y {high:.2} m/s");
+    assert!(high - low < 0.05 * high, "avanza a saltos");
 }

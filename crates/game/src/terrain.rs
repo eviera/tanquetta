@@ -139,7 +139,8 @@ fn shape(x: f32, z: f32) -> f32 {
     let (wx, wz) = (x + 60.0 * fbm(x / 210.0, z / 210.0, 2, 900), z + 60.0 * fbm(x / 210.0, z / 210.0, 2, 950));
     let plain = 11.0 * fbm(wx / 480.0, wz / 480.0, 3, 10);
     let hummocks = 1.7 * fbm(wx / 62.0, wz / 62.0, 3, 20);
-    let bumps = 0.16 * fbm(x / 9.0, z / 9.0, 3, 30);
+    // Relieve fino, apenas insinuado: el tanque copia cada ondulación y con más altura cabecea sin parar.
+    let bumps = 0.10 * fbm(x / 13.0, z / 13.0, 2, 30);
 
     // Lechos secos: siguen la línea media de un ruido amplio.
     let line = (value(wx / 430.0 + 3.7, wz / 430.0, 40) - 0.5).abs();

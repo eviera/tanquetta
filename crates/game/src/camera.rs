@@ -39,6 +39,10 @@ pub struct Follow {
 /// Altura del punto que mira la cámara, sobre el suelo del tanque.
 const FOCUS_HEIGHT: f32 = 2.1;
 
+/// Posición original de la cámara: elevación en radianes y distancia en metros.
+pub const REST_PITCH: f32 = 0.20;
+pub const REST_DISTANCE: f32 = 10.0;
+
 pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
@@ -71,19 +75,23 @@ fn follow(
     let Ok(tank) = transforms.get(target) else { return };
 
     if fixed.is_none() {
-        orbit.yaw = wrap_angle(orbit.yaw + input.look.x);
-        orbit.pitch = (orbit.pitch + input.look.y).clamp(-0.30, 1.30);
-        orbit.distance = (orbit.distance * input.zoom.exp()).clamp(5.0, 30.0);
+        follow.recentering |= input.recenter;
+        // Mientras vuelve no se atiende al stick: al apretarlo siempre se mueve un poco y cancelaba el regreso.
+        let look = if follow.recentering { Vec2::ZERO } else { input.look };
+        orbit.yaw = wrap_angle(orbit.yaw + look.x);
+        orbit.pitch = (orbit.pitch + look.y).clamp(-0.30, 1.30);
         follow.idle = if input.look.length_squared() > 1e-9 { 0.0 } else { follow.idle + dt };
-        follow.recentering = (follow.recentering || input.recenter) && follow.idle > 0.0;
         let speed = state.motion.speed;
         let auto = follow.idle > 2.0 && speed > 1.0;
         if auto || follow.recentering {
-            let rate = if follow.recentering { 6.0 } else { 0.9 * (speed / 5.0).min(1.0) };
+            let rate = if follow.recentering { 8.0 } else { 0.9 * (speed / 5.0).min(1.0) };
             let gap = angle_difference(yaw_behind(tank.rotation), orbit.yaw);
             orbit.yaw = wrap_angle(orbit.yaw + gap * (1.0 - (-dt * rate).exp()));
-            if gap.abs() < 0.02 {
-                follow.recentering = false;
+            if follow.recentering {
+                orbit.pitch += (REST_PITCH - orbit.pitch) * (1.0 - (-dt * rate).exp());
+                if gap.abs() < 0.02 && (REST_PITCH - orbit.pitch).abs() < 0.01 {
+                    follow.recentering = false;
+                }
             }
         }
     }
@@ -133,5 +141,48 @@ fn aim(
             .cast_ray_predicate(origin, view.forward(), 3000.0, true, &SpatialQueryFilter::default(), &|entity| !own(entity));
         let distance = hit.map_or(1500.0, |hit| hit.distance);
         turret.target = Some(origin + view.forward() * distance);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::Arc, time::Duration};
+
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::*;
+    use crate::{
+        physics::{GroundPlugin, PhysicsCorePlugin},
+        vehicle::{VehiclePlugin, spawn_body, spec::TankSpec},
+    };
+
+    /// Apretar el stick derecho deja la cámara en su lugar original aunque el pulgar lo mueva al apretar.
+    #[test]
+    fn recenter_returns_to_the_original_view() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin))
+            .add_plugins((PhysicsCorePlugin, VehiclePlugin, CameraPlugin, GroundPlugin))
+            .insert_resource(Terrain::generate())
+            .insert_resource(CameraInput::default())
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+        app.finish();
+        app.cleanup();
+        app.update();
+        let place = app.world().resource::<Terrain>().resting_transform(0.0, 0.0, 0.6, 1.4);
+        let tank = spawn_body(&mut app.world_mut().commands(), Arc::new(TankSpec::panzer_ii()), place, 0.0);
+        app.world_mut().flush();
+        app.world_mut().entity_mut(tank).insert(Player);
+        let start = Orbit { yaw: 3.0, pitch: 0.9, distance: REST_DISTANCE };
+        let camera = app.world_mut().spawn((start, Follow::default(), Transform::default())).id();
+        app.update();
+        for frame in 0..90 {
+            let look = if frame < 20 { Vec2::new(0.01, -0.02) } else { Vec2::ZERO };
+            app.insert_resource(CameraInput { look, recenter: frame == 0 });
+            app.update();
+        }
+        let orbit = app.world().get::<Orbit>(camera).unwrap();
+        let behind = yaw_behind(app.world().get::<Transform>(tank).unwrap().rotation);
+        assert!(angle_difference(orbit.yaw, behind).abs() < 0.05, "giro {} contra {behind}", orbit.yaw);
+        assert!((orbit.pitch - REST_PITCH).abs() < 0.03, "elevación {}", orbit.pitch);
     }
 }

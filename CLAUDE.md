@@ -283,14 +283,14 @@ opcional que no sea el predeterminado.
 | Elegir munición | 1 Pzgr. 39 · 2 Pzgr. 40 · 3 Sprgr. | LB (siguiente) o cruceta ← → |
 | Recargar | R | X |
 | Distancia de la mira (solo con la mira puesta) | Rueda, o Z / X | Cruceta ↑ ↓ |
-| Frenar | Shift izquierdo | B |
-| Cámara atrás del tanque | C | R3 |
-| Alejar y acercar la cámara | Rueda | Cruceta ↑ ↓ |
+| Frenar | Flecha contraria a la marcha; si se mantiene, retrocede | Stick izquierdo, igual |
+| Cámara a su posición original | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
 | Ayuda / formas de choque | H / F3 | – |
 | Liberar el mouse (y, más adelante, pausa) | Esc | Menú |
 
-Por ahora funcionan manejo, freno, cámara y ayuda; el resto llega con cada fase. Se puede jugar entero sin mouse. No usar
+La cámara en tercera persona **no tiene zoom**: el
+zoom es entrar al modo mira (fase 5), donde se ven solo los aparatos de puntería. Por ahora funcionan manejo, cámara y ayuda; el resto llega con cada fase. Se puede jugar entero sin mouse. No usar
 Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ## 9. Mundo, enemigos y presentación
@@ -298,10 +298,13 @@ Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Terreno:** 2 × 2 km con mapa de alturas, llanura, dunas bajas, wadis y un djebel rocoso. Las ondulaciones son
   parte del juego: tienen que permitir acercarse a menos de 250 m sin ser visto. Arena, grava y roca se mezclan
   según pendiente; matorral, piedras y chumberas instanciados.
-- **Movimiento** (`vehicle/`, a 120 pasos por segundo): todo sale de fuerzas, nada está guionado. Resorte y amortiguador por
-  rueda; el agarre depende de cuánto se deforma la arena bajo cada rueda (Janosi-Hanamoto); motor con curva de par y caja
-  automática; se dobla soltando y frenando la oruga de adentro, así que **doblar cuesta velocidad** y no gira en el lugar
-  con las orugas opuestas. La inclinación, el cabeceo y la pendiente máxima (unos 30°) son consecuencia de eso.
+- **Movimiento** (`vehicle/`, a 120 pasos por segundo): sale de fuerzas. Resorte y amortiguador por rueda; el agarre depende
+  de cuánto se deforma la arena (Janosi-Hanamoto); potencia real del motor. El stick pide **velocidad y giro**, y el
+  conductor los sigue de a poco. Se dobla frenando la oruga de adentro, y parado gira sobre ella; no hay giro con las
+  orugas opuestas. La pendiente máxima (unos 30°) y la inclinación son consecuencia de las fuerzas.
+- **Fluidez ante todo** (pedido de Emi al probarlo): poco cabeceo y nada de tirones. Los cambios de marcha no cortan el empuje;
+  marcha y vueltas solo alimentan los indicadores y el sonido. Los tests `stick_ride_*` manejan con un pulgar tembloroso
+  simulado y fallan si hay tirones o cabeceo de más: correrlos ante cualquier cambio de manejo.
 - **Choques:** casco, orugas, torreta y cañón son sólidos, igual que las rocas, los tanques y la carcasa. Las piedras
   chicas no frenan y los arbustos se aplastan. El daño por choque queda para más adelante.
 - Faltan polvo y huellas.

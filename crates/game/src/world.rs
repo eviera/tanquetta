@@ -14,7 +14,7 @@ use bevy::{
 };
 
 use crate::{
-    camera::{Follow, Orbit, yaw_behind},
+    camera::{Follow, Orbit, REST_DISTANCE, REST_PITCH, yaw_behind},
     controls::Player,
     scatter::Clearings,
     tank::{self, TankModel, TankSpecs},
@@ -66,7 +66,7 @@ fn spawn_sky_and_camera(mut commands: Commands, mut mediums: ResMut<Assets<Scatt
 
     commands.spawn((
         Camera3d::default(),
-        Orbit { yaw: yaw_behind(Quat::from_rotation_y(TANKS[0].3.to_radians())), pitch: 0.20, distance: 10.0 },
+        Orbit { yaw: yaw_behind(Quat::from_rotation_y(TANKS[0].3.to_radians())), pitch: REST_PITCH, distance: REST_DISTANCE },
         Follow::default(),
         AtmosphereSettings::default(),
         AtmosphereEnvironmentMapLight::default(),
