@@ -23,11 +23,28 @@ pub fn value(x: f32, z: f32, seed: u32) -> f32 {
     near + (far - near) * v
 }
 
+/// Ruido de gradiente en [−1, 1]. A diferencia del de valor, no marca la grilla en las cumbres.
+pub fn gradient(x: f32, z: f32, seed: u32) -> f32 {
+    let (ix, iz) = (x.floor(), z.floor());
+    let (fx, fz) = (x - ix, z - iz);
+    let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    let corner = |dx: i32, dz: i32| {
+        let (sin, cos) = (hash(ix as i32 + dx, iz as i32 + dz, seed) * std::f32::consts::TAU).sin_cos();
+        cos * (fx - dx as f32) + sin * (fz - dz as f32)
+    };
+    let (u, v) = (fade(fx), fade(fz));
+    let near = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * u;
+    let far = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * u;
+    ((near + (far - near) * v) * 1.5).clamp(-1.0, 1.0)
+}
+
 /// Suma de octavas, centrada en 0 y dentro de [−1, 1].
 pub fn fbm(x: f32, z: f32, octaves: u32, seed: u32) -> f32 {
     let (mut sum, mut amplitude, mut total, mut scale) = (0.0, 1.0, 0.0, 1.0);
     for i in 0..octaves {
-        sum += amplitude * (value(x * scale, z * scale, seed + i) * 2.0 - 1.0);
+        // Cada octava va rotada, para que el relieve no se alinee con los ejes.
+        let (sin, cos) = (0.6 + i as f32 * 1.13).sin_cos();
+        sum += amplitude * gradient((x * cos - z * sin) * scale, (x * sin + z * cos) * scale, seed + i);
         total += amplitude;
         amplitude *= 0.5;
         scale *= 2.03;
@@ -39,9 +56,12 @@ pub fn fbm(x: f32, z: f32, octaves: u32, seed: u32) -> f32 {
 pub fn ridged(x: f32, z: f32, octaves: u32, seed: u32) -> f32 {
     let (mut sum, mut amplitude, mut total, mut scale, mut weight) = (0.0, 1.0, 0.0, 1.0, 1.0);
     for i in 0..octaves {
-        let ridge = 1.0 - (value(x * scale, z * scale, seed + i) * 2.0 - 1.0).abs();
-        let ridge = ridge * ridge * weight;
-        weight = (ridge * 1.8).clamp(0.0, 1.0);
+        // Cada octava va rotada, para que las crestas no se alineen.
+        let (sin, cos) = (i as f32 * 1.13).sin_cos();
+        let (rx, rz) = ((x * cos - z * sin) * scale, (x * sin + z * cos) * scale);
+        let ridge = 1.0 - gradient(rx, rz, seed + i).abs() * 1.35;
+        let ridge = ridge.max(0.0).powi(2) * weight;
+        weight = (ridge * 1.7).clamp(0.0, 1.0);
         sum += ridge * amplitude;
         total += amplitude;
         amplitude *= 0.5;

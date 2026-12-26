@@ -23,6 +23,11 @@ impl TankModel {
         }
     }
 
+    /// Cuánto se hunde en la arena, en metros. La carcasa perdió las orugas y descansa sobre lo que queda.
+    fn sinkage(self) -> f32 {
+        if self == Self::ShermanWreck { 0.24 } else { 0.03 }
+    }
+
     /// Distancia, en metros, sobre la que se promedia la pendiente para apoyarlo.
     fn footprint(self) -> f32 {
         if self == Self::PanzerII { 1.4 } else { 1.8 }
@@ -33,9 +38,13 @@ pub struct TankPlugin;
 
 impl Plugin for TankPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TankMaterials>().add_systems(Update, apply_materials);
+        app.init_resource::<TankMaterials>().add_systems(Update, (apply_materials, aim_turrets));
     }
 }
+
+/// Orientación inicial de la torreta respecto del casco, en radianes; positivo hacia la izquierda.
+#[derive(Component)]
+pub struct TurretYaw(pub f32);
 
 #[derive(Resource, Default)]
 struct TankMaterials(HashMap<String, Handle<StandardMaterial>>);
@@ -50,8 +59,7 @@ pub fn spawn(
     yaw_degrees: f32,
 ) -> Entity {
     let mut transform = terrain.resting_transform(x, z, yaw_degrees.to_radians(), model.footprint());
-    // Las orugas se hunden un poco en la arena.
-    transform.translation.y -= 0.03;
+    transform.translation.y -= model.sinkage();
     commands
         .spawn((
             model,
@@ -60,6 +68,21 @@ pub fn spawn(
             transform,
         ))
         .id()
+}
+
+/// Orienta cada torreta cuando aparece su modelo.
+fn aim_turrets(
+    mut parts: Query<(Entity, &Name, &mut Transform), Added<Name>>,
+    parents: Query<&ChildOf>,
+    tanks: Query<&TurretYaw>,
+) {
+    for (entity, name, mut transform) in &mut parts {
+        if name.as_str() == "Turret"
+            && let Some(yaw) = parents.iter_ancestors(entity).find_map(|ancestor| tanks.get(ancestor).ok())
+        {
+            transform.rotation = Quat::from_rotation_y(yaw.0);
+        }
+    }
 }
 
 fn apply_materials(

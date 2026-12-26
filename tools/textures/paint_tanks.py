@@ -164,6 +164,24 @@ class Surface:
         self.color = mix(self.color, np.asarray(color), mask * worn * 0.92)
         self.rough = mix(self.rough, 0.8, mask * worn)
 
+    def soften_normal(self, sigma, min_area):
+        """Suaviza el relieve solo dentro de las islas grandes, sin mezclar islas vecinas del atlas."""
+        jump = np.zeros(self.covered.shape, bool)
+        for axis in (0, 1):
+            step = np.linalg.norm(np.diff(self.p, axis=axis), axis=-1) > 0.03
+            jump |= np.pad(step, [(0, 1) if a == axis else (0, 0) for a in (0, 1)])
+        labels, count = ndimage.label(self.covered & ~jump)
+        area = np.bincount(labels.ravel(), minlength=count + 1)
+        area[0] = 0
+        for index in np.flatnonzero(area > min_area):
+            box = ndimage.find_objects((labels == index).astype(np.uint8))[0]
+            inside = (labels[box] == index).astype(np.float32)
+            weight = np.maximum(ndimage.gaussian_filter(inside, sigma), 1e-4)
+            for channel in range(3):
+                layer = self.normal[box][..., channel]
+                smooth = ndimage.gaussian_filter(layer * inside, sigma) / weight
+                layer[inside > 0] = smooth[inside > 0]
+
     def save(self, name, normal_size=None, orm_size=None):
         WORK.mkdir(parents=True, exist_ok=True)
         for kind, data, size in (
@@ -364,6 +382,8 @@ def sherman_wreck():
         s.color = mix(s.color, np.array([0.46, 0.43, 0.40]), ash * 0.35)
         s.rough = np.maximum(s.rough, 0.7)
         s.metal *= 0.3
+        # El original trae las chapas derretidas como un relieve escalonado que de cerca se ve en bloques.
+        s.soften_normal(3.0, 6000)
         s.dust(0.35)
         s.save("sherman_wreck_lod_01_vernietigd")
 

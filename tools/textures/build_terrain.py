@@ -15,9 +15,9 @@ SOURCE, WORK = map(Path, sys.argv[1:3])
 OUT = Path(__file__).resolve().parents[2] / "assets" / "textures" / "terrain"
 # Capa: (textura, color medio deseado en sRGB, cuánto se acerca a ese color, contraste)
 LAYERS = {
-    "sand": ("dense_sand", (0.72, 0.60, 0.44), 0.85, 1.25),
-    "gravel": ("dry_ground_rocks", (0.62, 0.51, 0.385), 0.75, 1.0),
-    "rock": ("rock_boulder_dry", (0.60, 0.50, 0.39), 0.80, 1.15),
+    "sand": ("dense_sand", (0.70, 0.61, 0.485), 0.95, 1.15),
+    "gravel": ("dry_ground_rocks", (0.60, 0.515, 0.415), 0.90, 1.0),
+    "rock": ("rock_boulder_dry", (0.575, 0.495, 0.41), 0.85, 1.15),
 }
 PROPS = {
     "boulder_a": ("namaqualand_boulder_03", (0.60, 0.49, 0.37), 0.6),

@@ -47,7 +47,7 @@ const KINDS: [Kind; 5] = [
     },
     Kind { name: "rock", variants: 2, cell: 9.0, density: 0.28, scale: (0.5, 1.7), view_distance: 260.0, casts_shadow: true },
     Kind { name: "stone", variants: 5, cell: 3.2, density: 0.34, scale: (0.8, 2.2), view_distance: 70.0, casts_shadow: false },
-    Kind { name: "shrub", variants: 4, cell: 8.5, density: 0.42, scale: (0.28, 0.62), view_distance: 330.0, casts_shadow: true },
+    Kind { name: "shrub", variants: 4, cell: 5.5, density: 0.50, scale: (0.30, 0.80), view_distance: 170.0, casts_shadow: true },
 ];
 
 /// Zonas sin objetos: (centro, radio). Ahí se colocan los tanques.

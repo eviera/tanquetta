@@ -38,6 +38,7 @@ impl Plugin for ViewerPlugin {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
 fn control(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,

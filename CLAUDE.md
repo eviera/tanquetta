@@ -4,8 +4,9 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fase 0.** Hay una escena con cielo, terreno provisorio y siluetas de los tanques. Falta probar el control de
-Xbox One en la Mac y en Windows, y abrir la escena en la PC con la 3090. Actualizar esta línea y las casillas de la sección 10 al avanzar.
+**Estado: fase 0 cerrada y aspecto visual adelantado** (parte de la fase 7), a pedido de Emi. Hay un visor con los
+tanques definitivos en el desierto; todavía no se maneja ni se dispara. Sigue la fase 1, cuando Emi apruebe el aspecto.
+Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -60,7 +61,7 @@ que el cruce es verosímil. En esa fecha el Panzer II ya era un vehículo de rec
 | Partículas | **bevy_hanabi 0.20** | Polvo, humo, fogonazos y chispas en GPU |
 | Audio | `bevy_audio` (incluido) | Alcanza para la demo; `bevy_kira_audio` 0.27 si se queda corto |
 | Depuración | **bevy_egui 0.43**, solo en desarrollo | Paneles de trayectoria, blindaje y rendimiento |
-| Modelado | **Blender 5.3** con scripts Python | Modelos reproducibles y versionados, exportados a glTF |
+| Modelado | **Blender 5.3** con scripts Python | Adapta modelos CC-BY y los exporta a glTF de forma reproducible |
 
 Alternativas descartadas: `wgpu` directo (habría que escribir un motor entero) y Fyrox (ecosistema más
 chico). `bevy_rapier3d` 0.37 es el plan B si Avian falla con las orugas.
@@ -75,7 +76,8 @@ chico). `bevy_rapier3d` 0.37 es el plan B si Avian falla con las orugas.
 - Perfiles `medio`, `alto` y `ultra` en un archivo de configuración.
 
 Objetivos de rendimiento (a confirmar midiendo): Mac 60 fps en `alto` con escala de render ajustable;
-RTX 3090 a 1440p, 100 fps o más en `ultra`. **Desde la Mac no se puede probar la 3090:** el CI verifica
+RTX 3090 a 1440p, 100 fps o más en `ultra`. Medido en la Mac con la escena
+actual, en ventana a 2704 × 1634: entre 66 y 90 fps según la vista. **Desde la Mac no se puede probar la 3090:** el CI verifica
 que compile en Windows, pero rendimiento y aspecto los tiene que confirmar Emi en su PC.
 
 ## 4. Estructura prevista
@@ -98,6 +100,7 @@ Comandos (válidos a partir de la fase 0):
 cargo run -p game --features dev        # desarrollo, compila más rápido
 cargo run -p game --release             # jugar
 cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
+    # opcional, repetible: --view objetivo,giro,inclinación,distancia   (grados y metros; 0 = Panzer)
 cargo test --workspace                  # tests, incluye validación balística
 cargo clippy --workspace --all-targets -- -D warnings
 ```
@@ -298,16 +301,33 @@ Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ### Assets
 
-Modelos propios hechos con scripts de Blender. Texturas y cielos CC0 (Poly Haven, ambientCG). Los sonidos,
-CC0 o CC-BY. Si un modelo generado no llega a la calidad buscada, se evalúa uno CC-BY, siempre separando
-casco, torreta, cañón, ruedas y orugas. Marcas: cruz alemana y palmera del DAK **sin la esvástica**; estrella
-estadounidense en los Sherman.
+Los tanques salen de modelos CC-BY de Sketchfab, separados en piezas y repintados para Túnez 1943. Rocas, arbustos y
+suelos son CC0 de Poly Haven. Los sonidos, CC0 o CC-BY. No usar modelos extraídos de otros juegos, aunque digan CC-BY.
+Marcas: cruz alemana y palmera del DAK **sin la esvástica**; estrella estadounidense en los Sherman.
+
+- **Panzer II:** el modelo es un **Ausf. C** (escotilla partida, sin cúpula), no un Ausf. F. También sirvió en el Afrika
+  Korps. Los datos de la sección 5 siguen siendo los del F: decidir con Emi cuál de los dos manda antes de la fase 4.
+- **Sherman:** es un M4A1E9, de casco fundido como el M4A1. Se le plegaron los faldones de posguerra. Hay una carcasa
+  quemada aparte para cuando explota.
+- **Piezas de cada `.glb`:** `Hull`, `Turret`, `Gun` (hija de `Turret`), `Sprocket_L/R`, `Idler_L/R`, `Wheel_L0…/R0…`,
+  `Track_L/R`, cada una con su eje de giro. Frente hacia −Z, origen en el suelo.
+- **Texturas:** KTX2 con mipmaps, fuera del `.glb`, porque Bevy no lee `KHR_texture_basisu`. `tank.rs` las asigna por
+  nombre de material: `_color`, `_normal` y `_orm` (oclusión, rugosidad, metal).
+
+Para regenerar todo a partir de las descargas originales (no están en el repo; ver `assets/CREDITS.md`):
+
+```
+blender -b --factory-startup --python tools/blender/build_tanks.py -- MODELO DESCARGA HORNEADO
+python tools/textures/paint_tanks.py MODELO TEXTURAS_ORIGINALES HORNEADO TRABAJO
+blender -b --factory-startup --python tools/blender/build_scatter.py -- DESCARGAS_POLY_HAVEN
+python tools/textures/build_terrain.py DESCARGAS_POLY_HAVEN TRABAJO
+```
 
 ## 10. Plan de trabajo
 
 Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con cajas grises, después lindo.
 
-- [ ] **Fase 0. Base y riesgos.** Workspace, CI en macOS y Windows, Git LFS, Blender. Escena mínima con cielo y
+- [x] **Fase 0. Base y riesgos.** Workspace, CI en macOS y Windows, Git LFS, Blender. Escena mínima con cielo y
       sombras. **Probar el control de Xbox One en la Mac y en Windows.**
       *Listo cuando:* la misma escena abre en las dos máquinas y se leen los sticks y gatillos.
 - [ ] **Fase 1. Balística.** Crate `ballistics`, datos de munición y tablas de tiro.
@@ -323,7 +343,8 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 - [ ] **Fase 6. Sherman y barra de daño.** 2 quietos y 2 en recorrido aleatorio, integridad, barra, explosión, sonidos
       básicos, victoria y reinicio.
       *Listo cuando:* se pueden destruir los 4 de principio a fin. **Primera versión jugable.**
-- [ ] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos.
+- [ ] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos. *Adelantada:* modelos, pintura, suelo,
+      rocas y arbustos ya están. Faltan huellas, orugas animadas, niveles de detalle de los tanques y chumberas.
 - [ ] **Fase 8. Efectos, sonido y rendimiento.** Polvo, humo, fuego, audio, perfiles gráficos y DLSS opcional.
       *Listo cuando:* cumple los objetivos de rendimiento en las dos máquinas.
 
@@ -332,7 +353,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 | Riesgo | Qué hacemos |
 |---|---|
 | Control de Xbox en macOS: hay reportes de botones y gatillos mal mapeados | Se prueba en la fase 0. Plan B: el framework GameController de Apple |
-| Calidad visual de modelos generados por script: **es el mayor riesgo artístico** | Se evalúa con capturas al empezar la fase 7. Plan B: modelos CC-BY |
+| Los tanques tienen mucho detalle (240.000 a 365.000 triángulos) y no hay niveles de detalle | Medir en las dos máquinas. Si no alcanza, simplificar primero las orugas |
 | Destruir un Sherman con 2 cm resulta lento o frustrante | Se ajusta el reparto de integridad en la fase 6, no la perforación |
 | Diferencias entre Metal y Vulkan/DX12 | CI en las dos plataformas y prueba en la PC al cerrar cada fase |
 | Bevy y sus plugins cambian de API | Versiones fijas y `Cargo.lock` en el repo. No se actualiza en medio de una fase |

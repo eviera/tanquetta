@@ -119,7 +119,8 @@ impl Terrain {
                 let (x, z) = (col as f32 * STEP - SIZE / 2.0, row as f32 * STEP - SIZE / 2.0);
                 let border = i == 0 || j == 0 || i == side - 1 || j == side - 1;
                 positions.push([x, self.sample(col, row) - if border { skirt } else { 0.0 }, z]);
-                normals.push(self.normal(x, z, STEP).to_array());
+                // Con un alcance menor al de la malla, el relieve fino aparecería como una trama.
+                normals.push(self.normal(x, z, STEP * stride as f32).to_array());
             }
         }
         grid_mesh(positions, normals, side)
@@ -139,12 +140,12 @@ fn shape(x: f32, z: f32) -> f32 {
 
     // Cordillera al norte y un djebel aislado al noreste.
     let north = smoothstep(560.0, 2400.0, -z + 260.0 * fbm(x / 700.0, 0.3, 2, 50));
-    let range = north * (30.0 + 420.0 * ridged(wx / 1100.0, wz / 1100.0, 6, 60));
-    let lone = 1.0 - smoothstep(60.0, 420.0, Vec2::new(x - 560.0, (z + 560.0) * 1.3).length());
+    let range = north * (30.0 + 360.0 * ridged(wx / 1500.0, wz / 1500.0, 7, 60));
+    let lone = 1.0 - smoothstep(50.0, 370.0, Vec2::new(x - 600.0, (z + 610.0) * 1.3).length());
     let djebel = lone * (45.0 + 95.0 * ridged(wx / 330.0, wz / 330.0, 5, 70));
     // Lomas lejanas en el resto del horizonte.
     let away = smoothstep(1300.0, 5200.0, Vec2::new(x, z).length());
-    let hills = away * 230.0 * ridged(x / 2300.0, z / 2300.0, 5, 80);
+    let hills = away * 260.0 * ridged(x / 2900.0, z / 2900.0, 6, 80);
 
     let mountain = range.max(hills) + djebel;
     let flatness = 1.0 - smoothstep(4.0, 40.0, mountain) * 0.7;
@@ -175,8 +176,8 @@ fn grid_mesh(positions: Vec<[f32; 3]>, normals: Vec<[f32; 3]>, side: usize) -> M
 
 /// Horizonte: grilla gruesa de 20 km que queda por debajo del terreno jugable.
 fn horizon_mesh() -> Mesh {
-    const CELL: f32 = 80.0;
-    const SIDE: usize = 251;
+    const CELL: f32 = 40.0;
+    const SIDE: usize = 501;
     let half = CELL * (SIDE - 1) as f32 / 2.0;
     let (mut positions, mut normals) = (Vec::new(), Vec::new());
     for row in 0..SIDE {
@@ -266,7 +267,7 @@ mod tests {
     #[test]
     fn grid_divides_evenly() {
         assert_eq!(CHUNK_CELLS * CHUNKS + 1, SAMPLES);
-        assert!([1, 4, 10].iter().all(|stride| CHUNK_CELLS % stride == 0));
+        assert!([1, 4, 10].iter().all(|stride| CHUNK_CELLS.is_multiple_of(*stride)));
     }
 
     #[test]

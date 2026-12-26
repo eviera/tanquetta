@@ -18,6 +18,9 @@ const WARMUP_FRAMES: u32 = 420;
 /// Cuadros entre vistas, para que converja el TAA.
 const SETTLE_FRAMES: u32 = 90;
 
+/// Cuadros que se promedian para informar el rendimiento.
+const HISTORY: usize = 200;
+
 #[derive(Clone, Copy)]
 struct View {
     target: usize,
@@ -58,7 +61,7 @@ fn parse_view(text: &str) -> Option<View> {
 
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FrameTimeDiagnosticsPlugin::default()).insert_resource(self.clone()).add_systems(Update, run_captures);
+        app.add_plugins(FrameTimeDiagnosticsPlugin::new(HISTORY)).insert_resource(self.clone()).add_systems(Update, run_captures);
     }
 }
 
@@ -85,7 +88,7 @@ fn run_captures(
     }
     let last_frame = if index == 0 { WARMUP_FRAMES } else { SETTLE_FRAMES } - 1;
     if index < shots && phase == last_frame {
-        if let Some(fps) = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|fps| fps.smoothed()) {
+        if let Some(fps) = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|fps| fps.average()) {
             info!("vista {index}: {fps:.0} fps");
         }
         let mut shot = commands.spawn(Screenshot::primary_window());

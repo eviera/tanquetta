@@ -11,7 +11,7 @@ mod world;
 use bevy::{
     image::{ImageAddressMode, ImageFilterMode, ImageSamplerDescriptor},
     prelude::*,
-    window::WindowResolution,
+    window::{PresentMode, WindowResolution},
 };
 
 fn main() {
@@ -23,6 +23,8 @@ fn main() {
                 primary_window: Some(Window {
                     title: "Tanquetta".into(),
                     resolution: WindowResolution::new(1600, 900),
+                    // Sin sincronización vertical, las capturas miden el rendimiento real.
+                    present_mode: if capture.is_some() { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
                     ..default()
                 }),
                 ..default()

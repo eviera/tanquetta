@@ -15,20 +15,20 @@ use bevy::{
 
 use crate::{
     scatter::Clearings,
-    tank::{self, TankModel},
+    tank::{self, TankModel, TurretYaw},
     terrain::Terrain,
     viewer::{Focus, Orbit},
 };
 
-/// (modelo, x, z, orientación en grados, nombre)
-const TANKS: [(TankModel, f32, f32, f32, &str); 6] = [
-    (TankModel::PanzerII, 0.0, 0.0, 14.0, "Panzer II"),
-    (TankModel::Sherman, 26.0, -62.0, 150.0, "Sherman M4A1"),
-    (TankModel::Sherman, -34.0, -95.0, 70.0, "Sherman M4A1"),
-    (TankModel::Sherman, 78.0, -170.0, -110.0, "Sherman M4A1"),
-    (TankModel::Sherman, -70.0, -230.0, 165.0, "Sherman M4A1"),
+/// (modelo, x, z, orientación del casco y de la torreta en grados, nombre)
+const TANKS: [(TankModel, f32, f32, f32, f32, &str); 6] = [
+    (TankModel::PanzerII, 0.0, 0.0, 14.0, -22.0, "Panzer II"),
+    (TankModel::Sherman, 26.0, -62.0, 150.0, 18.0, "Sherman M4A1"),
+    (TankModel::Sherman, -34.0, -95.0, 70.0, 48.0, "Sherman M4A1"),
+    (TankModel::Sherman, 78.0, -170.0, -110.0, -35.0, "Sherman M4A1"),
+    (TankModel::Sherman, -70.0, -230.0, 165.0, 0.0, "Sherman M4A1"),
     // Provisorio: muestra cómo queda un Sherman destruido.
-    (TankModel::ShermanWreck, 58.0, -40.0, 215.0, "Sherman destruido"),
+    (TankModel::ShermanWreck, 58.0, -40.0, 215.0, 0.0, "Sherman destruido"),
 ];
 
 pub struct WorldPlugin;
@@ -79,8 +79,9 @@ fn spawn_tanks(
     mut clearings: ResMut<Clearings>,
     mut focus: ResMut<Focus>,
 ) {
-    for (model, x, z, yaw, name) in TANKS {
-        tank::spawn(&mut commands, &assets, &terrain, model, x, z, yaw);
+    for (model, x, z, yaw, turret, name) in TANKS {
+        let tank = tank::spawn(&mut commands, &assets, &terrain, model, x, z, yaw);
+        commands.entity(tank).insert(TurretYaw(turret.to_radians()));
         clearings.0.push((Vec2::new(x, z), 5.5));
         focus.targets.push((Vec3::new(x, terrain.height(x, z) + 1.15, z), name));
     }
