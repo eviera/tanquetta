@@ -1,10 +1,9 @@
-//! Lo que se ve al disparar: trazadoras, fogonazos, tierra levantada, chispas y marcas en el acero.
+//! Lo que se ve al disparar: trazadoras, fogonazos, tierra levantada y chispas.
 //!
-//! Todas las partículas se dibujan en dos mallas que se rearman en cada cuadro: una opaca (humo y tierra) y otra que
-//! suma luz (fuego, chispas y trazadoras).
+//! Todas las partículas se dibujan en dos mallas que se rearman en cada cuadro: una opaca (humo, tierra y fuego) y otra
+//! que suma luz (chispas y trazadoras).
 
-use std::collections::VecDeque;
-
+use armor::Verdict;
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
@@ -18,7 +17,6 @@ use super::{Dice, Fired, Impact, Projectile, Surface};
 use crate::{camera, noise};
 
 const MAX_PARTICLES: usize = 3000;
-const MAX_MARKS: usize = 250;
 /// Grosor aparente mínimo de una trazadora, como fracción de la distancia, para que se vea de lejos.
 const MIN_GLOW: f32 = 0.0011;
 
@@ -39,35 +37,36 @@ pub struct EffectsPlugin;
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Particles>()
-            .init_resource::<Marks>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (emit, mark_steel, animate, draw).chain().after(camera::follow));
+            .add_systems(Update, (emit, animate, draw).chain().after(camera::follow));
     }
 }
 
 #[derive(Clone, Copy, Default)]
-struct Particle {
-    position: Vec3,
-    velocity: Vec3,
-    age: f32,
-    life: f32,
+pub struct Particle {
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub age: f32,
+    pub life: f32,
     /// Radio al nacer y al morir.
-    size: (f32, f32),
-    color: Vec3,
-    alpha: f32,
+    pub size: (f32, f32),
+    pub color: Vec3,
+    pub alpha: f32,
     /// Cuánto la frena el aire, en 1/s.
-    drag: f32,
+    pub drag: f32,
     /// Fracción de la gravedad que la hace caer.
-    weight: f32,
+    pub weight: f32,
     /// Si no es cero, se dibuja estirada: cuántos segundos de recorrido abarca.
-    streak: f32,
-    spin: f32,
+    pub streak: f32,
+    pub spin: f32,
+    /// Fuego: pasa de amarillo a rojo oscuro mientras se apaga.
+    pub cooling: bool,
 }
 
 #[derive(Resource, Default)]
-struct Particles {
-    smoke: Vec<Particle>,
-    glow: Vec<Particle>,
+pub struct Particles {
+    pub smoke: Vec<Particle>,
+    pub glow: Vec<Particle>,
 }
 
 #[derive(Resource)]
@@ -76,22 +75,11 @@ struct Canvas {
     glow: Handle<Mesh>,
 }
 
-/// Marca que deja un impacto en el acero.
-#[derive(Component)]
-pub struct Mark;
-
-#[derive(Resource, Default)]
-struct Marks {
-    placed: VecDeque<Entity>,
-    look: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
-}
-
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut marks: ResMut<Marks>,
 ) {
     let mut layer = |texture: Image, alpha_mode: AlphaMode| {
         let mesh = meshes.add(Brush::default().mesh());
@@ -122,24 +110,6 @@ fn setup(
     let halo = texture(64, |x, y| (1.0, (1.0 - (x * x + y * y).sqrt()).max(0.0).powf(2.2)));
     let canvas = Canvas { smoke: layer(puff, AlphaMode::Blend), glow: layer(halo, AlphaMode::Add) };
     commands.insert_resource(canvas);
-
-    // Metal pelado en el centro y pintura quemada alrededor.
-    let scar = texture(64, |x, y| {
-        let radius = (x * x + y * y).sqrt() + 0.18 * noise::fbm(x * 4.0, y * 4.0, 3, 5);
-        let bare = 1.0 - (radius / 0.28).clamp(0.0, 1.0).powi(4);
-        (0.06 + 0.20 * bare, ((1.0 - radius) * 1.5).clamp(0.0, 0.92))
-    });
-    marks.look = Some((
-        meshes.add(Rectangle::new(2.0, 2.0)),
-        materials.add(StandardMaterial {
-            base_color_texture: Some(images.add(scar)),
-            alpha_mode: AlphaMode::Blend,
-            perceptual_roughness: 0.55,
-            metallic: 0.5,
-            depth_bias: 50.0,
-            ..default()
-        }),
-    ));
 }
 
 /// Desvanece las esquinas de una textura redonda.
@@ -166,7 +136,8 @@ fn emit(
     mut fired: MessageReader<Fired>,
     mut impacts: MessageReader<Impact>,
     mut particles: ResMut<Particles>,
-    mut dice: ResMut<Dice>,
+    // Azar propio: lo que se ve no tiene que cambiar dónde pegan los tiros.
+    mut dice: Local<Dice>,
 ) {
     let dice = &mut *dice;
     for shot in fired.read() {
@@ -183,7 +154,12 @@ fn emit(
                 sparks(&mut particles, dice, impact, 5, scale);
             }
             Surface::Steel => {
-                sparks(&mut particles, dice, impact, (10.0 + 22.0 * scale) as usize, scale);
+                let through = impact.report.as_ref().is_some_and(|report| report.verdict == Verdict::Penetrated);
+                let count = (10.0 + 22.0 * scale) * if through { 0.5 } else { 1.0 };
+                sparks(&mut particles, dice, impact, count as usize, scale);
+                if through {
+                    puffs(&mut particles, dice, impact.point, impact.normal * 1.2, 4, SOOT, 0.45, 0.5);
+                }
                 particles.glow.push(flash(impact.point + impact.normal * 0.05, 0.34 * scale, 0.05, SPARK));
                 puffs(&mut particles, dice, impact.point, impact.normal * 1.5, 3, SMOKE, 0.4 * scale, 0.35);
             }
@@ -195,13 +171,14 @@ fn emit(
             sparks(&mut particles, dice, impact, 16, 1.0);
         }
     }
-    let excess = particles.smoke.len().saturating_sub(MAX_PARTICLES);
-    particles.smoke.drain(..excess);
-    let excess = particles.glow.len().saturating_sub(MAX_PARTICLES);
-    particles.glow.drain(..excess);
+    let Particles { smoke, glow } = &mut *particles;
+    for list in [smoke, glow] {
+        let excess = list.len().saturating_sub(MAX_PARTICLES);
+        list.drain(..excess);
+    }
 }
 
-fn flash(position: Vec3, radius: f32, life: f32, color: Vec3) -> Particle {
+pub fn flash(position: Vec3, radius: f32, life: f32, color: Vec3) -> Particle {
     Particle { position, life, size: (radius, radius * 0.6), color, alpha: 1.0, ..default() }
 }
 
@@ -312,31 +289,6 @@ fn sparks(particles: &mut Particles, dice: &mut Dice, impact: &Impact, count: us
     }
 }
 
-/// Pega una marca en la pieza golpeada, así se mueve con ella.
-fn mark_steel(
-    mut commands: Commands,
-    mut impacts: MessageReader<Impact>,
-    mut marks: ResMut<Marks>,
-    parts: Query<&GlobalTransform>,
-) {
-    for impact in impacts.read() {
-        let (Some(part), Some((mesh, material))) = (impact.part, marks.look.clone()) else { continue };
-        let Ok(place) = parts.get(part) else { continue };
-        let turn = Quat::from_rotation_arc(Vec3::Z, impact.normal) * Quat::from_rotation_z(impact.point.x * 97.0);
-        let radius = impact.caliber * 3.8;
-        let world =
-            Transform::from_translation(impact.point + impact.normal * 0.006).with_rotation(turn).with_scale(Vec3::splat(radius));
-        let local = GlobalTransform::from(world).reparented_to(place);
-        let mark = commands.spawn((Mark, Mesh3d(mesh), MeshMaterial3d(material), NotShadowCaster, local, ChildOf(part))).id();
-        marks.placed.push_back(mark);
-        if marks.placed.len() > MAX_MARKS
-            && let Some(oldest) = marks.placed.pop_front()
-        {
-            commands.entity(oldest).try_despawn();
-        }
-    }
-}
-
 fn animate(time: Res<Time>, mut particles: ResMut<Particles>) {
     let dt = time.delta_secs();
     let particles = &mut *particles;
@@ -389,15 +341,17 @@ impl Brush {
         let size = particle.size.0 + (particle.size.1 - particle.size.0) * (1.0 - (1.0 - life).powi(3));
         let fade = if particle.weight >= 1.0 { 1.0 - life.powi(4) } else { (1.0 - life).powf(1.3) };
         let alpha = particle.alpha * fade;
+        let heat = if particle.cooling { (1.0 - 1.45 * life).max(0.0) } else { 1.0 };
+        let color = particle.color * Vec3::new(0.07 + 0.93 * heat, 0.035 + 0.965 * heat * heat, 0.03 + 0.97 * heat.powi(4));
         if particle.streak > 0.0 {
             let tail = particle.position - particle.velocity * particle.streak;
             let axis = (particle.position - tail) / 2.0;
             let side = axis.cross(view.translation - particle.position).normalize_or_zero() * size;
             let axis = axis + axis.normalize_or_zero() * size;
-            self.quad((particle.position + tail) / 2.0, side, axis, particle.color, alpha);
+            self.quad((particle.position + tail) / 2.0, side, axis, color, alpha);
         } else {
             let turn = view.rotation * Quat::from_rotation_z(particle.spin);
-            self.quad(particle.position, turn * Vec3::X * size, turn * Vec3::Y * size, particle.color, alpha);
+            self.quad(particle.position, turn * Vec3::X * size, turn * Vec3::Y * size, color, alpha);
         }
     }
 

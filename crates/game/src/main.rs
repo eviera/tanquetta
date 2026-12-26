@@ -3,6 +3,7 @@
 mod camera;
 mod capture;
 mod controls;
+mod damage;
 mod hud;
 mod noise;
 mod physics;
@@ -60,6 +61,7 @@ fn main() {
         vehicle::VehiclePlugin,
         weapons::WeaponsPlugin,
         weapons::effects::EffectsPlugin,
+        (damage::DamagePlugin, damage::fate::FatePlugin, damage::marks::MarksPlugin),
         vehicle::visuals::VehicleVisualsPlugin,
         tank::TankPlugin,
         world::WorldPlugin,
@@ -83,10 +85,14 @@ fn main() {
     )
     .add_systems(Update, (toggle_colliders, limit_colliders.run_if(on_timer(Duration::from_millis(500))), reset_tank));
     if capture.as_ref().is_none_or(|capture| capture.shows_game()) {
-        app.add_plugins(hud::HudPlugin);
+        app.add_plugins((hud::HudPlugin, damage::bar::BarPlugin));
     }
     if let Some(capture) = capture {
         app.add_plugins(capture);
+    } else {
+        // Cada partida tiene su propia suerte.
+        let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |time| time.as_nanos() as u64);
+        app.insert_resource(weapons::Dice(now));
     }
     app.run();
 }

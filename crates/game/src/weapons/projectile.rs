@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use armor::{Part, Penetrator, Report, Side, Verdict};
 use avian3d::prelude::*;
 use ballistics::{Environment, Kind, Round, Shot};
 use bevy::{
@@ -10,8 +11,17 @@ use bevy::{
     prelude::*,
 };
 
-use super::{Dice, Weather, effects::Mark};
-use crate::{physics::Layer, scatter::Rock, tank::TankModel, vehicle::Tank};
+use super::{Dice, Weather};
+use crate::{
+    damage::{Damage, marks::Mark, part_of, resolve},
+    physics::Layer,
+    scatter::Rock,
+    tank::TankModel,
+    vehicle::{
+        Tank, Turret,
+        turret::{GunBody, TurretBody},
+    },
+};
 
 /// Posiciones recientes que se guardan para dibujar la estela de la trazadora: una décima de segundo.
 const TRAIL: usize = 12;
@@ -21,7 +31,8 @@ const MAX_FLIGHT: f64 = 12.0;
 #[derive(Component)]
 pub struct Projectile {
     pub shot: Shot,
-    pub owner: Entity,
+    /// Tanque que disparó, que no cuenta como blanco. Después de rebotar, sí.
+    pub owner: Option<Entity>,
     pub trail: VecDeque<Vec3>,
     /// Hasta qué distancia brilla, en metros.
     pub tracer_range: Option<f32>,
@@ -29,6 +40,7 @@ pub struct Projectile {
     pub caliber: f32,
     mass: f32,
     kind: Kind,
+    penetrator: Penetrator,
     /// Gramos de explosivo.
     explosive: f32,
     /// Segundos hasta autodestruirse.
@@ -38,11 +50,12 @@ pub struct Projectile {
 
 impl Projectile {
     /// `chance`, entre 0 y 1, elige cuánto dura la espoleta dentro de su margen.
-    pub fn new(owner: Entity, round: &Round, shot: Shot, tracer: bool, chance: f64) -> Self {
+    pub fn new(owner: Entity, round: &Round, penetrator: Penetrator, shot: Shot, tracer: bool, chance: f64) -> Self {
         Self {
             trail: VecDeque::from([shot.position.as_vec3()]),
             shot,
-            owner,
+            owner: Some(owner),
+            penetrator,
             tracer_range: round.tracer_range.filter(|_| tracer).map(|range| range as f32),
             travelled: 0.0,
             caliber: round.caliber as f32,
@@ -81,6 +94,9 @@ pub struct Impact {
     pub ricochet: Option<Vec3>,
     /// Pieza del modelo que recibió el golpe.
     pub part: Option<Entity>,
+    /// Tanque golpeado y qué le hizo.
+    pub target: Option<Entity>,
+    pub report: Option<Report>,
     /// Metros recorridos y segundos de vuelo.
     pub travelled: f32,
     pub time: f32,
@@ -91,6 +107,8 @@ pub struct Contact {
     pub normal: Vec3,
     pub surface: Surface,
     pub part: Option<Entity>,
+    pub body: Entity,
+    collider: Entity,
 }
 
 /// Busca contra qué choca un tramo de trayectoria.
@@ -100,6 +118,8 @@ pub struct Scene<'w, 's> {
     colliders: Query<'w, 's, &'static ColliderOf>,
     bodies: Query<'w, 's, (Has<Tank>, Has<TankModel>, Has<Rock>)>,
     parents: Query<'w, 's, &'static ChildOf>,
+    names: Query<'w, 's, &'static Name>,
+    turrets: Query<'w, 's, (Has<TurretBody>, Has<GunBody>)>,
     marks: Query<'w, 's, (), With<Mark>>,
     meshes: MeshRayCast<'w, 's>,
 }
@@ -107,16 +127,16 @@ pub struct Scene<'w, 's> {
 impl Scene<'_, '_> {
     /// Primer choque entre `from` y `to`, sin contar al tanque `owner`. Con `exact`, en los tanques el punto sale del
     /// modelo que se ve y no de su forma de choque, que es más tosca.
-    pub fn sweep(&mut self, from: Vec3, to: Vec3, owner: Entity, exact: bool) -> Option<Contact> {
+    pub fn sweep(&mut self, from: Vec3, to: Vec3, owner: Option<Entity>, exact: bool) -> Option<Contact> {
         let (direction, length) = Dir3::new_and_length(to - from).ok()?;
-        let mut skipped = vec![owner];
+        let mut skipped = Vec::from_iter(owner);
         loop {
             let body = |collider: Entity| self.colliders.get(collider).map_or(collider, |body| body.body);
             let filter = SpatialQueryFilter::from_mask([Layer::Ground, Layer::Tank]);
             let hit = self
                 .spatial
                 .cast_ray_predicate(from, direction, length, true, &filter, &|entity| !skipped.contains(&body(entity)))?;
-            let body = body(hit.entity);
+            let (body, collider) = (body(hit.entity), hit.entity);
             let (tank, model, rock) = self.bodies.get(body).unwrap_or_default();
             let surface = if tank || model {
                 Surface::Steel
@@ -132,19 +152,70 @@ impl Scene<'_, '_> {
             };
             if !(exact && model) {
                 let point = from + direction * hit.distance;
-                return Some(Contact { point, normal: facing(hit.normal), surface, part: None });
+                return Some(Contact { point, normal: facing(hit.normal), surface, part: None, body, collider: hit.entity });
             }
             let (parents, marks) = (&self.parents, &self.marks);
             let belongs = |entity: Entity| !marks.contains(entity) && parents.iter_ancestors(entity).any(|e| e == body);
             let settings = MeshRayCastSettings::default().with_visibility(RayCastVisibility::Any).with_filter(&belongs);
             match self.meshes.cast_ray(Ray3d::new(from, direction), &settings).first() {
                 Some((part, hit)) if hit.distance <= length => {
-                    return Some(Contact { point: hit.point, normal: facing(hit.normal), surface, part: Some(*part) });
+                    return Some(Contact {
+                        point: hit.point,
+                        normal: facing(hit.normal),
+                        surface,
+                        part: Some(*part),
+                        body,
+                        collider,
+                    });
                 }
                 // Pasó por un hueco que la forma de choque tapa: sigue de largo.
                 _ => skipped.push(body),
             }
         }
+    }
+
+    /// Qué parte del tanque recibió el golpe.
+    fn part(&self, contact: &Contact) -> (Part, Option<Side>) {
+        let named = contact.part.and_then(|part| {
+            let pieces = std::iter::once(part).chain(self.parents.iter_ancestors(part));
+            pieces.take_while(|&entity| entity != contact.body).find_map(|entity| part_of(self.names.get(entity).ok()?))
+        });
+        // Sin modelo, como en las pruebas, alcanza con la forma de choque.
+        named.unwrap_or_else(|| match self.turrets.get(contact.collider) {
+            Ok((true, _)) => (Part::Turret, None),
+            Ok((_, true)) => (Part::Gun, None),
+            _ => (Part::Hull, None),
+        })
+    }
+
+    /// Orientación de la chapa alrededor del impacto. Promedia varios puntos para que un bulón o una costura del modelo no
+    /// cambien el resultado.
+    fn plate_normal(&mut self, contact: &Contact, velocity: Vec3) -> Vec3 {
+        if contact.part.is_none() {
+            return contact.normal;
+        }
+        let Ok(direction) = Dir3::new(velocity) else { return contact.normal };
+        let (side, up) = direction.any_orthonormal_pair();
+        let mut total = contact.normal;
+        for offset in [side, -side, up, -up] {
+            let from = contact.point + offset * 0.06 - *direction * 0.5;
+            if let Some(near) = self.sweep_body(from, direction, 1.0, contact.body)
+                && (near.0 - contact.point).dot(*direction).abs() < 0.12
+            {
+                total += near.1;
+            }
+        }
+        total.normalize_or(contact.normal)
+    }
+
+    /// Primer punto del modelo de un tanque sobre un rayo, con su orientación.
+    fn sweep_body(&mut self, from: Vec3, direction: Dir3, length: f32, body: Entity) -> Option<(Vec3, Vec3)> {
+        let (parents, marks) = (&self.parents, &self.marks);
+        let belongs = |entity: Entity| !marks.contains(entity) && parents.iter_ancestors(entity).any(|e| e == body);
+        let settings = MeshRayCastSettings::default().with_visibility(RayCastVisibility::Any).with_filter(&belongs);
+        let (_, hit) = self.meshes.cast_ray(Ray3d::new(from, direction), &settings).first()?;
+        let normal = hit.normal.try_normalize()?;
+        (hit.distance <= length).then_some((hit.point, if normal.dot(*direction) < 0.0 { normal } else { -normal }))
     }
 
     /// Dónde va a pegar un tiro perfecto, sin dispersión. Si no pega en nada, por dónde pasa a `reach` metros.
@@ -154,7 +225,7 @@ impl Scene<'_, '_> {
         while shot.time < MAX_FLIGHT / 2.0 {
             let from = shot.position.as_vec3();
             shot.advance(environment, 0.03);
-            if let Some(contact) = self.sweep(from, shot.position.as_vec3(), owner, false) {
+            if let Some(contact) = self.sweep(from, shot.position.as_vec3(), Some(owner), false) {
                 return contact.point;
             }
             if passing.is_none() && muzzle.distance(shot.position.as_vec3()) >= reach {
@@ -165,6 +236,7 @@ impl Scene<'_, '_> {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
 pub fn fly(
     mut commands: Commands,
     time: Res<Time>,
@@ -173,6 +245,7 @@ pub fn fly(
     mut scene: Scene,
     mut impacts: MessageWriter<Impact>,
     mut projectiles: Query<(Entity, &mut Projectile)>,
+    armored: Query<(&Damage, &Turret, &Tank, &GlobalTransform)>,
 ) {
     let dt = time.delta_secs_f64();
     for (entity, mut projectile) in &mut projectiles {
@@ -190,6 +263,8 @@ pub fn fly(
             explosive: projectile.explosive,
             ricochet: None,
             part: None,
+            target: None,
+            report: None,
             travelled: projectile.travelled,
             time: projectile.shot.time as f32,
         };
@@ -198,7 +273,18 @@ pub fn fly(
             impact.normal = contact.normal;
             impact.surface = contact.surface;
             impact.part = contact.part;
-            if projectile.kind != Kind::Explosive && projectile.bounces < 3 {
+            if let Ok((damage, turret, Tank(spec), place)) = armored.get(contact.body) {
+                let normal = scene.plate_normal(&contact, velocity);
+                let pivot = spec.turret.pivot.into();
+                let part = scene.part(&contact);
+                let penetrator = &projectile.penetrator;
+                let report = resolve(damage, turret, pivot, place, part, penetrator, contact.point, normal, velocity, &mut dice);
+                if report.verdict == Verdict::Ricochet && projectile.bounces < 3 {
+                    impact.ricochet = Some(deflect(velocity, contact.normal, 0.6, dice.ball()));
+                }
+                impact.target = Some(contact.body);
+                impact.report = Some(report);
+            } else if projectile.kind != Kind::Explosive && projectile.bounces < 3 {
                 impact.ricochet = ricochet(velocity, contact.normal, contact.surface, dice.ball());
             }
         }
@@ -221,6 +307,7 @@ pub fn fly(
             }
             (_, Some(away)) => {
                 projectile.bounces += 1;
+                projectile.owner = None;
                 projectile.shot.position = (impact.point + impact.normal * 0.02).as_dvec3();
                 projectile.shot.velocity = away.as_dvec3();
                 impacts.write(impact);
@@ -234,7 +321,7 @@ pub fn fly(
 }
 
 /// Velocidad después de rebotar, o `None` si se clava o se rompe. `chaos` es un vector al azar de largo 1 como máximo.
-/// Los ángulos límite son ESTIMADOS; en el acero los reemplaza el cálculo de blindaje de la fase 4.
+/// Los ángulos límite son ESTIMADOS. Los tanques con blindaje no pasan por acá: los resuelve `armor`.
 pub fn ricochet(velocity: Vec3, normal: Vec3, surface: Surface, chaos: Vec3) -> Option<Vec3> {
     // (ángulo máximo respecto de la superficie en grados, velocidad que conserva)
     let (limit, keeps) = match surface {
@@ -248,8 +335,12 @@ pub fn ricochet(velocity: Vec3, normal: Vec3, surface: Surface, chaos: Vec3) -> 
     if into <= 0.0 || into > speed * f32::sin(f32::to_radians(limit)) {
         return None;
     }
-    let mirrored = velocity + normal * into * 1.5;
-    let away = (mirrored.normalize() + chaos * 0.07).normalize() * speed * keeps;
-    let away = if away.dot(normal) > 0.0 { away } else { away - 2.0 * away.dot(normal) * normal };
-    (away.length() > 60.0).then_some(away)
+    Some(deflect(velocity, normal, keeps, chaos)).filter(|away| away.length() > 60.0)
+}
+
+/// Desvía una velocidad contra una superficie y conserva una fracción `keeps`.
+fn deflect(velocity: Vec3, normal: Vec3, keeps: f32, chaos: Vec3) -> Vec3 {
+    let mirrored = velocity - normal * velocity.dot(normal) * 1.5;
+    let away = (mirrored.normalize_or(normal) + chaos * 0.07).normalize() * velocity.length() * keeps;
+    if away.dot(normal) > 0.0 { away } else { away - 2.0 * away.dot(normal) * normal }
 }

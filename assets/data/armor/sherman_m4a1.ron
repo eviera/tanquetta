@@ -1,0 +1,60 @@
+// Blindaje e interior del Sherman M4A1, producción temprana. Espesores en milímetros, posiciones en metros.
+// Ejes: x a la derecha, y arriba, z hacia atrás; el origen está en el suelo. Lo de la torreta se mide desde su eje.
+// La inclinación no va acá: sale de la forma real del modelo en el punto de impacto.
+//
+// Fuente: [1] https://afvdatabase.com/usa/m4sherman.html (espesores y tripulación)
+//   Las posiciones y medidas de las piezas internas, su resistencia y su peso en la integridad son ESTIMADOS.
+(
+    plates: [
+        (name: "frente superior", part: Hull, face: Front, y: (1.08, 9), layers: [51]), // [1]
+        (name: "frente inferior", part: Hull, face: Front, layers: [51]), // [1]
+        (name: "costado", part: Hull, face: Side, layers: [38]), // [1]
+        (name: "parte trasera", part: Hull, face: Rear, layers: [38]), // [1]
+        (name: "techo del casco", part: Hull, face: Top, z: (-9, 0.9), layers: [19]), // [1]
+        (name: "tapa del motor", part: Hull, face: Top, layers: [13]), // [1]
+        (name: "piso", part: Hull, face: Bottom, z: (-9, 0), layers: [25]), // [1]
+        (name: "piso", part: Hull, face: Bottom, layers: [13]), // [1]
+        (name: "frente de la torreta", part: Turret, face: Front, layers: [76]), // [1]
+        (name: "costado de la torreta", part: Turret, face: Side, layers: [51]), // [1]
+        (name: "parte trasera de la torreta", part: Turret, face: Rear, layers: [51]), // [1]
+        (name: "techo de la torreta", part: Turret, layers: [25]), // [1]
+        (name: "cañón", part: Gun, z: (-9, -1.35), layers: [40]), // pared del tubo, ESTIMADO
+        (name: "mantelete", part: Gun, layers: [76]), // [1]
+        (name: "oruga", part: Track, layers: [20]), // ESTIMADO
+        (name: "rueda", part: Wheel, layers: [25]), // ESTIMADO
+    ],
+    components: [
+        (name: "conductor", kind: Crew, mount: Hull, center: (-0.52, 1.25, -1.65), size: (0.50, 1.00, 0.60), toughness: 3, weight: 10),
+        (name: "ayudante", kind: Crew, mount: Hull, center: (0.52, 1.25, -1.65), size: (0.50, 1.00, 0.60), toughness: 3, weight: 7),
+        (name: "artillero", kind: Crew, mount: Turret, center: (0.45, 0.05, -0.35), size: (0.45, 1.00, 0.50), toughness: 3, weight: 10),
+        (name: "comandante", kind: Crew, mount: Turret, center: (0.42, 0.15, 0.30), size: (0.45, 1.10, 0.50), toughness: 3, weight: 10),
+        (name: "cargador", kind: Crew, mount: Turret, center: (-0.45, 0.00, 0.00), size: (0.45, 1.10, 0.60), toughness: 3, weight: 8),
+        // Producción temprana: munición sin protección, en los costados sobre las orugas y debajo de la torreta.
+        (name: "munición izquierda", kind: Ammo, mount: Hull, center: (-1.05, 1.38, -0.30), size: (0.40, 0.45, 1.30), toughness: 9, weight: 25),
+        (name: "munición derecha", kind: Ammo, mount: Hull, center: (1.05, 1.38, -0.30), size: (0.40, 0.45, 1.30), toughness: 9, weight: 25),
+        (name: "munición del piso", kind: Ammo, mount: Hull, center: (0.00, 0.68, 0.10), size: (1.20, 0.30, 0.90), toughness: 9, weight: 25),
+        (name: "tanque de nafta izquierdo", kind: Fuel, mount: Hull, center: (-1.05, 1.35, 1.55), size: (0.40, 0.50, 1.10), toughness: 12, weight: 14),
+        (name: "tanque de nafta derecho", kind: Fuel, mount: Hull, center: (1.05, 1.35, 1.55), size: (0.40, 0.50, 1.10), toughness: 12, weight: 14),
+        (name: "motor", kind: Engine, mount: Hull, center: (0.00, 1.10, 1.70), size: (1.20, 1.10, 1.20), toughness: 45, weight: 30),
+        (name: "transmisión", kind: Transmission, mount: Hull, center: (0.00, 0.80, -2.30), size: (1.20, 0.55, 0.70), toughness: 60, weight: 18),
+        (name: "cierre del cañón", kind: Gun, mount: Turret, center: (0.00, 0.30, -0.35), size: (0.30, 0.35, 0.90), toughness: 45, weight: 14),
+        (name: "anillo de la torreta", kind: TurretRing, mount: Turret, center: (0.00, -0.06, 0.00), size: (1.70, 0.06, 1.70), toughness: 40, weight: 10),
+        (name: "radio", kind: Radio, mount: Turret, center: (0.00, 0.40, 0.95), size: (0.80, 0.35, 0.30), toughness: 5, weight: 3),
+        // Afuera del blindaje.
+        (name: "tubo del cañón", kind: Gun, mount: Turret, center: (0.00, 0.31, -2.15), size: (0.18, 0.20, 1.70), toughness: 130, weight: 12, exposed: true),
+        (name: "periscopio del artillero", kind: Optics, mount: Turret, center: (0.36, 0.78, -0.42), size: (0.22, 0.16, 0.22), toughness: 14, weight: 6, exposed: true),
+        (name: "periscopios del conductor", kind: Optics, mount: Hull, center: (0.00, 1.90, -1.62), size: (1.30, 0.20, 0.25), toughness: 25, weight: 5, exposed: true),
+        (name: "rejilla del motor", kind: Engine, mount: Hull, center: (0.00, 1.10, 2.72), size: (1.10, 0.60, 0.30), toughness: 90, weight: 18, exposed: true),
+        (name: "oruga izquierda", kind: Track(Left), mount: Hull, center: (-1.05, 0.50, 0.0), size: (0.45, 1.0, 5.6), toughness: 170, weight: 12, exposed: true),
+        (name: "oruga derecha", kind: Track(Right), mount: Hull, center: (1.05, 0.50, 0.0), size: (0.45, 1.0, 5.6), toughness: 170, weight: 12, exposed: true),
+    ],
+    // Puntos de integridad por impacto típico de 2 cm. ESTIMADO: elegido para que siempre haya progreso.
+    wear: (ricochet: 0.3, stopped: 1.5, partial: 3.0, penetrated: 5.0, burst: 0.7),
+    hatches: [
+        (mount: Turret, at: (0.38, 0.92, 0.28)),
+        (mount: Turret, at: (-0.32, 0.86, -0.30)),
+        (mount: Hull, at: (-0.52, 1.92, -1.45)),
+        (mount: Hull, at: (0.52, 1.92, -1.45)),
+    ],
+    deck: (mount: Hull, at: (0.0, 1.80, 1.70)),
+)

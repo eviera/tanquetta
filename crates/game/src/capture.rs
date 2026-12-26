@@ -8,14 +8,18 @@
 //! `--drive acelerador,dirección,segundos` (repetible) maneja el tanque del jugador mientras se sacan las capturas.
 //! `--aim objetivo` apunta el cañón a otro tanque, `--look giro,inclinación` orienta la cámara del juego y
 //! `--fire arma,segundos` mantiene el gatillo: 0, 1 y 2 son las municiones del cañón y 3 la ametralladora. Informa
-//! cada impacto. `--warmup cuadros` cambia la espera inicial.
-//! `--place x,z,orientación` lo coloca en otro punto del mapa.
+//! cada impacto. `--doom objetivo,final` condena un tanque (0 explosión, 1 munición que arde, 2 incendio, 3 sin tripulación)
+//! y `--incoming munición,cantidad` le tira al jugador desde adelante a la derecha. `--warmup cuadros` cambia la espera inicial.
+//! `--seed número` cambia el azar, que en las capturas es fijo. `--place x,z,orientación` lo coloca en otro punto del mapa.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
 use std::path::PathBuf;
 
+use armor::Fate;
+use ballistics::Shot;
 use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
+    math::DVec3,
     prelude::*,
     render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
 };
@@ -23,9 +27,10 @@ use bevy::{
 use crate::{
     camera::{self, FixedView, Orbit},
     controls::{self, Player},
+    damage::{Damage, Dying},
     terrain::Terrain,
     vehicle::{Driver, Turret, VehicleState},
-    weapons::{Impact, Trigger},
+    weapons::{Armament, Dice, Impact, Projectile, Trigger},
     world::Cast,
 };
 
@@ -55,7 +60,12 @@ pub struct CapturePlugin {
     warmup: u32,
     aim: Option<usize>,
     look: Option<Vec2>,
+    /// Tanque condenado y de qué manera.
+    doom: Option<(usize, usize)>,
+    /// Tiros que recibe el jugador, para ver las marcas: (munición, cantidad).
+    incoming: Option<(usize, u32)>,
     fire: Option<(usize, f32)>,
+    seed: Option<u64>,
     pub colliders: bool,
 }
 
@@ -74,6 +84,9 @@ impl CapturePlugin {
             warmup: values("--warmup").next().and_then(|text| text.parse().ok()).unwrap_or(WARMUP_FRAMES).max(90),
             aim: values("--aim").next().and_then(|text| text.parse().ok()),
             look: values("--look").map(numbers).find(|n| n.len() == 2).map(|n| Vec2::new(n[0], n[1])),
+            doom: values("--doom").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1] as usize)),
+            incoming: values("--incoming").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1] as u32)),
+            seed: values("--seed").find_map(|text| text.parse().ok()),
             fire: values("--fire").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1])),
             colliders: args.iter().any(|arg| arg == "--colliders"),
         })
@@ -109,8 +122,11 @@ impl Plugin for CapturePlugin {
             .add_systems(Update, run_captures)
             .add_systems(PreUpdate, scripted_drive.after(controls::drive))
             .add_systems(PreUpdate, scripted_fire.after(controls::shoot))
-            .add_systems(Update, (aim_at_target.after(camera::aim), report_impacts))
+            .add_systems(Update, (aim_at_target.after(camera::aim), report_impacts, doom, incoming))
             .add_systems(PostStartup, place_player);
+        if let Some(seed) = self.seed {
+            app.insert_resource(Dice(seed));
+        }
     }
 }
 
@@ -198,6 +214,48 @@ fn aim_at_target(
     }
 }
 
+fn doom(
+    mut commands: Commands,
+    capture: Res<CapturePlugin>,
+    cast: Res<Cast>,
+    mut frame: Local<u32>,
+    mut tanks: Query<&mut Damage>,
+) {
+    *frame += 1;
+    let Some((target, fate)) = capture.doom.filter(|_| *frame == capture.warmup) else { return };
+    let fate = [Fate::Explosion, Fate::CookOff, Fate::Burn, Fate::KnockedOut][fate];
+    if let Some(&tank) = cast.0.get(target)
+        && let Ok(mut damage) = tanks.get_mut(tank)
+    {
+        damage.condition.doom(fate);
+        commands.entity(tank).insert(Dying::new(fate));
+    }
+}
+
+fn incoming(
+    mut commands: Commands,
+    capture: Res<CapturePlugin>,
+    cast: Res<Cast>,
+    mut frame: Local<u32>,
+    mut dice: Local<Dice>,
+    player: Single<(&Transform, &Armament), With<Player>>,
+) {
+    *frame += 1;
+    let Some((round, count)) = capture.incoming else { return };
+    let due = frame.checked_sub(capture.warmup).is_some_and(|f| f.is_multiple_of(4) && f / 4 < count);
+    if !due {
+        return;
+    }
+    let (place, armament) = *player;
+    let gun = if round < 3 { &armament.cannon } else { &armament.coaxial };
+    let index = if round < 3 { round } else { 0 };
+    let spot = place.transform_point(Vec3::new(dice.range(-0.8, 0.8), dice.range(0.5, 1.9), dice.range(-1.8, 1.6)));
+    let muzzle = place.transform_point(Vec3::new(45.0, 4.0, -38.0));
+    let ammunition = &gun.weapon.rounds[index];
+    let shot = Shot::fire(ammunition, muzzle.as_dvec3(), (spot - muzzle).as_dvec3(), DVec3::ZERO);
+    commands.spawn(Projectile::new(cast.0[1], ammunition, gun.penetrator(index), shot, true, 0.5));
+}
+
 fn report_impacts(mut impacts: MessageReader<Impact>) {
     for impact in impacts.read() {
         info!(
@@ -207,7 +265,10 @@ fn report_impacts(mut impacts: MessageReader<Impact>) {
             impact.time,
             impact.velocity.length(),
             impact.point,
-            if impact.ricochet.is_some() { ", rebota" } else { "" }
+            impact.report.as_ref().map_or(String::new(), |report| format!(
+                ", {:?} {} {:.0}° ({:.0} de {:.0} mm) {:?}",
+                report.verdict, report.plate, report.angle, report.capacity, report.effective, report.damage
+            ))
         );
     }
 }

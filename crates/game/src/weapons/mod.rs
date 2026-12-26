@@ -40,9 +40,9 @@ impl Plugin for WeaponsPlugin {
 #[derive(Resource, Default)]
 pub struct Weather(pub Environment);
 
-/// Azar con semilla fija: la misma partida da los mismos tiros.
+/// Azar. Con semilla fija en pruebas y capturas, para que se repitan; en el juego cambia en cada partida.
 #[derive(Resource)]
-pub struct Dice(u64);
+pub struct Dice(pub u64);
 
 impl Default for Dice {
     fn default() -> Self {
@@ -230,7 +230,7 @@ fn operate_guns(
             // El retroceso: el mismo impulso que se lleva el proyectil, al revés.
             forces.apply_linear_impulse_at_point(-axis * (round.mass * round.muzzle_velocity) as f32, muzzle);
             fired.write(Fired { muzzle, direction: direction.as_vec3(), caliber: round.caliber as f32, carrier });
-            commands.spawn(Projectile::new(owner, round, shot, discharge.tracer, dice.roll()));
+            commands.spawn(Projectile::new(owner, round, gun.penetrator(discharge.round), shot, discharge.tracer, dice.roll()));
         }
     }
 }

@@ -5,6 +5,7 @@ use bevy::prelude::*;
 
 use crate::{
     controls::{CameraInput, Player},
+    noise::fbm,
     physics::Layer,
     terrain::Terrain,
     vehicle::{
@@ -68,11 +69,15 @@ fn pitch_limits((lowest, highest): (f32, f32), slope: f32) -> (f32, f32) {
     (AIM_LIFT - highest.to_radians() - slope, AIM_LIFT - lowest.to_radians() - slope)
 }
 
+/// Sacudón por una explosión cercana, en metros. Mueve la cámara pero no la puntería.
+#[derive(Resource, Default)]
+pub struct Shake(pub f32);
+
 pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (follow, aim).chain());
+        app.init_resource::<Shake>().add_systems(Update, (follow, aim).chain());
     }
 }
 
@@ -91,6 +96,7 @@ pub fn follow(
     spatial: SpatialQuery,
     player: Query<(Entity, &VehicleState, &Tank), With<Player>>,
     transforms: Query<&Transform, Without<Orbit>>,
+    mut shake: ResMut<Shake>,
     camera: Single<(&mut Orbit, &mut Follow, &mut Transform)>,
 ) {
     let dt = time.delta_secs();
@@ -148,6 +154,11 @@ pub fn follow(
     // Se acerca de golpe para no atravesar nada y se aleja suave.
     follow.arm = if free < follow.arm || fixed.is_some() { free } else { follow.arm + (free - follow.arm) * blend(4.0) };
     let mut eye = focus + backward * follow.arm;
+    if shake.0 > 1e-3 {
+        let t = time.elapsed_secs() * 14.0;
+        eye += Vec3::new(fbm(t, 0.0, 2, 1), fbm(t, 9.0, 2, 2), fbm(t, 18.0, 2, 3)) * shake.0;
+        shake.0 *= (-dt * 3.5).exp();
+    }
     eye.y = eye.y.max(terrain.height(eye.x, eye.z) + 0.4);
     // Si el suelo la levanta, la cámara conserva la dirección: así el terreno no desvía la puntería.
     *transform = Transform::from_translation(eye).with_rotation(Quat::from_euler(EulerRot::YXZ, orbit.yaw, -orbit.pitch, 0.0));

@@ -1,0 +1,191 @@
+//! Daño de los tanques: qué hace cada impacto, marcas, fuego, explosiones y barra de integridad.
+
+pub mod bar;
+pub mod fate;
+pub mod marks;
+
+use std::sync::Arc;
+
+use armor::{Armor, Condition, Event, Fate, Hit, Kind, Part, Penetrator, Report, Side, Verdict, strike};
+use bevy::prelude::*;
+
+use crate::{
+    controls::Player,
+    vehicle::Turret,
+    weapons::{Dice, Impact, projectile},
+};
+pub use fate::Dying;
+
+pub struct DamagePlugin;
+
+impl Plugin for DamagePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<TankHit>().add_systems(FixedUpdate, (apply, burn).chain().after(projectile::fly));
+    }
+}
+
+/// Blindaje y estado de un tanque.
+#[derive(Component)]
+pub struct Damage {
+    pub armor: Arc<Armor>,
+    pub condition: Condition,
+}
+
+impl Damage {
+    pub fn new(armor: Arc<Armor>) -> Self {
+        Self { condition: Condition::new(&armor), armor }
+    }
+}
+
+/// Un tanque recibió un impacto.
+#[derive(Message)]
+pub struct TankHit {
+    pub tank: Entity,
+    /// Resumen para mostrar.
+    pub text: String,
+    /// Oruga que se cortó y dónde, en los ejes del tanque.
+    pub broken_track: Option<(Side, Vec3)>,
+}
+
+/// Lee el nombre de una pieza del modelo: `Hull`, `Turret`, `Gun`, `Wheel_L3`, `Track_R`…
+pub fn part_of(name: &str) -> Option<(Part, Option<Side>)> {
+    let (kind, rest) = name.split_once('_').unwrap_or((name, ""));
+    let side = match rest.chars().next() {
+        Some('L') => Some(Side::Left),
+        Some('R') => Some(Side::Right),
+        _ => None,
+    };
+    let part = match kind {
+        "Hull" => Part::Hull,
+        "Turret" => Part::Turret,
+        "Gun" => Part::Gun,
+        "Track" | "Link" => Part::Track,
+        "Wheel" | "Sprocket" | "Idler" => Part::Wheel,
+        _ => return None,
+    };
+    Some((part, side))
+}
+
+/// Calcula qué hace un proyectil al pegarle a un tanque ubicado en `place`.
+#[expect(clippy::too_many_arguments, reason = "datos de un impacto")]
+pub fn resolve(
+    damage: &Damage,
+    turret: &Turret,
+    pivot: Vec3,
+    place: &GlobalTransform,
+    part: (Part, Option<Side>),
+    penetrator: &Penetrator,
+    point: Vec3,
+    normal: Vec3,
+    velocity: Vec3,
+    dice: &mut Dice,
+) -> Report {
+    let inverse = place.affine().inverse();
+    let hit = Hit {
+        part: part.0,
+        side: part.1,
+        point: inverse.transform_point3(point).as_dvec3(),
+        direction: inverse.transform_vector3(velocity).normalize().as_dvec3(),
+        normal: inverse.transform_vector3(normal).normalize().as_dvec3(),
+        speed: velocity.length() as f64,
+        turret: armor::Turret { pivot: pivot.as_dvec3(), yaw: turret.yaw as f64 },
+    };
+    strike(&damage.armor, penetrator, &hit, &mut || dice.roll())
+}
+
+/// Aplica los impactos al tanque que los recibió.
+fn apply(
+    mut commands: Commands,
+    mut impacts: MessageReader<Impact>,
+    mut hits: MessageWriter<TankHit>,
+    mut dice: ResMut<Dice>,
+    mut tanks: Query<(&mut Damage, &GlobalTransform, Has<Player>)>,
+) {
+    for impact in impacts.read() {
+        let (Some(tank), Some(report)) = (impact.target, &impact.report) else { continue };
+        let Ok((mut damage, place, player)) = tanks.get_mut(tank) else { continue };
+        if damage.condition.fate.is_some() {
+            continue;
+        }
+        let armor = damage.armor.clone();
+        let events = damage.condition.take(&armor, report, &mut || dice.roll());
+        let mut text = describe(report);
+        let mut broken_track = None;
+        for event in events {
+            match event {
+                Event::Broken(i) => {
+                    let component = &armor.components[i];
+                    text = format!("{}: {}", broken_label(component.kind), component.name);
+                    if let Kind::Track(side) = component.kind {
+                        broken_track = Some((side, place.affine().inverse().transform_point3(impact.point)));
+                    }
+                }
+                Event::Fire => text = "Se incendió".into(),
+                // En esta versión el jugador no pierde: queda en las últimas.
+                Event::Doomed(_) if player => damage.condition.spare(),
+                Event::Doomed(fate) => {
+                    text = fate_label(fate).into();
+                    commands.entity(tank).insert(Dying::new(fate));
+                }
+                Event::Extinguished => {}
+            }
+        }
+        hits.write(TankHit { tank, text, broken_track });
+    }
+}
+
+/// El fuego avanza solo.
+fn burn(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut dice: ResMut<Dice>,
+    mut hits: MessageWriter<TankHit>,
+    mut tanks: Query<(Entity, &mut Damage, Has<Player>)>,
+) {
+    for (tank, mut damage, player) in &mut tanks {
+        if !damage.condition.on_fire() {
+            continue;
+        }
+        let event = damage.condition.burn(time.delta_secs_f64(), &mut || dice.roll());
+        let text = match event {
+            Some(Event::Doomed(_)) if player => {
+                damage.condition.spare();
+                continue;
+            }
+            Some(Event::Doomed(fate)) => {
+                commands.entity(tank).insert(Dying::new(fate));
+                fate_label(fate)
+            }
+            Some(Event::Extinguished) => "Apagaron el incendio",
+            _ => continue,
+        };
+        hits.write(TankHit { tank, text: text.into(), broken_track: None });
+    }
+}
+
+fn describe(report: &Report) -> String {
+    let plate = format!("{}, {:.0} mm", report.plate, report.thickness);
+    match report.verdict {
+        Verdict::Ricochet => format!("Rebotó: {plate}"),
+        Verdict::Stopped | Verdict::Burst => format!("No perforó: {plate}"),
+        Verdict::Partial => format!("Casi perfora: {plate}"),
+        Verdict::Penetrated => format!("Perforó: {plate}"),
+    }
+}
+
+fn broken_label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Crew => "Baja",
+        Kind::Track(_) => "Oruga cortada",
+        _ => "Fuera de servicio",
+    }
+}
+
+fn fate_label(fate: Fate) -> &'static str {
+    match fate {
+        Fate::Explosion => "¡Explotó!",
+        Fate::CookOff => "¡Arde la munición!",
+        Fate::Burn => "Se quema",
+        Fate::KnockedOut => "Sin tripulación",
+    }
+}

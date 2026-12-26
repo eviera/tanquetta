@@ -4,9 +4,9 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 3 hechas, y aspecto visual adelantado** (parte de la fase 7). El Panzer II se maneja por el desierto y
-dispara cañón y ametralladora con balística real, pero **los impactos todavía no hacen daño**. Fase 3
-probada por Emi. Sigue la fase 4. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+**Estado: fases 0 a 4 hechas, y adelantadas** la barra de daño y la destrucción (fase 6) y el aspecto visual (fase 7). El
+Panzer II se maneja, dispara con balística real y **los Sherman reciben daño por zona, se incendian y explotan**. La fase 4
+espera la prueba de Emi. Sigue la fase 5. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -88,7 +88,7 @@ se retome Windows, el CI verifica que compile, pero rendimiento y aspecto los ti
 crates/ballistics/   Trayectorias, atmósfera, arrastre, tablas de tiro. Sin Bevy.
 crates/armor/        Perforación, rebote, esquirlas, módulos y tripulación. Sin Bevy.
 crates/game/         Bevy: vehículos, cámara, entrada, IA, terreno, efectos, HUD, audio.
-assets/data/         terrain.ron, tanks/*.ron, ammo/*.ron, graphics.ron
+assets/data/         terrain.ron, tanks/*.ron, ammo/*.ron, armor/*.ron, graphics.ron
 assets/              models/, textures/, audio/, shaders/, CREDITS.md
 tools/blender/       Scripts que generan los modelos y exportan .glb
 ```
@@ -104,6 +104,7 @@ cargo run -p game --release             # jugar
 cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
     # sin --view muestra lo que ve el jugador; repetible: --view objetivo,giro,inclinación,distancia (grados y metros; 0 = Panzer)
     # --drive acelerador,dirección,segundos maneja solo; --aim, --look y --fire apuntan y disparan; más opciones en capture.rs
+    # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación); --incoming le tira al jugador
 cargo test --workspace                  # tests, incluye validación balística
 cargo clippy --workspace --all-targets -- -D warnings
 ```
@@ -232,12 +233,15 @@ perforación publicada entre 100 y 500 m con la ley de De Marre: **1,07 para la 
 
 ## 7. Blindaje y daño
 
-1. Cada tanque tiene una **malla de blindaje** aparte de la visual: placas con espesor, material y nombre.
+Hecho en `crates/armor` (cálculo) y `crates/game/src/damage/` (marcas, barra, fuego). Datos en `assets/data/armor/*.ron`.
+
+1. La placa sale de la pieza golpeada, su orientación y su posición (`Armor::plate`), con el espesor de los datos. El ángulo es el
+   de la **malla visual**, promediado alrededor del impacto para que un bulón no cambie el resultado.
 2. El impacto da placa, punto y ángulo real, incluyendo la inclinación del terreno y del tanque.
 3. Perforación disponible: `P = P_ref · (v / v_ref)^1,43`, corregida por ángulo. Las tablas históricas son a
    30°: convertir antes de comparar con otros ángulos.
 4. Resultado: rebote, impacto sin perforar, perforación parcial o perforación. Cerca del límite hay una
-   variación aleatoria chica, con semilla fija en los tests.
+   variación aleatoria chica (±4 %), con semilla fija en los tests y capturas y distinta en cada partida.
 5. Si perfora, el proyectil sigue con la energía restante y genera un cono de esquirlas. Se trazan rayos contra
    **módulos** (motor, munición, combustible, transmisión, cañón, anillo de torreta, ópticas, radio) y **tripulantes**.
 6. Las orugas y las ruedas son piezas propias: absorben energía, se rompen y protegen lo que tienen detrás.
@@ -250,12 +254,24 @@ es un contador de impactos: un tiro que rebota casi no la mueve y uno que llega 
 Pzgr. 39 no perfora el casco del Sherman, el daño acumulado a orugas, ruedas, ópticas, cañón y rejilla del motor
 también suma, para que siempre haya progreso. El reparto de puntos es `ESTIMADO` y vive en los datos.
 
+Cuántos tiros aguanta un Sherman de costado: unos 59 de Pzgr. 39 y 49 de Sprgr. a 200 m; de Pzgr. 40 a 120 m, entre 1 y 7.
+
+**Finales** (`Fate`): explosión; **cook-off** (humo, chorros de fuego por las escotillas y a veces por el cañón, y la mitad de las
+veces explota al final); incendio; o sin tripulación. Un incendio puede apagarse solo. Las probabilidades son `ESTIMADAS`. El
+jugador recibe marcas y daño, pero nunca baja del mínimo: en la demo no hay derrota.
+
+**Marcas** (`marks.rs`): raspón si rebotó, abolladura si no pasó, agujero negro si perforó y hollín en estrella si explotó. Son
+recortes de la malla golpeada, así que siguen la curva de la chapa. El negro es solo para lo que perforó.
+
 - La barra aparece sobre el tanque **solo al recibir un impacto**, se ilumina, muestra el nivel (verde → rojo) y se
   desvanece a los pocos segundos. Nunca queda fija en pantalla.
 - El daño también se ve en el tanque: marcas de impacto, orugas rotas, humo creciente.
 - Al llegar a 0 % explota: detonación de munición, fuego, humo negro y restos. Queda la carcasa quemada.
 
-El HUD informa cada impacto en una línea breve («Rebotó», «No perforó: costado, 38 mm», «Oruga derecha rota»).
+Sobre la barra, una línea breve dice qué pasó («Rebotó», «No perforó: costado, 38 mm», «Oruga cortada: oruga derecha»).
+
+**Para más adelante (pedido de Emi):** un recuadro arriba a la derecha, al estilo de War Thunder, que muestre el tanque golpeado,
+dónde pegó el tiro y si penetró o no. Los datos ya están: cada `Impact` lleva su `Report` con placa, ángulo y piezas dañadas.
 
 ## 8. Cámara, mira y controles
 
@@ -320,8 +336,8 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Choques:** casco, orugas, torreta y cañón son sólidos, igual que las rocas, los tanques y la carcasa. Las piedras
   chicas no frenan y los arbustos se aplastan. El daño por choque queda para más adelante.
 - **Disparo** (`weapons/`): `gun.rs` lleva cargadores y cadencia, `projectile.rs` el vuelo, los choques y los rebotes, y
-  `effects.rs` lo que se ve. Cada impacto sale como mensaje `Impact`, con la pieza del modelo golpeada: de ahí parte la fase 4.
-  Los tiros muy rasantes rebotan en arena, roca y acero (ángulos `ESTIMADOS`).
+  `effects.rs` lo que se ve. Cada impacto sale como mensaje `Impact`, con la pieza golpeada y el resultado.
+  Los tiros muy rasantes rebotan en arena y roca (ángulos `ESTIMADOS`); en los tanques lo decide el blindaje.
 - Faltan el polvo de las orugas y las huellas.
 - **Sherman fijos (2):** quietos, con el motor en marcha.
 - **Sherman móviles (2):** recorren puntos elegidos al azar dentro de una zona, esquivando pendientes y obstáculos,
@@ -369,13 +385,14 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* se maneja bien por terreno irregular con teclado y con control. Probada por Emi con el control; quedan ajustes finos.
 - [x] **Fase 3. Disparo.** Cañón, MG 34, cargadores, trazadoras e impactos.
       *Listo cuando:* se ve la parábola del proyectil y pega donde predice la tabla de tiro.
-- [ ] **Fase 4. Blindaje y daño.** Crate `armor`, mallas de blindaje, módulos, tripulación y HUD.
+- [x] **Fase 4. Blindaje y daño.** Crate `armor`, placas, módulos, tripulación, marcas y HUD. Falta que Emi la pruebe.
       *Listo cuando:* los tests cubren cada zona del Sherman con cada munición.
 - [ ] **Fase 5. Mira TZF 4.** Vista óptica, retícula, distancia, paralaje.
       *Listo cuando:* con la distancia correcta se le pega a un Sherman quieto a 800 m.
 - [ ] **Fase 6. Sherman y barra de daño.** 2 quietos y 2 en recorrido aleatorio, integridad, barra, explosión, sonidos
       básicos, victoria y reinicio.
-      *Listo cuando:* se pueden destruir los 4 de principio a fin. **Primera versión jugable.**
+      *Listo cuando:* se pueden destruir los 4 de principio a fin. **Primera versión jugable.** *Adelantado:* integridad, barra,
+      incendio, cook-off y explosión. Faltan el movimiento, los sonidos, la victoria y el reinicio.
 - [ ] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos. *Adelantada:* modelos, pintura, suelo,
       rocas y arbustos ya están. Faltan huellas, niveles de detalle de los tanques y chumberas.
 - [ ] **Fase 8. Efectos, sonido y rendimiento.** Polvo, humo, fuego, audio, perfiles gráficos y DLSS opcional.

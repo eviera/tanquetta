@@ -1,5 +1,6 @@
 //! Un arma con sus cargadores: cadencia, cambio de cargador y munición restante.
 
+use armor::Penetrator;
 use ballistics::{Environment, FiringTable, Weapon};
 
 /// Hasta dónde se calculan las tablas de tiro, en metros.
@@ -8,6 +9,7 @@ const TABLE_RANGE: f64 = 2000.0;
 pub struct Gun {
     pub weapon: Weapon,
     tables: Vec<FiringTable>,
+    penetrators: Vec<Penetrator>,
     /// Tiros de cada cargador guardado, por munición.
     stock: Vec<Vec<u32>>,
     /// Tiros del cargador puesto. `None` mientras se cambia o si no queda nada.
@@ -28,14 +30,19 @@ pub struct Discharge {
 impl Gun {
     pub fn new(weapon: Weapon, environment: &Environment) -> Self {
         let tables = weapon.rounds.iter().map(|round| FiringTable::new(round, environment, TABLE_RANGE)).collect();
+        let penetrators = weapon.rounds.iter().map(Penetrator::new).collect();
         let mut stock: Vec<Vec<u32>> =
             weapon.rounds.iter().map(|round| vec![weapon.magazine; round.magazines as usize]).collect();
         let loaded = stock.first_mut().and_then(Vec::pop);
-        Self { weapon, tables, stock, loaded, selected: 0, cooldown: 0.0, reload: None, fired: 0 }
+        Self { weapon, tables, penetrators, stock, loaded, selected: 0, cooldown: 0.0, reload: None, fired: 0 }
     }
 
     pub fn selected(&self) -> usize {
         self.selected
+    }
+
+    pub fn penetrator(&self, round: usize) -> Penetrator {
+        self.penetrators[round]
     }
 
     pub fn table(&self) -> &FiringTable {

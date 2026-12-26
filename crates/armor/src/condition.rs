@@ -1,0 +1,140 @@
+use crate::{Armor, Kind, Report, Verdict};
+
+/// Energía de un impacto típico de 2 cm, en joules: la escala de `Wear`.
+const TYPICAL: f64 = 30_000.0;
+/// Integridad por segundo que se come un incendio.
+const FIRE: f64 = 5.0;
+
+/// Cómo termina un tanque.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fate {
+    /// La munición detona de golpe.
+    Explosion,
+    /// La munición arde: chorros de fuego por las escotillas, y a veces termina explotando.
+    CookOff,
+    /// Se incendia el motor y arde entero.
+    Burn,
+    /// Sin tripulación: queda quieto y humeando.
+    KnockedOut,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// Se inutilizó una pieza.
+    Broken(usize),
+    Fire,
+    Extinguished,
+    Doomed(Fate),
+}
+
+/// Estado de un tanque en combate.
+#[derive(Clone, Debug)]
+pub struct Condition {
+    /// De 1 (sana) a 0 (inutilizada), en el orden de `Armor::components`.
+    pub health: Vec<f64>,
+    /// De 100 a 0.
+    pub integrity: f64,
+    /// Segundos hasta que el extintor apaga el incendio, si puede.
+    fire: Option<f64>,
+    pub fate: Option<Fate>,
+}
+
+impl Condition {
+    pub fn new(armor: &Armor) -> Self {
+        Self { health: vec![1.0; armor.components.len()], integrity: 100.0, fire: None, fate: None }
+    }
+
+    pub fn on_fire(&self) -> bool {
+        self.fire.is_some()
+    }
+
+    /// Aplica un impacto y cuenta qué cambió.
+    pub fn take(&mut self, armor: &Armor, report: &Report, roll: &mut dyn FnMut() -> f64) -> Vec<Event> {
+        let mut events = Vec::new();
+        if self.fate.is_some() {
+            return events;
+        }
+        let wear = match report.verdict {
+            Verdict::Ricochet => armor.wear.ricochet,
+            Verdict::Stopped => armor.wear.stopped,
+            Verdict::Partial => armor.wear.partial,
+            // Atravesar una oruga no es atravesar el tanque.
+            Verdict::Penetrated if report.running_gear => armor.wear.stopped,
+            Verdict::Penetrated => armor.wear.penetrated,
+            Verdict::Burst => armor.wear.burst,
+        };
+        // Una bala de fusil raya la pintura; no gasta un tanque en proporción a su energía.
+        self.integrity -= wear * (report.energy / TYPICAL).powf(1.6).min(3.0);
+        let mut ending = None;
+        for &(i, energy) in &report.damage {
+            let component = &armor.components[i];
+            let before = self.health[i];
+            let after = (before - energy / 1000.0 / component.toughness).max(0.0);
+            let lost = before - after;
+            self.health[i] = after;
+            self.integrity -= component.weight * lost;
+            if before > 0.0 && after == 0.0 {
+                events.push(Event::Broken(i));
+            }
+            // Las probabilidades son ESTIMADAS. Los primeros Sherman ardían en la mayoría de las perforaciones serias.
+            match component.kind {
+                Kind::Ammo if lost > 0.02 && roll() < 0.06 + 0.28 * lost => {
+                    ending = Some(if roll() < 0.3 { Fate::Explosion } else { Fate::CookOff });
+                }
+                Kind::Fuel if lost > 0.05 && roll() < 0.05 + 0.35 * lost => self.ignite(&mut events, roll),
+                Kind::Engine if lost > 0.05 && roll() < 0.45 * lost => self.ignite(&mut events, roll),
+                _ => {}
+            }
+        }
+        let mut crew = armor.components.iter().zip(&self.health).filter(|(component, _)| component.kind == Kind::Crew).peekable();
+        if ending.is_none() && crew.peek().is_some() && crew.all(|(_, &health)| health == 0.0) {
+            ending = Some(Fate::KnockedOut);
+        }
+        if ending.is_none() && self.integrity <= 0.0 {
+            ending = Some(match roll() {
+                chance if chance < 0.25 => Fate::Explosion,
+                chance if chance < 0.75 => Fate::CookOff,
+                _ => Fate::Burn,
+            });
+        }
+        if let Some(fate) = ending {
+            events.push(self.doom(fate));
+        }
+        events
+    }
+
+    fn ignite(&mut self, events: &mut Vec<Event>, roll: &mut dyn FnMut() -> f64) {
+        if self.fire.is_none() {
+            // Uno de cada tres incendios lo apagan los extintores fijos.
+            self.fire = Some(if roll() < 0.35 { 3.0 + 4.0 * roll() } else { f64::INFINITY });
+            events.push(Event::Fire);
+        }
+    }
+
+    /// Pasa el tiempo: el fuego avanza o se apaga.
+    pub fn burn(&mut self, dt: f64, roll: &mut dyn FnMut() -> f64) -> Option<Event> {
+        let left = self.fire.as_mut().filter(|_| self.fate.is_none())?;
+        *left -= dt;
+        if *left <= 0.0 {
+            self.fire = None;
+            return Some(Event::Extinguished);
+        }
+        self.integrity -= FIRE * dt;
+        // Cuando el fuego llega a la munición, el tanque se cocina por dentro.
+        (self.integrity <= 0.0).then(|| self.doom(if roll() < 0.55 { Fate::CookOff } else { Fate::Burn }))
+    }
+
+    /// Lo salva en las últimas: apaga el fuego y le deja un resto de integridad.
+    pub fn spare(&mut self) {
+        self.fate = None;
+        self.fire = None;
+        self.integrity = self.integrity.max(5.0);
+    }
+
+    /// Condena al tanque.
+    pub fn doom(&mut self, fate: Fate) -> Event {
+        self.integrity = 0.0;
+        self.fate = Some(fate);
+        Event::Doomed(fate)
+    }
+}

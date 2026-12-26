@@ -1,0 +1,12 @@
+[package]
+name = "armor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ballistics = { path = "../ballistics" }
+glam = "0.33.12"
+ron = "0.12.3"
+serde = { version = "1.0.230", features = ["derive"] }

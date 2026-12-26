@@ -5,10 +5,12 @@
 
 use std::sync::Arc;
 
+use armor::Armor;
 use avian3d::prelude::*;
 use bevy::{gltf::GltfMaterialName, platform::collections::HashMap, prelude::*, world_serialization::WorldAssetRoot};
 
 use crate::{
+    damage::Damage,
     physics::ground_layers,
     terrain::load_linear,
     vehicle::{spawn_body, spec::TankSpec},
@@ -94,7 +96,10 @@ pub fn spawn(
     };
     commands.entity(entity).insert((model, scene));
     if model == TankModel::PanzerII {
-        commands.entity(entity).insert(Armament::panzer_ii());
+        commands.entity(entity).insert((Armament::panzer_ii(), Damage::new(Arc::new(Armor::panzer_ii()))));
+    }
+    if model == TankModel::Sherman {
+        commands.entity(entity).insert(Damage::new(Arc::new(Armor::sherman())));
     }
     entity
 }

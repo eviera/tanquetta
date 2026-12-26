@@ -1,0 +1,215 @@
+//! Cada zona del Sherman contra cada munición, comparada con la sección 5 de `CLAUDE.md`.
+
+use armor::*;
+use ballistics::{Environment, Shot, Weapon};
+use glam::DVec3;
+
+struct Rng(u64);
+impl Rng {
+    fn roll(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+fn round(name: &str) -> ballistics::Round {
+    [Weapon::kwk_30(), Weapon::mg_34()].iter().find_map(|weapon| weapon.round(name).cloned()).expect("munición")
+}
+
+fn speed(name: &str, range: f64) -> f64 {
+    Shot::fire(&round(name), DVec3::ZERO, DVec3::NEG_Z, DVec3::ZERO)
+        .at_range(&Environment::default(), range)
+        .unwrap()
+        .velocity
+        .length()
+}
+
+const TURRET: Turret = Turret { pivot: DVec3::new(0.0, 1.985, 0.04), yaw: 0.0 };
+
+/// Un tiro de frente a la superficie, con `angle` grados de desvío.
+fn hit(part: Part, point: DVec3, normal: DVec3, angle: f64, speed: f64) -> Hit {
+    let normal = normal.normalize();
+    let side = normal.any_orthonormal_vector();
+    let (sin, cos) = angle.to_radians().sin_cos();
+    Hit { part, side: None, point, direction: -normal * cos + side * sin, normal, speed, turret: TURRET }
+}
+
+/// Qué fracción de cien tiros perfora.
+fn rate(name: &str, hit: Hit) -> f64 {
+    let (armor, penetrator, mut rng) = (Armor::sherman(), Penetrator::new(&round(name)), Rng(7));
+    let through = (0..100).filter(|_| strike(&armor, &penetrator, &hit, &mut || rng.roll()).verdict == Verdict::Penetrated);
+    through.count() as f64 / 100.0
+}
+
+const ZONES: [(&str, Part, DVec3, DVec3, f64); 10] = [
+    ("frente superior", Part::Hull, DVec3::new(0.3, 1.5, -2.3), DVec3::new(0.0, 0.7, -0.7), 51.0),
+    ("frente inferior", Part::Hull, DVec3::new(0.0, 0.8, -2.9), DVec3::NEG_Z, 51.0),
+    ("costado", Part::Hull, DVec3::new(1.3, 1.4, 0.2), DVec3::X, 38.0),
+    ("parte trasera", Part::Hull, DVec3::new(0.0, 1.4, 2.7), DVec3::Z, 38.0),
+    ("techo del casco", Part::Hull, DVec3::new(0.8, 1.95, 0.3), DVec3::Y, 19.0),
+    ("tapa del motor", Part::Hull, DVec3::new(0.3, 1.8, 1.8), DVec3::Y, 13.0),
+    ("frente de la torreta", Part::Turret, DVec3::new(0.6, 2.4, -0.9), DVec3::NEG_Z, 76.0),
+    ("costado de la torreta", Part::Turret, DVec3::new(1.0, 2.4, 0.2), DVec3::X, 51.0),
+    ("parte trasera de la torreta", Part::Turret, DVec3::new(0.0, 2.4, 1.2), DVec3::Z, 51.0),
+    ("mantelete", Part::Gun, DVec3::new(0.2, 2.3, -1.1), DVec3::NEG_Z, 76.0),
+];
+
+#[test]
+fn every_zone_has_its_historical_thickness() {
+    let (armor, mut rng) = (Armor::sherman(), Rng(3));
+    let penetrator = Penetrator::new(&round("Pzgr. 39"));
+    for (name, part, point, normal, thickness) in ZONES {
+        let report = strike(&armor, &penetrator, &hit(part, point, normal, 0.0, 700.0), &mut || rng.roll());
+        assert_eq!((report.plate.as_str(), report.thickness), (name, thickness));
+    }
+}
+
+/// «La Pzgr. 39 no perfora el casco ni la torreta por el frente, el costado o atrás, a ninguna distancia.»
+#[test]
+fn common_rounds_never_get_through_the_vertical_plates() {
+    for (name, part, point, normal, thickness) in ZONES.into_iter().filter(|zone| zone.4 >= 38.0) {
+        for (ammunition, range) in [("Pzgr. 39", 5.0), ("Pzgr. 39", 400.0), ("Sprgr. 39", 5.0), ("SmK", 5.0)] {
+            let rate = rate(ammunition, hit(part, point, normal, 0.0, speed(ammunition, range)));
+            assert_eq!(rate, 0.0, "{ammunition} a {range} m contra {name} ({thickness} mm)");
+        }
+    }
+}
+
+/// «La Pzgr. 40 perfora los 38 mm del costado o de atrás solo hasta unos 260 m y con impacto casi perpendicular.»
+#[test]
+fn tungsten_gets_through_the_side_up_to_260_metres() {
+    let side =
+        |range, angle| rate("Pzgr. 40", hit(Part::Hull, DVec3::new(1.3, 1.4, 0.2), DVec3::X, angle, speed("Pzgr. 40", range)));
+    for range in [100.0, 200.0, 240.0, 260.0, 280.0, 320.0] {
+        println!("Pzgr. 40 a {range} m: {:.0} % de frente, {:.0} % a 30°", 100.0 * side(range, 0.0), 100.0 * side(range, 30.0));
+    }
+    assert!(side(100.0, 0.0) == 1.0 && side(200.0, 0.0) > 0.95);
+    assert!((0.2..0.8).contains(&side(255.0, 0.0)));
+    assert!(side(330.0, 0.0) < 0.02 && side(200.0, 30.0) < 0.05);
+    let front = hit(Part::Hull, DVec3::new(0.3, 1.5, -2.3), DVec3::new(0.0, 0.7, -0.7), 45.0, speed("Pzgr. 40", 50.0));
+    assert_eq!(rate("Pzgr. 40", front), 0.0);
+}
+
+#[test]
+fn grazing_shots_bounce_and_square_ones_do_not() {
+    let (armor, penetrator, mut rng) = (Armor::sherman(), Penetrator::new(&round("Pzgr. 39")), Rng(5));
+    let mut bounces = |angle| {
+        let hit = hit(Part::Hull, DVec3::new(1.3, 1.4, 0.2), DVec3::X, angle, 650.0);
+        (0..200).filter(|_| strike(&armor, &penetrator, &hit, &mut || rng.roll()).verdict == Verdict::Ricochet).count()
+    };
+    assert_eq!((bounces(0.0), bounces(50.0), bounces(80.0)), (0, 0, 200));
+    assert!((60..150).contains(&bounces(67.0)));
+}
+
+/// Las dos chapas del frente del Panzer II resisten menos que una sola del mismo espesor total.
+#[test]
+fn two_plates_are_weaker_than_one() {
+    let (mut armor, penetrator) = (Armor::panzer_ii(), Penetrator::new(&round("Pzgr. 40")));
+    let through = |armor: &Armor, speed: f64| {
+        let mut rng = Rng(9);
+        let hit = hit(Part::Hull, DVec3::new(0.0, 1.2, -1.9), DVec3::NEG_Z, 0.0, speed);
+        (0..200).filter(|_| strike(armor, &penetrator, &hit, &mut || rng.roll()).verdict == Verdict::Penetrated).count()
+    };
+    let double = through(&armor, 720.0);
+    armor.plates[0].layers = vec![34.5];
+    let single = through(&armor, 720.0);
+    println!("dos chapas: {double} de 200; una sola: {single} de 200");
+    assert!(double > single);
+}
+
+/// Atrás de la chapa perforada hay cosas, y se dañan solo si la perforó.
+#[test]
+fn only_what_is_behind_the_hole_gets_hurt() {
+    let (armor, mut rng) = (Armor::sherman(), Rng(11));
+    let mut names = |ammunition: &str, z: f64| {
+        let hit = hit(Part::Hull, DVec3::new(1.3, 1.4, z), DVec3::X, 0.0, speed(ammunition, 60.0));
+        let report = strike(&armor, &Penetrator::new(&round(ammunition)), &hit, &mut || rng.roll());
+        report.damage.iter().map(|&(i, _)| armor.components[i].name.clone()).collect::<Vec<_>>()
+    };
+    assert!(names("Pzgr. 40", -0.3).contains(&"munición derecha".into()));
+    assert!(names("Pzgr. 40", 1.6).contains(&"tanque de nafta derecho".into()));
+    assert!(names("Pzgr. 39", -0.3).is_empty());
+}
+
+#[test]
+fn turret_parts_turn_with_the_turret() {
+    let (armor, mut rng) = (Armor::sherman(), Rng(13));
+    // Con la torreta mirando a la izquierda, lo que se ve desde la derecha es su parte trasera.
+    let mut hit = hit(Part::Turret, DVec3::new(1.2, 2.4, 0.0), DVec3::X, 0.0, 700.0);
+    hit.turret.yaw = std::f64::consts::FRAC_PI_2;
+    let report = strike(&armor, &Penetrator::new(&round("Pzgr. 39")), &hit, &mut || rng.roll());
+    assert_eq!(report.plate, "parte trasera de la torreta");
+}
+
+/// Cuántos tiros hacen falta, y de qué maneras termina.
+#[test]
+fn a_sherman_can_always_be_worn_down() {
+    let armor = Armor::sherman();
+    let side = DVec3::new(1.3, 1.4, -0.3);
+    let shots = |ammunition: &str, part: Part, point: DVec3, range: f64| {
+        let penetrator = Penetrator::new(&round(ammunition));
+        let mut counts = Vec::new();
+        let mut fates = [0; 4];
+        let games = if ammunition == "SmK" { 12 } else { 160 };
+        for seed in 1..=games {
+            let mut rng = Rng(seed * 7919);
+            let mut condition = Condition::new(&armor);
+            let mut count = 0;
+            while condition.fate.is_none() && count < 9000 {
+                let mut hit = hit(part, point, DVec3::X, 25.0 * rng.roll(), speed(ammunition, range));
+                hit.point.z += 1.6 * (rng.roll() - 0.5);
+                hit.side = Some(Side::Right);
+                let report = strike(&armor, &penetrator, &hit, &mut || rng.roll());
+                condition.take(&armor, &report, &mut || rng.roll());
+                condition.burn(0.3, &mut || rng.roll());
+                count += 1;
+            }
+            fates[condition.fate.unwrap() as usize] += 1;
+            counts.push(count);
+        }
+        counts.sort_unstable();
+        println!(
+            "{ammunition} a {range} m: mediana {} tiros, de {} a {}; explosión, cook-off, incendio, sin tripulación: {fates:?}",
+            counts[counts.len() / 2],
+            counts[counts.len() / 20],
+            counts[counts.len() * 19 / 20]
+        );
+        counts[counts.len() / 2]
+    };
+    let common = shots("Pzgr. 39", Part::Hull, side, 200.0);
+    let tungsten = shots("Pzgr. 40", Part::Hull, side, 120.0);
+    let explosive = shots("Sprgr. 39", Part::Hull, side, 200.0);
+    let track = shots("Pzgr. 39", Part::Track, DVec3::new(1.2, 0.5, 0.0), 200.0);
+    let rifle = shots("SmK", Part::Hull, side, 200.0);
+    assert!((35..90).contains(&common) && (35..110).contains(&explosive) && (25..90).contains(&track));
+    assert!((2..12).contains(&tungsten));
+    assert!(rifle > 1000);
+}
+
+#[test]
+fn fire_spreads_or_goes_out() {
+    let armor = Armor::sherman();
+    let deck = hit(Part::Hull, DVec3::new(1.3, 1.35, 1.55), DVec3::X, 0.0, 900.0);
+    let penetrator = Penetrator::new(&round("Pzgr. 40"));
+    let (mut burned, mut saved) = (0, 0);
+    for seed in 1..300 {
+        let mut rng = Rng(seed * 104_729);
+        let mut condition = Condition::new(&armor);
+        while !condition.on_fire() && condition.fate.is_none() {
+            let report = strike(&armor, &penetrator, &deck, &mut || rng.roll());
+            condition.take(&armor, &report, &mut || rng.roll());
+        }
+        for _ in 0..600 {
+            match condition.burn(0.05, &mut || rng.roll()) {
+                Some(Event::Extinguished) => saved += 1,
+                Some(Event::Doomed(_)) => burned += 1,
+                _ => {}
+            }
+        }
+        assert!(!condition.on_fire() || condition.fate.is_some());
+    }
+    println!("{burned} se quemaron y {saved} se apagaron");
+    assert!(burned > saved && saved > 40);
+}

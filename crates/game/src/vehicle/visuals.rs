@@ -6,13 +6,13 @@ use super::{
     dynamics::{Tank, TrackState, VehicleState},
     turret::Turret,
 };
-use crate::physics::TICK_RATE;
+use crate::{damage::TankHit, physics::TICK_RATE};
 
 pub struct VehicleVisualsPlugin;
 
 impl Plugin for VehicleVisualsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (collect_parts, animate_running_gear, animate_turret).chain());
+        app.add_systems(Update, (collect_parts, break_tracks, animate_running_gear, animate_turret).chain());
     }
 }
 
@@ -147,6 +147,20 @@ fn collect_parts(
             }
         });
         commands.entity(tank).insert(RunningGear { sides, turret: single("Turret"), gun: single("Gun") });
+    }
+}
+
+/// Donde se corta una oruga faltan eslabones.
+fn break_tracks(mut commands: Commands, mut hits: MessageReader<TankHit>, tanks: Query<&RunningGear>, links: Query<&Transform>) {
+    for hit in hits.read() {
+        let (Some((side, at)), Ok(gear)) = (hit.broken_track, tanks.get(hit.tank)) else { continue };
+        let side = &gear.sides[(side == armor::Side::Right) as usize];
+        let distance = |link: &Entity| links.get(*link).map_or(f32::MAX, |place| place.translation.yz().distance(at.yz()));
+        let mut near: Vec<(f32, Entity)> = side.links.iter().map(|link| (distance(link), *link)).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, link) in near.into_iter().take(9) {
+            commands.entity(link).insert(Visibility::Hidden);
+        }
     }
 }
 

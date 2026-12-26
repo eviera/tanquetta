@@ -1,0 +1,42 @@
+// Blindaje e interior del Panzer II Ausf. C. Mismas unidades y ejes que sherman_m4a1.ron.
+//
+// Fuentes:
+//   [1] https://tank-afv.com/ww2/germany/Panzer-II.php (blindaje base de 14,5 mm)
+//   [2] https://ww2-weapons.com/panzer-ii (chapas de 20 mm atornilladas adelante desde mayo de 1940)
+//   [3] https://ww2db.com/vehicle_spec.php?q=c257 (techo y piso)
+//   Las posiciones y medidas de las piezas internas, su resistencia y su peso en la integridad son ESTIMADOS.
+(
+    plates: [
+        (name: "frente", part: Hull, face: Front, layers: [20, 14.5]), // [1] [2]: dos chapas, no una de 34,5
+        (name: "costado", part: Hull, face: Side, layers: [14.5]), // [1]
+        (name: "parte trasera", part: Hull, face: Rear, layers: [14.5]), // [1]
+        (name: "techo del casco", part: Hull, face: Top, layers: [10]), // [3]
+        (name: "piso", part: Hull, face: Bottom, layers: [10]), // [3]
+        (name: "frente de la torreta", part: Turret, face: Front, layers: [20, 14.5]), // [1] [2]
+        (name: "techo de la torreta", part: Turret, face: Top, layers: [10]), // [3]
+        (name: "torreta", part: Turret, layers: [14.5]), // [1]
+        (name: "cañón", part: Gun, z: (-9, -0.85), layers: [12]), // ESTIMADO
+        (name: "mantelete", part: Gun, layers: [14.5]), // ESTIMADO
+        (name: "oruga", part: Track, layers: [12]), // ESTIMADO
+        (name: "rueda", part: Wheel, layers: [12]), // ESTIMADO
+    ],
+    components: [
+        (name: "conductor", kind: Crew, mount: Hull, center: (-0.40, 0.95, -1.15), size: (0.45, 0.85, 0.60), toughness: 3, weight: 15),
+        (name: "radioperador", kind: Crew, mount: Hull, center: (-0.40, 0.95, 0.75), size: (0.45, 0.85, 0.55), toughness: 3, weight: 15),
+        (name: "comandante", kind: Crew, mount: Turret, center: (0.05, -0.05, 0.05), size: (0.50, 1.00, 0.50), toughness: 3, weight: 20),
+        (name: "munición", kind: Ammo, mount: Hull, center: (0.55, 0.90, -0.20), size: (0.35, 0.55, 1.10), toughness: 14, weight: 25),
+        (name: "tanque de nafta", kind: Fuel, mount: Hull, center: (0.45, 0.80, 0.90), size: (0.45, 0.60, 0.60), toughness: 12, weight: 15),
+        (name: "motor", kind: Engine, mount: Hull, center: (0.10, 0.85, 1.60), size: (0.90, 0.75, 0.95), toughness: 35, weight: 30),
+        (name: "transmisión", kind: Transmission, mount: Hull, center: (0.00, 0.70, -1.85), size: (0.90, 0.45, 0.55), toughness: 40, weight: 18),
+        (name: "cañón", kind: Gun, mount: Turret, center: (-0.20, 0.26, -0.45), size: (0.25, 0.22, 0.60), toughness: 25, weight: 15),
+        (name: "tubo del cañón", kind: Gun, mount: Turret, center: (-0.25, 0.26, -1.35), size: (0.08, 0.08, 0.80), toughness: 40, weight: 12, exposed: true),
+        (name: "oruga izquierda", kind: Track(Left), mount: Hull, center: (-0.96, 0.50, 0.0), size: (0.35, 1.0, 4.4), toughness: 80, weight: 14, exposed: true),
+        (name: "oruga derecha", kind: Track(Right), mount: Hull, center: (0.96, 0.50, 0.0), size: (0.35, 1.0, 4.4), toughness: 80, weight: 14, exposed: true),
+    ],
+    wear: (ricochet: 0.5, stopped: 2.5, partial: 5.0, penetrated: 8.0, burst: 2.5), // ESTIMADO
+    hatches: [
+        (mount: Turret, at: (0.05, 0.60, 0.05)),
+        (mount: Hull, at: (-0.40, 1.32, -1.30)),
+    ],
+    deck: (mount: Hull, at: (0.25, 1.35, 1.60)),
+)

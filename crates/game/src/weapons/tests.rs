@@ -1,13 +1,16 @@
 //! Tiro sin ventana: el mismo código del juego contra una pared, comparado con la tabla de tiro.
 
-use std::{sync::Arc, time::Duration};
+use std::{f32::consts::FRAC_PI_2, sync::Arc, time::Duration};
 
+use armor::{Armor, Part, Side, Verdict};
 use avian3d::prelude::*;
-use ballistics::{Environment, FiringTable};
-use bevy::{prelude::*, time::TimeUpdateStrategy};
+use ballistics::{Environment, FiringTable, Shot};
+use bevy::{math::DVec3, prelude::*, time::TimeUpdateStrategy};
 
 use super::{projectile::ricochet, *};
 use crate::{
+    controls::Player,
+    damage::{Damage, DamagePlugin, Dying, part_of},
     physics::{PhysicsCorePlugin, TICK_RATE, ground_layers},
     vehicle::{Driver, VehiclePlugin, spawn_body},
 };
@@ -25,7 +28,7 @@ impl Range {
     fn new(distance: f32, tilt: f32) -> Self {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin))
-            .add_plugins((PhysicsCorePlugin, VehiclePlugin, WeaponsPlugin))
+            .add_plugins((PhysicsCorePlugin, VehiclePlugin, WeaponsPlugin, DamagePlugin))
             .init_resource::<Log>()
             .add_systems(Update, |mut impacts: MessageReader<Impact>, mut log: ResMut<Log>| {
                 log.0.extend(impacts.read().cloned());
@@ -67,6 +70,19 @@ impl Range {
         let log = &self.app.world().resource::<Log>().0;
         assert_eq!(log.len(), 1, "se esperaba un solo impacto");
         log[0].clone()
+    }
+
+    /// Resultado de cada impacto que recibió un tanque.
+    fn reports(&self, tank: Entity) -> Vec<Verdict> {
+        let log = &self.app.world().resource::<Log>().0;
+        log.iter()
+            .filter(|impact| impact.target == Some(tank))
+            .filter_map(|impact| Some(impact.report.as_ref()?.verdict))
+            .collect()
+    }
+
+    fn integrity(&self, tank: Entity) -> f64 {
+        self.app.world().get::<Damage>(tank).unwrap().condition.integrity
     }
 
     fn pull(&mut self, cannon: bool, coaxial: bool) {
@@ -231,4 +247,75 @@ fn the_turret_holds_its_aim_when_the_hull_turns() {
     let turned = heading(&range).angle_between(before).to_degrees();
     println!("el casco giró {turned:.0}° y el cañón se apartó {worst:.2}°");
     assert!(turned > 40.0 && worst < 0.05);
+}
+
+/// Pone un Sherman de costado a `distance` metros del Panzer.
+fn with_sherman(distance: f32) -> (Range, Entity) {
+    let mut range = Range::new(90.0, 0.0);
+    let place = Transform::from_xyz(0.0, 0.05, -distance).with_rotation(Quat::from_rotation_y(FRAC_PI_2));
+    let world = range.app.world_mut();
+    let sherman = spawn_body(&mut world.commands(), Arc::new(TankSpec::sherman()), place, 0.0);
+    world.flush();
+    world.entity_mut(sherman).insert(Damage::new(Arc::new(Armor::sherman())));
+    let mut panzer = world.entity_mut(range.tank);
+    panzer.insert((Player, Damage::new(Arc::new(Armor::panzer_ii()))));
+    panzer.get_mut::<Turret>().unwrap().target = Some(Vec3::new(0.0, 1.4, -distance));
+    range.run(5.0);
+    (range, sherman)
+}
+
+/// De cerca y de costado: la común no pasa pero desgasta, y la de tungsteno termina con el Sherman.
+#[test]
+fn a_sherman_is_worn_down_and_then_destroyed() {
+    let (mut range, sherman) = with_sherman(12.0);
+    range.pull(true, false);
+    range.run(1.5);
+    range.pull(false, false);
+    range.run(0.5);
+    let verdicts: Vec<_> = range.reports(sherman);
+    assert!(verdicts.len() >= 5, "{verdicts:?}");
+    assert!(verdicts.iter().all(|verdict| *verdict != Verdict::Penetrated), "{verdicts:?}");
+    let left = range.integrity(sherman);
+    assert!((50.0..95.0).contains(&left), "queda {left}");
+
+    range.app.world_mut().get_mut::<Trigger>(range.tank).unwrap().select = Some(1);
+    range.run(8.0);
+    range.pull(true, false);
+    range.run(20.0);
+    assert!(range.reports(sherman).contains(&Verdict::Penetrated));
+    assert_eq!(range.integrity(sherman), 0.0);
+    assert!(range.app.world().get::<Dying>(sherman).is_some());
+    assert_eq!(range.integrity(range.tank), 100.0);
+}
+
+/// En esta versión el jugador recibe marcas y daño, pero no pierde.
+#[test]
+fn the_player_survives_everything() {
+    let (mut range, _) = with_sherman(40.0);
+    let (tank, gun) = (range.tank, Armament::panzer_ii().cannon);
+    for i in 0..60 {
+        let from = DVec3::new(20.0, 1.0, -1.0 + 0.03 * i as f64);
+        let shot = Shot::fire(&gun.weapon.rounds[1], from, DVec3::NEG_X, DVec3::ZERO);
+        range.app.world_mut().spawn(Projectile::new(
+            Entity::PLACEHOLDER,
+            &gun.weapon.rounds[1],
+            gun.penetrator(1),
+            shot,
+            true,
+            0.5,
+        ));
+        range.run(0.05);
+    }
+    range.run(30.0);
+    assert!(range.reports(tank).contains(&Verdict::Penetrated));
+    assert!((1.0..60.0).contains(&range.integrity(tank)), "queda {}", range.integrity(tank));
+    assert!(range.app.world().get::<Dying>(tank).is_none());
+}
+
+#[test]
+fn model_parts_are_recognised_by_name() {
+    assert_eq!(part_of("Hull"), Some((Part::Hull, None)));
+    assert_eq!(part_of("Link_L_012"), Some((Part::Track, Some(Side::Left))));
+    assert_eq!(part_of("Wheel_R3"), Some((Part::Wheel, Some(Side::Right))));
+    assert_eq!(part_of("Material.001"), None);
 }
