@@ -78,8 +78,11 @@ impl Terrain {
         self.heights[row.min(SAMPLES - 1) * SAMPLES + col.min(SAMPLES - 1)]
     }
 
-    /// Altura del suelo en metros, interpolada entre muestras.
+    /// Altura del suelo en metros, interpolada entre muestras. Fuera del mapa es la del horizonte.
     pub fn height(&self, x: f32, z: f32) -> f32 {
+        if x.abs().max(z.abs()) > SIZE / 2.0 {
+            return horizon_height(x, z);
+        }
         let to_grid = |v: f32| ((v + SIZE / 2.0) / STEP).clamp(0.0, (SAMPLES - 1) as f32 - 0.001);
         let (gx, gz) = (to_grid(x), to_grid(z));
         let (col, row) = (gx as usize, gz as usize);
@@ -182,9 +185,48 @@ fn grid_mesh(positions: Vec<[f32; 3]>, normals: Vec<[f32; 3]>, side: usize) -> M
         .with_inserted_indices(Indices::U32(indices))
 }
 
+/// Separación entre vértices del horizonte, en metros.
+const CELL: f32 = 40.0;
+/// Hasta dónde son sólidas las montañas que rodean el mapa, medido desde el centro. Más lejos no llega ningún tiro.
+const SOLID: f32 = 2400.0;
+
+/// Altura de los triángulos del horizonte, tal como se ven.
+fn horizon_height(x: f32, z: f32) -> f32 {
+    let (col, row) = ((x / CELL).floor(), (z / CELL).floor());
+    let (u, v) = (x / CELL - col, z / CELL - row);
+    let corner = |i: f32, j: f32| shape((col + i) * CELL, (row + j) * CELL);
+    let (right, below) = (corner(1.0, 0.0), corner(0.0, 1.0));
+    if u + v <= 1.0 {
+        let a = corner(0.0, 0.0);
+        a + (right - a) * u + (below - a) * v
+    } else {
+        let d = corner(1.0, 1.0);
+        d + (below - d) * (1.0 - u) + (right - d) * (1.0 - v)
+    }
+}
+
+/// Las montañas que rodean el mapa, sólidas y con la misma forma que se ve: frenan los tiros y sostienen tanques.
+pub fn horizon_collider() -> Collider {
+    let (half, map) = ((SOLID / CELL) as i32, (SIZE / 2.0 / CELL) as i32);
+    let side = (half * 2 + 1) as u32;
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    for row in -half..=half {
+        for col in -half..=half {
+            let (x, z) = (col as f32 * CELL, row as f32 * CELL);
+            let a = vertices.len() as u32;
+            vertices.push(Vec3::new(x, shape(x, z), z));
+            let inside = (-map..map).contains(&row) && (-map..map).contains(&col);
+            if row < half && col < half && !inside {
+                triangles.extend([[a, a + side, a + 1], [a + 1, a + side, a + side + 1]]);
+            }
+        }
+    }
+    Collider::trimesh(vertices, triangles)
+}
+
 /// Horizonte: grilla gruesa de 20 km que queda por debajo del terreno jugable.
 fn horizon_mesh() -> Mesh {
-    const CELL: f32 = 40.0;
     const SIDE: usize = 501;
     let half = CELL * (SIDE - 1) as f32 / 2.0;
     let (mut positions, mut normals) = (Vec::new(), Vec::new());

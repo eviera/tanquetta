@@ -6,7 +6,7 @@ Windows (RTX 3090).
 
 **Estado: fases 0 a 5 hechas, y adelantadas** la barra de daño y la destrucción (fase 6) y el aspecto visual (fase 7). El
 Panzer II se maneja, dispara con balística real, **apunta por la mira TZF 4** y los Sherman reciben daño por zona, se incendian
-y explotan. La fase 5 espera la prueba de Emi. Sigue la fase 6. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+y explotan. Sigue la fase 6. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -345,6 +345,9 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   Los tiros muy rasantes rebotan en arena y roca (ángulos `ESTIMADOS`); en los tanques lo decide el blindaje.
 - Faltan el polvo de las orugas y las huellas.
 - **Sherman fijos (2):** quietos, con el motor en marcha.
+- **Sherman lejano (1, además de los 4):** en la cima de una montaña al norte, a 1.520 m del arranque, para probar el tiro lejano
+  (pedido de Emi). Está fuera del mapa: las montañas que lo rodean son sólidas hasta 2.400 m (`horizon_collider`), pero no se
+  puede llegar manejando. La escala de la mira termina en 1.200 m, así que por la mira hay que apuntar más arriba.
 - **Sherman móviles (2):** recorren puntos elegidos al azar dentro de una zona, esquivando pendientes y obstáculos,
   con pausas y cambios de velocidad. Una oruga rota los detiene. No disparan ni reaccionan.
 - **Proyectil:** trazadora luminosa, estela tenue, impacto distinto en arena, roca y acero, rebotes visibles.
@@ -393,7 +396,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* se ve la parábola del proyectil y pega donde predice la tabla de tiro.
 - [x] **Fase 4. Blindaje y daño.** Crate `armor`, placas, módulos, tripulación, marcas y HUD. Aprobada por Emi.
       *Listo cuando:* los tests cubren cada zona del Sherman con cada munición.
-- [x] **Fase 5. Mira TZF 4.** Vista óptica, retícula, distancia, paralaje. Falta que Emi la pruebe.
+- [x] **Fase 5. Mira TZF 4.** Vista óptica, retícula, distancia, paralaje. Aprobada por Emi.
       *Listo cuando:* con la distancia correcta se le pega a un Sherman quieto a 800 m.
 - [ ] **Fase 6. Sherman y barra de daño.** 2 quietos y 2 en recorrido aleatorio, integridad, barra, explosión, sonidos
       básicos, victoria y reinicio.

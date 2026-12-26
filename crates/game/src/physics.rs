@@ -3,7 +3,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use crate::terrain::{SIZE, Terrain};
+use crate::terrain::{SIZE, Terrain, horizon_collider};
 
 pub const GRAVITY: f32 = 9.81;
 /// Pasos de simulación por segundo. La oruga y la suspensión son rígidas y necesitan más que los 64 de Bevy.
@@ -55,6 +55,14 @@ fn spawn_ground(mut commands: Commands, terrain: Res<Terrain>) {
         ground_layers(),
         Friction::new(0.6),
         // Son 2,5 millones de cuadros: dibujarlos con F3 congela el juego.
+        DebugRender::none(),
+    ));
+    commands.spawn((
+        Name::new("Montañas"),
+        RigidBody::Static,
+        horizon_collider(),
+        ground_layers(),
+        Friction::new(0.6),
         DebugRender::none(),
     ));
     let (edge, height, thickness) = (SIZE / 2.0 - 10.0, 400.0, 4.0);

@@ -92,9 +92,7 @@ pub fn toggle(
         let target = turret.target.unwrap_or(eye.translation + eye.forward() * sight.range) - eye.translation;
         (sight.yaw, sight.pitch) = angles(target);
         sight.slope = hull_slope(place.rotation, sight.yaw);
-        if target.length() <= spec.max_range {
-            sight.range = ((target.length() / STEP).round() * STEP).max(STEP);
-        }
+        sight.range = ((target.length() / STEP).round() * STEP).clamp(STEP, spec.max_range);
     } else {
         armament.sight = None;
         *follow = Follow::default();
