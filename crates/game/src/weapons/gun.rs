@@ -52,9 +52,9 @@ impl Gun {
         self.stock[round].iter().sum()
     }
 
-    /// Segundos que faltan para terminar el cambio de cargador.
-    pub fn reloading(&self) -> Option<f64> {
-        self.reload
+    /// Avance del cambio de cargador, de 0 a 1.
+    pub fn progress(&self) -> Option<f64> {
+        self.reload.map(|left| (1.0 - left / self.weapon.reload).clamp(0.0, 1.0))
     }
 
     /// Cambia de munición, o sea, de cargador. El empezado se guarda.
@@ -63,15 +63,6 @@ impl Gun {
             self.stow();
             self.selected = round;
             self.reload = Some(self.weapon.reload);
-        }
-    }
-
-    /// Pasa a la munición siguiente o anterior que tenga cargadores.
-    pub fn cycle(&mut self, step: i32) {
-        let count = self.stock.len() as i32;
-        let next = (1..count).map(|i| (self.selected as i32 + step * i).rem_euclid(count) as usize);
-        if let Some(round) = next.into_iter().find(|&round| self.stored(round) > 0) {
-            self.select(round);
         }
     }
 
@@ -143,7 +134,7 @@ mod tests {
         // Diez tiros a 280 por minuto: el último sale a los 1,93 s.
         assert_eq!(hold(&mut gun, 1.90), 9);
         assert_eq!(hold(&mut gun, 0.10), 1);
-        assert!(gun.reloading().is_some());
+        assert!(gun.progress().is_some());
         let change = gun.weapon.reload;
         assert_eq!(hold(&mut gun, change - 0.1), 0);
         assert_eq!(hold(&mut gun, 0.2), 1);
@@ -158,22 +149,19 @@ mod tests {
         gun.select(1);
         assert_eq!((gun.loaded(), gun.stored(0)), (0, 87));
         assert_eq!(hold(&mut gun, 1.0), 0);
-        hold(&mut gun, 2.6);
+        assert_eq!(hold(&mut gun, 2.6), 1);
         assert_eq!(gun.selected(), 1);
         assert!(gun.loaded() > 0);
-        gun.cycle(1);
-        assert_eq!(gun.selected(), 2);
-        gun.cycle(1);
-        assert_eq!(gun.selected(), 0);
+        gun.select(0);
+        assert_eq!(gun.stored(1), 29);
     }
 
     #[test]
     fn it_fires_exactly_what_it_carries() {
         let mut gun = cannon();
         assert_eq!(hold(&mut gun, 120.0), 90);
-        assert_eq!((gun.loaded(), gun.stored(0), gun.reloading()), (0, 0, None));
-        gun.cycle(-1);
-        assert_eq!(gun.selected(), 2);
+        assert_eq!((gun.loaded(), gun.stored(0), gun.progress()), (0, 0, None));
+        gun.select(2);
         assert_eq!(hold(&mut gun, 90.0), 60);
         let mut machine_gun = Gun::new(Weapon::mg_34(), &Environment::default());
         assert_eq!(hold(&mut machine_gun, 600.0), 2250);
@@ -183,10 +171,10 @@ mod tests {
     fn manual_reload_only_when_it_helps() {
         let mut gun = cannon();
         gun.reload();
-        assert_eq!(gun.reloading(), None);
+        assert_eq!(gun.progress(), None);
         gun.update(DT, true);
         gun.reload();
-        assert!(gun.reloading().is_some());
+        assert!(gun.progress().is_some());
         assert_eq!(gun.stored(0), 89);
     }
 }

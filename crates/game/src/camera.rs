@@ -8,7 +8,7 @@ use crate::{
     physics::Layer,
     terrain::Terrain,
     vehicle::{
-        Turret, VehicleState,
+        Tank, Turret, VehicleState,
         turret::{angle_difference, wrap_angle},
     },
 };
@@ -34,6 +34,8 @@ pub struct Follow {
     /// Distancia actual, que se acorta si hay algo en el medio.
     arm: f32,
     recentering: bool,
+    /// Inclinación del casco hacia donde mira la cámara, suavizada, en radianes.
+    slope: f32,
 }
 
 /// Altura del punto que mira la cámara, sobre el suelo del tanque.
@@ -50,6 +52,20 @@ const AIM_LIFT: f32 = 0.15;
 /// Dirección a la que apunta la mira para una cámara dada.
 pub fn aim_direction(view: &Transform) -> Vec3 {
     view.rotation * Quat::from_rotation_x(AIM_LIFT) * Vec3::NEG_Z
+}
+
+/// Cuánto sube (positivo) o baja el plano del casco hacia donde mira la cámara, en radianes.
+fn hull_slope(hull: Quat, yaw: f32) -> f32 {
+    let up = hull * Vec3::Y;
+    let ahead = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
+    // Con el tanque volcado no hay plano que valga.
+    (-up.dot(ahead) / up.y.max(0.3)).atan().clamp(-0.7, 0.7)
+}
+
+/// Inclinación mínima y máxima de la cámara para que la mira quede dentro del recorrido del cañón (en grados, respecto
+/// del casco).
+fn pitch_limits((lowest, highest): (f32, f32), slope: f32) -> (f32, f32) {
+    (AIM_LIFT - highest.to_radians() - slope, AIM_LIFT - lowest.to_radians() - slope)
 }
 
 pub struct CameraPlugin;
@@ -73,22 +89,26 @@ pub fn follow(
     fixed: Option<Res<FixedView>>,
     terrain: Res<Terrain>,
     spatial: SpatialQuery,
-    player: Query<(Entity, &VehicleState), With<Player>>,
+    player: Query<(Entity, &VehicleState, &Tank), With<Player>>,
     transforms: Query<&Transform, Without<Orbit>>,
     camera: Single<(&mut Orbit, &mut Follow, &mut Transform)>,
 ) {
     let dt = time.delta_secs();
     let (mut orbit, mut follow, mut transform) = camera.into_inner();
-    let Ok((player, state)) = player.single() else { return };
+    let Ok((player, state, Tank(spec))) = player.single() else { return };
     let target = fixed.as_ref().map_or(player, |fixed| fixed.0);
     let Ok(tank) = transforms.get(target) else { return };
 
     if fixed.is_none() {
+        // La mira no pasa de donde llega el cañón. La inclinación del casco se suaviza para que los baches no la muevan.
+        let slope = hull_slope(tank.rotation, orbit.yaw);
+        follow.slope += (slope - follow.slope) * (1.0 - (-dt * 3.0).exp());
+        let limits = pitch_limits(spec.turret.elevation, follow.slope);
         follow.recentering |= input.recenter;
         // Mientras vuelve no se atiende al stick: al apretarlo siempre se mueve un poco y cancelaba el regreso.
         let look = if follow.recentering { Vec2::ZERO } else { input.look };
         orbit.yaw = wrap_angle(orbit.yaw + look.x);
-        orbit.pitch = (orbit.pitch + look.y).clamp(-0.30, 1.30);
+        orbit.pitch += look.y;
         follow.idle = if input.look.length_squared() > 1e-9 { 0.0 } else { follow.idle + dt };
         let speed = state.motion.speed;
         let auto = follow.idle > 2.0 && speed > 1.0;
@@ -97,12 +117,14 @@ pub fn follow(
             let gap = angle_difference(yaw_behind(tank.rotation), orbit.yaw);
             orbit.yaw = wrap_angle(orbit.yaw + gap * (1.0 - (-dt * rate).exp()));
             if follow.recentering {
-                orbit.pitch += (REST_PITCH - orbit.pitch) * (1.0 - (-dt * rate).exp());
-                if gap.abs() < 0.02 && (REST_PITCH - orbit.pitch).abs() < 0.01 {
+                let rise = REST_PITCH.clamp(limits.0, limits.1) - orbit.pitch;
+                orbit.pitch += rise * (1.0 - (-dt * rate).exp());
+                if gap.abs() < 0.02 && rise.abs() < 0.01 {
                     follow.recentering = false;
                 }
             }
         }
+        orbit.pitch = orbit.pitch.clamp(limits.0, limits.1);
     }
 
     // El punto de mira acompaña con un poco de retraso en altura, para que los baches se vean en el tanque y no en la cámara.
@@ -127,7 +149,8 @@ pub fn follow(
     follow.arm = if free < follow.arm || fixed.is_some() { free } else { follow.arm + (free - follow.arm) * blend(4.0) };
     let mut eye = focus + backward * follow.arm;
     eye.y = eye.y.max(terrain.height(eye.x, eye.z) + 0.4);
-    *transform = Transform::from_translation(eye).looking_at(focus, Vec3::Y);
+    // Si el suelo la levanta, la cámara conserva la dirección: así el terreno no desvía la puntería.
+    *transform = Transform::from_translation(eye).with_rotation(Quat::from_euler(EulerRot::YXZ, orbit.yaw, -orbit.pitch, 0.0));
 }
 
 /// La torreta del jugador busca el punto que está debajo de la mira.
@@ -165,6 +188,22 @@ mod tests {
         physics::{GroundPlugin, PhysicsCorePlugin},
         vehicle::{VehiclePlugin, spawn_body, spec::TankSpec},
     };
+
+    /// Empujar la mira a fondo hacia arriba y hacia abajo la deja justo en el límite del cañón, también en una pendiente.
+    #[test]
+    fn the_sight_stops_where_the_gun_does() {
+        for tilt in [0.0, 0.2] {
+            let hull = Quat::from_rotation_x(tilt);
+            let slope = hull_slope(hull, 0.0);
+            assert!((slope - tilt).abs() < 1e-3, "{slope}");
+            let (top, bottom) = pitch_limits((-9.5, 20.0), slope);
+            for (pitch, expected) in [(top, 20.0f32), (bottom, -9.5)] {
+                let view = Transform::from_rotation(Quat::from_rotation_x(-pitch));
+                let local = hull.inverse() * aim_direction(&view);
+                assert!((local.y.asin().to_degrees() - expected).abs() < 0.05);
+            }
+        }
+    }
 
     /// Apretar el stick derecho deja la cámara en su lugar original aunque el pulgar lo mueva al apretar.
     #[test]

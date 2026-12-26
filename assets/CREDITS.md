@@ -17,3 +17,7 @@ faldones laterales de posguerra. Los autores originales no avalan estos cambios.
 - Suelo (`textures/terrain/{sand,gravel,rock}_*`): `dense_sand`, `dry_ground_rocks`, `rock_boulder_dry`.
 - Rocas y arbustos (`models/scatter.glb`, `textures/terrain/scatter_*`): `namaqualand_boulder_03`,
   `namaqualand_boulder_05`, `namaqualand_boulders_01`, `namaqualand_stones_01`, `shrub_02`.
+
+## Propios
+
+- Imágenes de las municiones (`textures/hud/*`): hechas para el juego con `tools/blender/build_ammo_icons.py`. CC0.

@@ -1,0 +1,189 @@
+"""Dibuja las municiones del Panzer II para los recuadros de la pantalla.
+
+    blender -b --factory-startup --python tools/blender/build_ammo_icons.py
+
+Genera `assets/textures/hud/*.png` con fondo transparente. Las medidas de vainas y proyectiles están en milímetros:
+20 × 138 mm B y 7,92 × 57 mm. Los colores: negro la perforante, negro con punta blanca la de tungsteno y amarillo la
+explosiva (https://forum.warthunder.com/t/german-ww2-spaag-flaks-20-50mm-and-their-ammunition/833); punta negra para la SmK con
+trazadora (https://en.wikipedia.org/wiki/K_bullet). La forma exacta de los proyectiles es ESTIMADA.
+"""
+
+import math
+import os
+
+import bpy
+import numpy as np
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "textures", "hud")
+SIZE = (480, 180)
+
+BRASS = ((0.72, 0.43, 0.13), 1.0, 0.27)
+COPPER = ((0.62, 0.23, 0.10), 1.0, 0.32)
+STEEL = ((0.42, 0.42, 0.43), 1.0, 0.35)
+BLACK = ((0.018, 0.018, 0.02), 0.0, 0.38)
+YELLOW = ((0.80, 0.47, 0.03), 0.0, 0.42)
+PALE = ((0.70, 0.70, 0.66), 0.0, 0.45)
+NICKEL = ((0.60, 0.50, 0.40), 1.0, 0.30)
+LINK = ((0.09, 0.09, 0.10), 1.0, 0.42)
+
+
+def material(look):
+    color, metallic, roughness = look
+    name = f"{color}{metallic}"
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    result = bpy.data.materials.new(name)
+    result.use_nodes = True
+    shader = result.node_tree.nodes["Principled BSDF"]
+    shader.inputs["Base Color"].default_value = (*color, 1.0)
+    shader.inputs["Metallic"].default_value = metallic
+    shader.inputs["Roughness"].default_value = roughness
+    return result
+
+
+def lathe(profile, look, x=0.0, z=0.0, steps=96):
+    """Sólido de revolución acostado sobre el eje X. `profile`: (posición, radio)."""
+    vertices, faces = [], []
+    for position, radius in profile:
+        for i in range(steps):
+            angle = math.tau * i / steps
+            vertices.append((x + position, radius * math.cos(angle), z + radius * math.sin(angle)))
+    for row in range(len(profile) - 1):
+        for i in range(steps):
+            j = (i + 1) % steps
+            faces.append((row * steps + i, row * steps + j, (row + 1) * steps + j, (row + 1) * steps + i))
+    faces.append(tuple(range(steps)))
+    faces.append(tuple(range((len(profile) - 1) * steps, len(profile) * steps)))
+    mesh = bpy.data.meshes.new("pieza")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.materials.append(material(look))
+    mesh.polygons.foreach_set("use_smooth", [len(face.vertices) == 4 for face in mesh.polygons])
+    mesh.update()
+    item = bpy.data.objects.new("pieza", mesh)
+    bpy.context.collection.objects.link(item)
+    item.modifiers.new("aristas", "EDGE_SPLIT").split_angle = math.radians(28)
+    return item
+
+
+def ogive(start, end, radius, tip, steps=14):
+    """Perfil de ojiva entre dos posiciones, que termina con radio `tip`."""
+    return [
+        (start + (end - start) * i / steps, tip + (radius - tip) * math.sqrt(max(0.0, 1.0 - (i / steps) ** 1.9)))
+        for i in range(steps + 1)
+    ]
+
+
+def cannon_case():
+    lathe([(0, 13.2), (0.8, 14.4), (3.6, 14.4), (4.4, 12.6), (6.2, 12.6), (7.4, 14.5), (8, 16), (11.5, 16), (12.4, 14.6),
+           (108, 13.3), (119, 10.9), (138, 10.7), (138, 9.9)], BRASS)
+
+
+def solid_round():
+    cannon_case()
+    lathe([(137, 9.95), (143, 9.95)], BLACK)
+    lathe([(143, 10.4), (147.5, 10.4)], COPPER)
+    lathe([(147.5, 9.95), (170, 9.95)] + ogive(170, 205, 9.95, 1.2), BLACK)
+
+
+def tungsten_round():
+    cannon_case()
+    lathe([(137, 9.95), (143, 9.95)], BLACK)
+    lathe([(143, 10.4), (147.5, 10.4)], COPPER)
+    # Cuerpo con cintura, más liviano que la perforante común.
+    lathe([(147.5, 9.95), (154, 9.95), (157, 8.2), (165, 8.2), (168, 9.95), (173, 9.95)], BLACK)
+    nose = ogive(173, 203, 9.95, 0.6)
+    lathe(nose[:9], BLACK)
+    lathe(nose[8:], PALE)
+
+
+def explosive_round():
+    cannon_case()
+    lathe([(137, 9.95), (143, 9.95)], YELLOW)
+    lathe([(143, 10.4), (147.5, 10.4)], COPPER)
+    lathe([(147.5, 9.95), (176, 9.95), (184, 8.6)], YELLOW)
+    # Espoleta de impacto.
+    lathe([(184, 8.6), (186, 8.9), (189, 8.9), (190, 8.0), (201, 4.6), (203, 4.2), (203, 3.0)], STEEL)
+
+
+def belt():
+    pitch = 14.6
+    for i in range(14):
+        z = (6.5 - i) * pitch
+        x = 1.0 * math.sin(i * 0.7)
+        lathe([(0, 5.2), (0.6, 5.97), (1.6, 5.97), (2.2, 5.0), (3.4, 5.0), (4.2, 5.95), (46, 5.48), (49.5, 4.55), (57, 4.5),
+               (57, 4.1)], BRASS, x, z)
+        nose = ogive(60, 80.5, 4.1, 0.5)
+        lathe([(56.5, 4.1)] + nose[:9], NICKEL, x, z)
+        # Una de cada dos, con trazadora: punta negra.
+        lathe(nose[8:], BLACK if i % 2 == 0 else NICKEL, x, z)
+        lathe([(13, 6.0), (13, 6.75), (39, 6.55), (39, 5.8)], LINK, x, z)
+        if i < 13:
+            for at in (17, 26, 35):
+                bpy.ops.mesh.primitive_torus_add(major_radius=2.6, minor_radius=0.55, location=(x + at, -5.4, z - pitch / 2),
+                                                 rotation=(0, math.pi / 2, 0))
+                bpy.context.object.data.materials.append(material(LINK))
+
+
+def light(location, size, power):
+    data = bpy.data.lights.new("luz", "AREA")
+    data.size, data.energy = size, power
+    lamp = bpy.data.objects.new("luz", data)
+    lamp.location = location
+    bpy.context.collection.objects.link(lamp)
+    target = bpy.data.objects.new("centro", None)
+    bpy.context.collection.objects.link(target)
+    track = lamp.constraints.new("TRACK_TO")
+    track.target, track.track_axis, track.up_axis = target, "TRACK_NEGATIVE_Z", "UP_Y"
+
+
+def render(name, build, center, width, tilt):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    build()
+    pivot = bpy.data.objects.new("pivote", None)
+    bpy.context.collection.objects.link(pivot)
+    for item in list(bpy.context.collection.objects):
+        if item is not pivot:
+            item.location.x -= center
+            item.parent = pivot
+    pivot.rotation_euler = (0, math.radians(-tilt), 0)
+    light((-60, -220, 260), 160, 1.9e6)
+    light((160, -260, -60), 220, 0.5e6)
+    light((0, 160, 200), 120, 1.0e6)
+
+    scene = bpy.context.scene
+    scene.world = bpy.data.worlds.new("mundo")
+    scene.world.use_nodes = True
+    scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.60, 0.68, 1)
+    scene.world.node_tree.nodes["Background"].inputs[1].default_value = 0.5
+    camera = bpy.data.objects.new("camara", bpy.data.cameras.new("camara"))
+    camera.data.type, camera.data.ortho_scale = "ORTHO", width
+    camera.data.clip_end = 2000
+    camera.location, camera.rotation_euler = (0, -500, 0), (math.pi / 2, 0, 0)
+    bpy.context.collection.objects.link(camera)
+    scene.camera = camera
+    scene.render.engine = "CYCLES"
+    scene.cycles.device, scene.cycles.samples = "CPU", 96
+    scene.cycles.use_denoising = False
+    scene.render.film_transparent = True
+    scene.render.resolution_x, scene.render.resolution_y = SIZE
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.view_settings.view_transform = "Standard"
+    scene.render.filepath = os.path.join(OUT, name)
+    bpy.ops.render.render(write_still=True)
+
+    # Versión gris y apagada, para cuando se está recargando.
+    image = bpy.data.images.load(scene.render.filepath)
+    pixels = np.empty(len(image.pixels), dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    pixels = pixels.reshape(-1, 4)
+    pixels[:, :3] = (pixels[:, :3] @ np.array([0.30, 0.59, 0.11], dtype=np.float32))[:, None] * 0.55
+    image.pixels.foreach_set(pixels.ravel())
+    image.filepath_raw = scene.render.filepath.replace(".png", "_off.png")
+    image.save()
+
+
+render("pzgr_39.png", solid_round, 102.5, 222, 8)
+render("pzgr_40.png", tungsten_round, 102.5, 222, 8)
+render("sprgr_39.png", explosive_round, 102.5, 222, 8)
+render("mg_34.png", belt, 40.2, 236, 90)

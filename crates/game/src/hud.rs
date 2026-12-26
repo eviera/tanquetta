@@ -15,8 +15,14 @@ use crate::{
 struct Dashboard;
 #[derive(Component)]
 struct Help;
+/// Recuadro de una munición, según su orden.
 #[derive(Component)]
-struct Ammunition;
+struct Slot(usize);
+/// Parte iluminada del recuadro.
+#[derive(Component)]
+struct SlotReady(usize);
+#[derive(Component)]
+struct SlotCount(usize);
 /// A dónde se quiere apuntar.
 #[derive(Component)]
 struct Crosshair;
@@ -28,12 +34,22 @@ const HELP: &str = "CONTROLES (H para ocultar)
 Avanzar, retroceder, girar: flechas / stick izquierdo
 Frenar: empujar hacia atrás; si seguís, retrocede
 Cámara y torreta: mouse (clic para capturarlo, Esc lo libera) o W A S D / stick derecho
-Cañón: clic o Espacio / RT     Ametralladora: F / RB
-Munición: 1, 2, 3 / LB o cruceta ← →     Recargar: R / X
+Disparar lo elegido: clic o Espacio / RT     Recargar: R / X
+Elegir: 1, 2, 3, 4 / LB o cruceta ← →
+Ametralladora sin elegirla: F / RB
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista
 Ver las formas de choque: F3";
+
+/// Imagen, nombre y descripción de cada recuadro, en el orden de `Armament`.
+const SLOTS: [(&str, &str, &str); 4] = [
+    ("pzgr_39", "Pzgr. 39", "perforante"),
+    ("pzgr_40", "Pzgr. 40", "tungsteno"),
+    ("sprgr_39", "Sprgr. 39", "explosiva"),
+    ("mg_34", "MG 34", "ametralladora"),
+];
+const SLOT: Vec2 = Vec2::new(166.0, 98.0);
 
 const MARKER_SIZE: f32 = 16.0;
 const CROSSHAIR_SIZE: f32 = 5.0;
@@ -42,8 +58,8 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_hud)
-            .add_systems(Update, (update_dashboard, update_ammunition, toggle_help, place_markers.after(aim)));
+        app.add_systems(Startup, (spawn_hud, spawn_slots))
+            .add_systems(Update, (update_dashboard, update_slots, toggle_help, place_markers.after(aim)));
     }
 }
 
@@ -58,7 +74,6 @@ fn spawn_hud(mut commands: Commands) {
         )
     };
     commands.spawn((Dashboard, Text::default(), panel(Node { bottom: px(12), left: px(12), ..default() })));
-    commands.spawn((Ammunition, Text::default(), panel(Node { bottom: px(12), right: px(12), ..default() })));
     commands.spawn((Help, Text::new(HELP), panel(Node { top: px(12), left: px(12), ..default() })));
     // Mira: a dónde se quiere apuntar.
     commands.spawn((
@@ -122,8 +137,9 @@ fn place_markers(
     let (camera, view) = *camera;
     let lens = GlobalTransform::from(*view);
     let Ok((tank, Tank(spec), turret, armament, transform, velocity)) = player.single() else { return };
-    let [(muzzle, axis), _] = muzzles(spec, &turret.between_steps(fixed.overstep_fraction()), *transform);
-    let round = &armament.cannon.weapon.rounds[armament.cannon.selected()];
+    let muzzles = muzzles(spec, &turret.between_steps(fixed.overstep_fraction()), *transform);
+    let (muzzle, axis) = muzzles[armament.on_coaxial() as usize];
+    let round = &armament.active().weapon.rounds[armament.active().selected()];
     let reach = turret.target.map_or(1500.0, |target| target.distance(muzzle));
     let shot = Shot::fire(round, muzzle.as_dvec3(), axis.as_dvec3(), velocity.0.as_dvec3());
     let strike = scene.predict(shot, &weather.0, tank, reach);
@@ -139,25 +155,120 @@ fn place_markers(
     }
 }
 
-fn update_ammunition(player: Query<&Armament, With<Player>>, mut text: Single<&mut Text, With<Ammunition>>) {
-    let Ok(Armament { cannon, coaxial }) = player.single() else { return };
-    let state = |gun: &Gun, stored: u32| match gun.reloading() {
-        Some(left) => format!("cargando {left:.1} s  /  {stored}"),
-        None if gun.loaded() == 0 => "sin munición".into(),
-        None => format!("{}  /  {stored}", gun.loaded()),
+/// Los cuatro recuadros de abajo: las tres municiones del cañón y la ametralladora.
+fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
+    let text = |size: f32, alpha: f32| {
+        (
+            TextFont::from(FontSource::sans_serif()).with_font_size(FontSize::Px(size)),
+            TextColor(Color::srgba(1.0, 1.0, 1.0, alpha)),
+        )
     };
-    let mut lines = Vec::new();
-    for (i, round) in cannon.weapon.rounds.iter().enumerate() {
-        let stored = cannon.stored(i);
-        lines.push(match (i == cannon.selected(), stored) {
-            (true, _) => format!("» {}  {}:  {}", i + 1, round.name, state(cannon, stored)),
-            (false, 0) => format!("   {}  {}:  agotada", i + 1, round.name),
-            (false, _) => format!("   {}  {}:  {stored}", i + 1, round.name),
+    let whole = Node { position_type: PositionType::Absolute, width: px(SLOT.x), height: px(SLOT.y), ..default() };
+    let picture = |file: String| {
+        (
+            ImageNode::new(assets.load(file)),
+            Node { position_type: PositionType::Absolute, left: px(7), top: px(4), width: px(152), height: px(57), ..default() },
+        )
+    };
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            bottom: px(14),
+            justify_content: JustifyContent::Center,
+            column_gap: px(8),
+            ..default()
+        })
+        .with_children(|row| {
+            for (i, (file, name, kind)) in SLOTS.into_iter().enumerate() {
+                row.spawn((
+                    Slot(i),
+                    Node {
+                        // El borde se suma por fuera, para que el contenido no se corra.
+                        width: px(SLOT.x + 4.0),
+                        height: px(SLOT.y + 4.0),
+                        border: UiRect::all(px(2)),
+                        border_radius: BorderRadius::all(px(6)),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.03, 0.03, 0.03, 0.72)),
+                    BorderColor::all(Color::NONE),
+                ))
+                .with_children(|slot| {
+                    slot.spawn(picture(format!("textures/hud/{file}_off.png")));
+                    // Lo que ya está listo: se descubre de izquierda a derecha durante la recarga.
+                    slot.spawn((
+                        SlotReady(i),
+                        Node { overflow: Overflow::clip(), ..whole.clone() },
+                        BackgroundColor(Color::srgba(0.95, 0.86, 0.68, 0.26)),
+                    ))
+                    .with_child(picture(format!("textures/hud/{file}.png")));
+                    slot.spawn((
+                        Text::new((i + 1).to_string()),
+                        text(12.0, 0.7),
+                        Node { position_type: PositionType::Absolute, left: px(7), top: px(4), ..default() },
+                    ));
+                    slot.spawn((
+                        Text::new(name),
+                        text(13.0, 0.95),
+                        Node { position_type: PositionType::Absolute, left: px(8), bottom: px(18), ..default() },
+                    ));
+                    slot.spawn((
+                        Text::new(kind),
+                        text(11.0, 0.65),
+                        Node { position_type: PositionType::Absolute, left: px(8), bottom: px(4), ..default() },
+                    ));
+                    slot.spawn((
+                        SlotCount(i),
+                        Text::default(),
+                        text(15.0, 0.95),
+                        Node { position_type: PositionType::Absolute, right: px(8), bottom: px(9), ..default() },
+                    ));
+                });
+            }
         });
+}
+
+fn update_slots(
+    player: Query<&Armament, With<Player>>,
+    mut frames: Query<(&Slot, &mut BorderColor)>,
+    mut ready: Query<(&SlotReady, &mut Node)>,
+    mut counts: Query<(&SlotCount, &mut Text)>,
+) {
+    let Ok(armament) = player.single() else { return };
+    // El arma a la que pertenece cada recuadro, si ahora tiene puesta esa munición.
+    let gun = |slot: usize| -> Option<&Gun> {
+        if slot + 1 == armament.slots() {
+            Some(&armament.coaxial)
+        } else {
+            Some(&armament.cannon).filter(|cannon| cannon.selected() == slot)
+        }
+    };
+    for (&Slot(i), mut border) in &mut frames {
+        let color = if i == armament.slot() { Color::srgb(1.0, 0.80, 0.25) } else { Color::srgba(1.0, 1.0, 1.0, 0.16) };
+        border.set_if_neq(BorderColor::all(color));
     }
-    lines.push(format!("   {}:  {}", coaxial.weapon.name, state(coaxial, coaxial.stored(0))));
-    let lines = lines.join("\n");
-    if text.0 != lines {
-        text.0 = lines;
+    for (&SlotReady(i), mut node) in &mut ready {
+        let part = match gun(i).and_then(Gun::progress) {
+            Some(progress) => progress as f32,
+            None if armament.remaining(i) == 0 => 0.0,
+            None => 1.0,
+        };
+        let width = px(SLOT.x * part);
+        if node.width != width {
+            node.width = width;
+        }
+    }
+    for (&SlotCount(i), mut text) in &mut counts {
+        // Puestos y guardados; las municiones que no están en el cañón muestran solo el total.
+        let label = match gun(i) {
+            _ if armament.remaining(i) == 0 => "agotada".into(),
+            Some(gun) => format!("{} / {}", gun.loaded(), armament.remaining(i) - gun.loaded()),
+            None => armament.remaining(i).to_string(),
+        };
+        if text.0 != label {
+            text.0 = label;
+        }
     }
 }

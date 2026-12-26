@@ -171,13 +171,13 @@ fn scripted_fire(
 ) {
     let (Some((round, seconds)), Ok(mut trigger)) = (capture.fire, player.single_mut()) else { return };
     *frame += 1;
-    if *frame == 2 && round < 3 {
+    if *frame == 2 {
         trigger.select = Some(round);
     }
     if *frame > capture.warmup {
         *clock += time.delta_secs();
         let pulled = *clock < seconds;
-        (trigger.cannon, trigger.coaxial) = (pulled && round < 3, pulled && round >= 3);
+        trigger.main = pulled;
     }
 }
 

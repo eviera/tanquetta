@@ -71,7 +71,7 @@ impl Range {
 
     fn pull(&mut self, cannon: bool, coaxial: bool) {
         let mut trigger = self.app.world_mut().get_mut::<Trigger>(self.tank).unwrap();
-        (trigger.cannon, trigger.coaxial) = (cannon, coaxial);
+        (trigger.main, trigger.coaxial) = (cannon, coaxial);
     }
 }
 
@@ -181,4 +181,28 @@ fn the_gun_stays_on_target_while_turning() {
     let error = smooth.iter().fold(0.0f32, |worst, x| worst.max(x.abs()));
     println!("temblor a 150 m: {:.1} cm (antes {:.1} cm), error {error:.2} m", jitter(&smooth) * 100.0, jitter(&raw) * 100.0);
     assert!(jitter(&smooth) < 0.03 && error < 0.15);
+}
+
+/// Recorrer las opciones no toca el cargador hasta que el jugador se decide.
+#[test]
+fn passing_over_a_round_does_not_unload_the_gun() {
+    let mut armament = Armament::panzer_ii();
+    armament.cycle(1);
+    armament.commit(0.1, false);
+    armament.cycle(1);
+    armament.commit(0.1, false);
+    armament.cycle(1);
+    assert!(armament.on_coaxial());
+    armament.commit(1.0, false);
+    assert_eq!((armament.cannon.selected(), armament.cannon.loaded()), (0, 10));
+    // De la ametralladora a la misma munición: sigue cargada.
+    armament.cycle(1);
+    armament.commit(1.0, false);
+    assert_eq!((armament.slot(), armament.cannon.loaded()), (0, 10));
+    // Al quedarse en otra, empieza el cambio.
+    armament.cycle(-1);
+    armament.cycle(-1);
+    armament.commit(1.0, false);
+    assert_eq!((armament.slot(), armament.cannon.selected()), (2, 2));
+    assert!(armament.cannon.progress().is_some());
 }

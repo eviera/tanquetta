@@ -41,15 +41,20 @@ const MOUSE_SENSITIVITY: f32 = 0.0025;
 /// Radianes por segundo con el stick a fondo y con las teclas.
 const STICK_SPEED: f32 = 2.6;
 const KEY_SPEED: f32 = 1.6;
+/// Velocidad de la mira hacia arriba y hacia abajo, respecto de la de los costados, con el stick y las teclas.
+const VERTICAL: f32 = 0.4;
 
 fn axis(keys: &ButtonInput<KeyCode>, plus: KeyCode, minus: KeyCode) -> f32 {
     keys.pressed(plus) as i8 as f32 - keys.pressed(minus) as i8 as f32
 }
 
-/// Zona muerta radial y respuesta más fina cerca del centro.
-fn shape_stick(stick: Vec2) -> Vec2 {
-    let length = stick.length();
-    if length < 0.12 { Vec2::ZERO } else { stick / length * ((length - 0.12) / 0.88).min(1.0).powf(1.5) }
+/// Stick de la cámara y la torreta. Mover la mira hacia los costados es lo más común y el pulgar nunca va derecho: cuanto
+/// más se empuja de costado, más desvío vertical se ignora. Y subir o bajar es más lento, para afinar la puntería.
+pub fn look_stick(stick: Vec2) -> Vec2 {
+    let ease = |value: f32, dead: f32| ((value.abs() - dead) / (1.0 - dead)).clamp(0.0, 1.0).powf(1.5) * value.signum();
+    let side = ease(stick.x, 0.12 + 0.06 * stick.y.abs());
+    let rise = ease(stick.y, 0.14 + 0.34 * stick.x.abs());
+    Vec2::new(side, rise * VERTICAL)
 }
 
 /// Filtra el temblor del pulgar: los cambios chicos no mueven el pedido, así el tanque no acelera y frena sin motivo.
@@ -115,14 +120,15 @@ fn look(
 ) {
     let dt = time.delta_secs();
     *camera = CameraInput::default();
-    camera.look +=
-        Vec2::new(axis(&keys, KeyCode::KeyA, KeyCode::KeyD), axis(&keys, KeyCode::KeyS, KeyCode::KeyW)) * KEY_SPEED * dt;
+    camera.look += Vec2::new(axis(&keys, KeyCode::KeyA, KeyCode::KeyD), axis(&keys, KeyCode::KeyS, KeyCode::KeyW) * VERTICAL)
+        * KEY_SPEED
+        * dt;
     if cursor.iter().any(|cursor| cursor.grab_mode != CursorGrabMode::None) {
         camera.look += Vec2::new(-motion.delta.x, motion.delta.y) * MOUSE_SENSITIVITY;
     }
     camera.recenter = keys.just_pressed(KeyCode::KeyC);
     for gamepad in &gamepads {
-        let stick = shape_stick(gamepad.right_stick());
+        let stick = look_stick(gamepad.right_stick());
         camera.look += Vec2::new(-stick.x, -stick.y) * STICK_SPEED * dt;
         camera.recenter |= gamepad.just_pressed(GamepadButton::RightThumb);
     }
@@ -143,11 +149,11 @@ pub fn shoot(
     let pressed = |button| gamepads.iter().any(|gamepad| gamepad.pressed(button));
     let tapped = |button| gamepads.iter().any(|gamepad| gamepad.just_pressed(button));
     for mut trigger in &mut player {
-        trigger.cannon = keys.pressed(KeyCode::Space)
+        trigger.main = keys.pressed(KeyCode::Space)
             || (*armed && buttons.pressed(MouseButton::Left))
             || pressed(GamepadButton::RightTrigger2);
         trigger.coaxial = keys.pressed(KeyCode::KeyF) || pressed(GamepadButton::RightTrigger);
-        for (round, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3].into_iter().enumerate() {
+        for (round, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4].into_iter().enumerate() {
             if keys.just_pressed(key) {
                 trigger.select = Some(round);
             }
@@ -230,8 +236,23 @@ mod tests {
         // Un cuadro entero borraría el «recién apretado» del control simulado.
         app.world_mut().run_system_cached(shoot).unwrap();
         let trigger = app.world().get::<Trigger>(tank).unwrap();
-        assert!(trigger.cannon && trigger.coaxial && !trigger.reload);
+        assert!(trigger.main && trigger.coaxial && !trigger.reload);
         assert_eq!(trigger.cycle, 1);
+    }
+
+    #[test]
+    fn sweeping_sideways_keeps_the_elevation() {
+        // El pulgar barre de costado con hasta 20 grados de desvío.
+        for degrees in [-20.0, -10.0, 10.0, 20.0f32] {
+            let look = look_stick(Vec2::from_angle(degrees.to_radians()));
+            assert_eq!(look.y.abs(), 0.0, "{degrees}°");
+            assert!(look.x > 0.8);
+        }
+        let (side, up) = (look_stick(Vec2::X), look_stick(Vec2::Y));
+        assert!(side.x == 1.0 && up.y == VERTICAL && up.x == 0.0);
+        // En diagonal se mueve en los dos sentidos.
+        let both = look_stick(Vec2::new(0.7, 0.7));
+        assert!(both.x > 0.3 && both.y > 0.03);
     }
 
     #[test]

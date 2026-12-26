@@ -5,8 +5,8 @@ pero con la **balística y el blindaje simulados en serio**. Tiene que correr bi
 Windows (RTX 3090).
 
 **Estado: fases 0 a 3 hechas, y aspecto visual adelantado** (parte de la fase 7). El Panzer II se maneja por el desierto y
-dispara cañón y ametralladora con balística real, pero **los impactos todavía no hacen daño**. La fase 3 espera la prueba de
-Emi. Sigue la fase 4. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+dispara cañón y ametralladora con balística real, pero **los impactos todavía no hacen daño**. Fase 3
+probada por Emi. Sigue la fase 4. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -275,16 +275,21 @@ escala se verifica con fotos o manuales antes de la fase 5.
 2,5 aumentos es lo histórico, pero es poco zoom. Si no alcanza para apuntar lejos, se agrega un nivel extra
 opcional que no sea el predeterminado.
 
-**Cambiar de munición es cambiar el cargador:** tarda, y el cargador empezado se conserva.
+**Límites y stick:** la mira no pasa de la elevación real del cañón respecto del casco (`elevation` en la ficha de cada tanque).
+El stick derecho ignora el desvío vertical al barrer de costado, y sube y baja más lento: pedido de Emi, `look_stick`.
+
+**Cambiar de munición es cambiar el cargador:** tarda, y el cargador empezado se conserva. Abajo, en el centro, hay cuatro
+recuadros con imagen: las tres municiones y la MG 34. El que se recarga queda gris y se aclara de izquierda a derecha.
+Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a la MG 34 deja el cañón cargado.
 
 | Acción | Teclado y mouse | Xbox One |
 |---|---|---|
 | Avanzar, retroceder, girar | Flechas | Stick izquierdo |
 | Girar cámara / apuntar | Mouse, o W A S D | Stick derecho |
-| Disparar cañón | Clic izquierdo o Espacio | RT |
-| Disparar MG 34 | F | RB |
+| Disparar lo elegido | Clic izquierdo o Espacio | RT |
+| Disparar la MG 34 sin elegirla | F | RB |
 | Mira con zoom | Clic derecho (mantener) o Q (alternar) | LT (mantener) |
-| Elegir munición | 1 Pzgr. 39 · 2 Pzgr. 40 · 3 Sprgr. | LB (siguiente) o cruceta ← → |
+| Elegir | 1 Pzgr. 39 · 2 Pzgr. 40 · 3 Sprgr. · 4 MG 34 | LB (siguiente) o cruceta ← → |
 | Recargar | R | X |
 | Distancia de la mira (solo con la mira puesta) | Rueda, o Z / X | Cruceta ↑ ↓ |
 | Frenar | Flecha contraria a la marcha; si se mantiene, retrocede | Stick izquierdo, igual |
@@ -344,6 +349,7 @@ blender -b --factory-startup --python tools/blender/build_tanks.py -- MODELO DES
 python tools/textures/paint_tanks.py MODELO TEXTURAS_ORIGINALES HORNEADO TRABAJO
 blender -b --factory-startup --python tools/blender/build_scatter.py -- DESCARGAS_POLY_HAVEN
 python tools/textures/build_terrain.py DESCARGAS_POLY_HAVEN TRABAJO
+blender -b --factory-startup --python tools/blender/build_ammo_icons.py
 ```
 
 ## 10. Plan de trabajo

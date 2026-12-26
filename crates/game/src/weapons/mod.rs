@@ -20,6 +20,8 @@ pub use projectile::{Impact, Projectile, Surface};
 
 /// Distancia a la que se cruzan la ametralladora y el cañón, en metros. ESTIMADO.
 const CONVERGENCE: f32 = 300.0;
+/// Cuánto se espera después de recorrer las opciones antes de tocar el cargador, en segundos.
+const SETTLE: f64 = 0.35;
 
 pub struct WeaponsPlugin;
 
@@ -87,19 +89,76 @@ impl Dice {
 pub struct Armament {
     pub cannon: Gun,
     pub coaxial: Gun,
+    /// Lo elegido en pantalla: las municiones del cañón y, al final, la ametralladora.
+    slot: usize,
+    /// Segundos hasta cambiar de verdad el cargador, para poder pasar de largo por las opciones.
+    settle: f64,
 }
 
 impl Armament {
     pub fn panzer_ii() -> Self {
         let environment = Environment::default();
-        Self { cannon: Gun::new(Weapon::kwk_30(), &environment), coaxial: Gun::new(Weapon::mg_34(), &environment) }
+        let cannon = Gun::new(Weapon::kwk_30(), &environment);
+        Self { cannon, coaxial: Gun::new(Weapon::mg_34(), &environment), slot: 0, settle: 0.0 }
+    }
+
+    pub fn slot(&self) -> usize {
+        self.slot
+    }
+
+    /// Cuántas opciones hay para elegir.
+    pub fn slots(&self) -> usize {
+        self.cannon.weapon.rounds.len() + 1
+    }
+
+    /// Si lo elegido es la ametralladora.
+    pub fn on_coaxial(&self) -> bool {
+        self.slot + 1 == self.slots()
+    }
+
+    /// El arma elegida, con la que se apunta.
+    pub fn active(&self) -> &Gun {
+        if self.on_coaxial() { &self.coaxial } else { &self.cannon }
+    }
+
+    /// Tiros que quedan de una opción, contando el cargador puesto.
+    pub fn remaining(&self, slot: usize) -> u32 {
+        if slot + 1 >= self.slots() {
+            return self.coaxial.loaded() + self.coaxial.stored(0);
+        }
+        self.cannon.stored(slot) + if slot == self.cannon.selected() { self.cannon.loaded() } else { 0 }
+    }
+
+    fn choose(&mut self, slot: usize, settle: f64) {
+        if slot < self.slots() && self.remaining(slot) > 0 {
+            (self.slot, self.settle) = (slot, settle);
+        }
+    }
+
+    /// Pasa a la opción siguiente o anterior que tenga munición.
+    fn cycle(&mut self, step: i32) {
+        let count = self.slots() as i32;
+        let mut next = (1..count).map(|i| (self.slot as i32 + step * i).rem_euclid(count) as usize);
+        if let Some(slot) = next.find(|&slot| self.remaining(slot) > 0) {
+            self.choose(slot, SETTLE);
+        }
+    }
+
+    /// Cambia el cargador si hace falta, cuando el jugador se decidió o aprieta el gatillo.
+    fn commit(&mut self, dt: f64, trigger: bool) {
+        self.settle -= dt;
+        if !self.on_coaxial() && (self.settle <= 0.0 || trigger) {
+            self.cannon.select(self.slot);
+        }
     }
 }
 
 /// Lo que pide el artillero.
 #[derive(Component, Default)]
 pub struct Trigger {
-    pub cannon: bool,
+    /// Dispara lo que está elegido.
+    pub main: bool,
+    /// Dispara siempre la ametralladora.
     pub coaxial: bool,
     pub select: Option<usize>,
     pub cycle: i32,
@@ -129,7 +188,7 @@ pub fn muzzles(spec: &TankSpec, turret: &Turret, tank: Transform) -> [(Vec3, Vec
 fn lay_guns(mut tanks: Query<(&Armament, &Position, &mut Turret)>) {
     for (armament, position, mut turret) in &mut tanks {
         let Some(target) = turret.target else { continue };
-        let table = armament.cannon.table();
+        let table = armament.active().table();
         let range = (target.distance(position.0) as f64).min(table.max_range());
         turret.superelevation = table.at(range).map_or(0.0, |solution| solution.elevation as f32);
     }
@@ -143,21 +202,26 @@ fn operate_guns(
     mut tanks: Query<(Entity, &Tank, &Turret, &mut Armament, &mut Trigger, Forces)>,
 ) {
     for (owner, Tank(spec), turret, mut armament, mut trigger, mut forces) in &mut tanks {
-        if let Some(round) = trigger.select.take() {
-            armament.cannon.select(round);
+        if let Some(slot) = trigger.select.take() {
+            armament.choose(slot, 0.0);
         }
         match std::mem::take(&mut trigger.cycle) {
             0 => {}
-            step => armament.cannon.cycle(step),
+            step => armament.cycle(step),
         }
         if std::mem::take(&mut trigger.reload) {
             armament.cannon.reload();
             armament.coaxial.reload();
         }
+        armament.commit(time.delta_secs_f64(), trigger.main);
+        let on_coaxial = armament.on_coaxial();
         let place = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
         let muzzles = muzzles(spec, turret, place);
         let armament = &mut *armament;
-        let guns = [(&mut armament.cannon, trigger.cannon), (&mut armament.coaxial, trigger.coaxial)];
+        let guns = [
+            (&mut armament.cannon, trigger.main && !on_coaxial),
+            (&mut armament.coaxial, trigger.coaxial || (trigger.main && on_coaxial)),
+        ];
         for ((gun, pulled), (muzzle, axis)) in guns.into_iter().zip(muzzles) {
             let Some(discharge) = gun.update(time.delta_secs_f64(), pulled) else { continue };
             let round = &gun.weapon.rounds[discharge.round];

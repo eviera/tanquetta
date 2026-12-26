@@ -8,7 +8,7 @@
     fire_rate: 900,
     magazine: 150, // ESTIMADO: 15 bolsas de 150 dan los 2.250 cartuchos
     reload: 6.0, // ESTIMADO
-    tracer_every: 5, // ESTIMADO
+    tracer_every: 2, // ESTIMADO: no encontré el orden de la cinta. Con menos parece que tira más lento
     dispersion: 0.9, // milirradianes. ESTIMADO
     rounds: [
         (
@@ -21,7 +21,7 @@
             form_factor: 0.52,
             penetration: [(100, 10)],
             explosive: 0,
-            tracer_range: Some(900), // ESTIMADO
+            tracer_range: Some(900), // [1]: la variante trazadora brillaba entre 800 y 900 m
             self_destruct: None,
             magazines: 15, // [2]
         ),

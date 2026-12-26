@@ -32,6 +32,8 @@ const FLAME: Vec3 = Vec3::new(9.0, 4.2, 1.2);
 const SPARK: Vec3 = Vec3::new(14.0, 7.5, 2.6);
 const TRACER: Vec3 = Vec3::new(14.0, 5.0, 0.9);
 
+const WAKE: Vec3 = Vec3::new(3.0, 2.6, 2.1);
+
 pub struct EffectsPlugin;
 
 impl Plugin for EffectsPlugin {
@@ -435,9 +437,13 @@ fn draw(
 
     let late = fixed.overstep_fraction();
     for projectile in &projectiles {
-        let Some(range) = projectile.tracer_range else { continue };
-        // Se apaga de a poco al final de su alcance.
-        let burn = ((range - projectile.travelled) / 60.0).clamp(0.0, 1.0);
+        // La trazadora se apaga de a poco al final de su alcance. Las demás balas dejan apenas un trazo pálido, que hace ver
+        // la cadencia real de la ametralladora.
+        let (range, strength, color) = match projectile.tracer_range {
+            Some(range) => (range, 1.0, TRACER),
+            None => (350.0, 0.16, WAKE),
+        };
+        let burn = ((range - projectile.travelled) / 60.0).clamp(0.0, 1.0) * strength;
         if burn == 0.0 || projectile.trail.len() < 2 {
             continue;
         }
@@ -445,15 +451,19 @@ fn draw(
         let last = trail.len() - 1;
         // La cabeza se ubica entre los dos últimos pasos, según el instante que se dibuja.
         let point = |i: usize| if i == 0 { trail[0] } else { trail[i - 1].lerp(trail[i], late) };
+        // La bala de fusil deja un trazo un poco más corto y más fino que el proyectil de 2 cm.
+        let (tail, bulk) = if projectile.caliber > 0.015 { (11.0, 1.0) } else { (8.0, 0.85) };
         let end = |i: usize| {
-            let fresh = (i as f32 + TAIL - last as f32) / TAIL;
+            let fresh = (i as f32 + tail - last as f32) / tail;
             let position = point(i);
-            let width = (projectile.caliber * 1.6).max(position.distance(view.translation) * MIN_GLOW);
+            let width = (projectile.caliber * 1.6).max(position.distance(view.translation) * MIN_GLOW * bulk);
             (position, width * (0.5 + 0.5 * fresh.max(0.0)), burn * fresh.max(0.0).powi(2) * 0.55)
         };
-        const TAIL: f32 = 11.0;
         for i in 1..=last {
-            glow.ribbon([end(i - 1), end(i)], view.translation, TRACER);
+            glow.ribbon([end(i - 1), end(i)], view.translation, color);
+        }
+        if projectile.tracer_range.is_none() {
+            continue;
         }
         let (head, width, _) = end(last);
         let turn = view.rotation;
