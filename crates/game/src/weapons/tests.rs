@@ -1,0 +1,184 @@
+//! Tiro sin ventana: el mismo código del juego contra una pared, comparado con la tabla de tiro.
+
+use std::{sync::Arc, time::Duration};
+
+use avian3d::prelude::*;
+use ballistics::{Environment, FiringTable};
+use bevy::{prelude::*, time::TimeUpdateStrategy};
+
+use super::{projectile::ricochet, *};
+use crate::{
+    physics::{PhysicsCorePlugin, TICK_RATE, ground_layers},
+    vehicle::{Driver, VehiclePlugin, spawn_body},
+};
+
+#[derive(Resource, Default)]
+struct Log(Vec<Impact>);
+
+struct Range {
+    app: App,
+    tank: Entity,
+}
+
+impl Range {
+    /// Tanque sobre una losa inclinada `tilt` grados hacia un costado, con una pared de 1 cm a `distance` metros.
+    fn new(distance: f32, tilt: f32) -> Self {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin))
+            .add_plugins((PhysicsCorePlugin, VehiclePlugin, WeaponsPlugin))
+            .init_resource::<Log>()
+            .add_systems(Update, |mut impacts: MessageReader<Impact>, mut log: ResMut<Log>| {
+                log.0.extend(impacts.read().cloned());
+            })
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / TICK_RATE)));
+        app.finish();
+        app.cleanup();
+        let tilt = Quat::from_rotation_z(tilt.to_radians());
+        let floor = Transform::from_translation(tilt * Vec3::NEG_Y).with_rotation(tilt);
+        let solid = |shape: Collider, place: Transform| (RigidBody::Static, shape, place, ground_layers(), Friction::new(0.8));
+        app.world_mut().spawn(solid(Collider::cuboid(30.0, 2.0, 30.0), floor));
+        app.world_mut().spawn(solid(Collider::cuboid(200.0, 200.0, 0.01), Transform::from_xyz(0.0, 0.0, -distance)));
+        app.update();
+        let start = Transform::from_translation(tilt * Vec3::Y * 0.05).with_rotation(tilt);
+        let tank = spawn_body(&mut app.world_mut().commands(), Arc::new(TankSpec::panzer_ii()), start, 0.0);
+        app.world_mut().flush();
+        // Sin dispersión, para medir la puntería y no la suerte.
+        let mut armament = Armament::panzer_ii();
+        armament.cannon.weapon.dispersion = 0.0;
+        armament.coaxial.weapon.dispersion = 0.0;
+        app.world_mut().entity_mut(tank).insert(armament);
+        Self { app, tank }
+    }
+
+    fn run(&mut self, seconds: f64) {
+        (0..(seconds * TICK_RATE) as usize).for_each(|_| self.app.update());
+    }
+
+    /// Apunta, dispara un tiro y devuelve dónde pegó.
+    fn hit(&mut self, target: Vec3, round: usize) -> Impact {
+        let mut tank = self.app.world_mut().entity_mut(self.tank);
+        tank.get_mut::<Turret>().unwrap().target = Some(target);
+        tank.get_mut::<Trigger>().unwrap().select = Some(round);
+        self.run(5.0);
+        self.pull(true, false);
+        self.run(0.05);
+        self.pull(false, false);
+        self.run(3.0);
+        let log = &self.app.world().resource::<Log>().0;
+        assert_eq!(log.len(), 1, "se esperaba un solo impacto");
+        log[0].clone()
+    }
+
+    fn pull(&mut self, cannon: bool, coaxial: bool) {
+        let mut trigger = self.app.world_mut().get_mut::<Trigger>(self.tank).unwrap();
+        (trigger.cannon, trigger.coaxial) = (cannon, coaxial);
+    }
+}
+
+/// Lo que define la fase 3: el tiro pega donde se apunta, en el tiempo y con la velocidad que dice la tabla.
+#[test]
+fn shots_land_where_the_firing_table_says() {
+    for (round, distance) in [(0, 40.0), (0, 500.0), (0, 1000.0), (1, 300.0), (2, 800.0)] {
+        let mut range = Range::new(distance, 0.0);
+        let target = Vec3::new(0.02 * distance, 3.0, -distance);
+        let impact = range.hit(target, round);
+        let miss = (impact.point - target).truncate().length();
+        let weapon = Weapon::kwk_30();
+        let round = &weapon.rounds[round];
+        let row = FiringTable::new(round, &Environment::default(), 1200.0).at(impact.travelled as f64).unwrap();
+        println!(
+            "{} a {distance} m: error {miss:.3} m, {:.3} s (tabla {:.3}), {:.0} m/s (tabla {:.0})",
+            round.name,
+            impact.time,
+            row.time,
+            impact.velocity.length(),
+            row.speed
+        );
+        // Medio milésimo de la distancia, más un par de centímetros.
+        assert!(miss < 0.02 + 0.0005 * distance, "erró por {miss} m");
+        assert!((impact.time as f64 - row.time).abs() < 0.01 * row.time + 0.005);
+        assert!((impact.velocity.length() as f64 - row.speed).abs() < 0.01 * row.speed + 5.0);
+    }
+}
+
+#[test]
+fn a_tilted_tank_still_hits() {
+    let mut range = Range::new(500.0, 12.0);
+    let target = Vec3::new(20.0, 4.0, -500.0);
+    let miss = (range.hit(target, 0).point - target).truncate().length();
+    println!("inclinado 12°: error {miss:.3} m");
+    assert!(miss < 0.35);
+}
+
+#[test]
+fn both_guns_keep_their_rate_and_nothing_gets_through() {
+    let mut range = Range::new(200.0, 0.0);
+    range.app.world_mut().get_mut::<Turret>(range.tank).unwrap().target = Some(Vec3::new(0.0, 2.0, -200.0));
+    range.run(4.0);
+    range.pull(true, true);
+    range.run(1.0);
+    range.pull(false, false);
+    range.run(1.0);
+    let log = &range.app.world().resource::<Log>().0;
+    let cannon = log.iter().filter(|impact| impact.caliber > 0.01).count();
+    // 280 y 900 tiros por minuto.
+    assert_eq!((cannon, log.len() - cannon), (5, 15));
+    assert!(log.iter().all(|impact| (impact.point.z + 200.0).abs() < 0.02));
+    // Las dos armas pegan casi en el mismo lugar.
+    assert!(log.iter().all(|impact| impact.point.x.abs() < 0.5 && (impact.point.y - 2.0).abs() < 0.3));
+}
+
+#[test]
+fn only_grazing_hits_ricochet() {
+    let bounce = |degrees: f32, surface| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        ricochet(Vec3::new(0.0, -sin, -cos) * 600.0, Vec3::Y, surface, Vec3::ZERO)
+    };
+    assert_eq!(bounce(30.0, Surface::Sand), None);
+    assert_eq!(bounce(90.0, Surface::Steel), None);
+    let away = bounce(4.0, Surface::Sand).unwrap();
+    assert!(away.y > 0.0 && away.z < 0.0 && away.length() < 400.0);
+    assert!(bounce(15.0, Surface::Steel).unwrap().y > 0.0);
+}
+
+#[test]
+fn dice_are_fair_and_repeatable() {
+    let (mut a, mut b) = (Dice::default(), Dice::default());
+    assert_eq!(a.normal(), b.normal());
+    let sample: Vec<f64> = (0..20_000).flat_map(|_| a.normal()).collect();
+    let mean = sample.iter().sum::<f64>() / sample.len() as f64;
+    let deviation = (sample.iter().map(|x| x * x).sum::<f64>() / sample.len() as f64).sqrt();
+    assert!(mean.abs() < 0.02 && (deviation - 1.0).abs() < 0.02);
+}
+
+/// Doblando y a un ritmo de cuadros que no coincide con la simulación, el cañón dibujado no tiembla.
+#[test]
+fn the_gun_stays_on_target_while_turning() {
+    let mut range = Range::new(150.0, 0.0);
+    let target = Vec3::new(0.0, 2.0, -150.0);
+    range.app.world_mut().get_mut::<Turret>(range.tank).unwrap().target = Some(target);
+    range.run(2.0);
+    *range.app.world_mut().get_mut::<Driver>(range.tank).unwrap() = Driver { throttle: 0.4, steer: 0.15 };
+    range.run(1.5);
+    range.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 71.0)));
+    // Desvío lateral a la distancia del blanco, en metros, con la torreta suavizada y sin suavizar.
+    let (mut smooth, mut raw) = (Vec::new(), Vec::new());
+    for _ in 0..90 {
+        range.app.update();
+        let world = range.app.world();
+        let fraction = world.resource::<Time<Fixed>>().overstep_fraction();
+        let (Tank(spec), turret, place) = (
+            world.get::<Tank>(range.tank).unwrap(),
+            world.get::<Turret>(range.tank).unwrap(),
+            *world.get::<Transform>(range.tank).unwrap(),
+        );
+        for (turret, log) in [(turret.between_steps(fraction), &mut smooth), (*turret, &mut raw)] {
+            let [(muzzle, axis), _] = muzzles(spec, &turret, place);
+            log.push(muzzle.x + axis.x * (target.z - muzzle.z) / axis.z - target.x);
+        }
+    }
+    let jitter = |log: &[f32]| log.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).fold(0.0, f32::max);
+    let error = smooth.iter().fold(0.0f32, |worst, x| worst.max(x.abs()));
+    println!("temblor a 150 m: {:.1} cm (antes {:.1} cm), error {error:.2} m", jitter(&smooth) * 100.0, jitter(&raw) * 100.0);
+    assert!(jitter(&smooth) < 0.03 && error < 0.15);
+}

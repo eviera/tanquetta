@@ -8,6 +8,9 @@
     name: "2 cm KwK 30",
     fire_rate: 280, // [1]
     magazine: 10,
+    // ESTIMADO: con esto, el fuego sostenido da unos 105 tiros por minuto.
+    reload: 3.5,
+    tracer_every: 1,
     dispersion: 0.5, // milirradianes. ESTIMADO: no encontré una tabla de dispersión de este cañón
     rounds: [
         (

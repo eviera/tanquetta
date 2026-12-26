@@ -3060,6 +3060,7 @@ name = "game"
 version = "0.1.0"
 dependencies = [
  "avian3d",
+ "ballistics",
  "bevy",
  "ron",
  "serde",

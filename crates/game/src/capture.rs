@@ -6,6 +6,9 @@
 //! Sin `--view` se ve lo mismo que en el juego, con indicadores, y `--interval` es la espera antes de la captura.
 //!
 //! `--drive acelerador,dirección,segundos` (repetible) maneja el tanque del jugador mientras se sacan las capturas.
+//! `--aim objetivo` apunta el cañón a otro tanque, `--look giro,inclinación` orienta la cámara del juego y
+//! `--fire arma,segundos` mantiene el gatillo: 0, 1 y 2 son las municiones del cañón y 3 la ametralladora. Informa
+//! cada impacto. `--warmup cuadros` cambia la espera inicial.
 //! `--place x,z,orientación` lo coloca en otro punto del mapa.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
@@ -18,10 +21,11 @@ use bevy::{
 };
 
 use crate::{
-    camera::{FixedView, Orbit},
+    camera::{self, FixedView, Orbit},
     controls::{self, Player},
     terrain::Terrain,
-    vehicle::{Driver, VehicleState},
+    vehicle::{Driver, Turret, VehicleState},
+    weapons::{Impact, Trigger},
     world::Cast,
 };
 
@@ -48,6 +52,10 @@ pub struct CapturePlugin {
     /// Dónde empieza el jugador: (x, z, orientación en grados).
     place: Option<Vec3>,
     interval: u32,
+    warmup: u32,
+    aim: Option<usize>,
+    look: Option<Vec2>,
+    fire: Option<(usize, f32)>,
     pub colliders: bool,
 }
 
@@ -63,6 +71,10 @@ impl CapturePlugin {
             drive: values("--drive").map(numbers).filter(|n| n.len() == 3).map(|n| Vec3::new(n[0], n[1], n[2])).collect(),
             place: values("--place").map(numbers).find(|n| n.len() == 3).map(|n| Vec3::new(n[0], n[1], n[2])),
             interval: values("--interval").next().and_then(|text| text.parse().ok()).unwrap_or(SETTLE_FRAMES).max(2),
+            warmup: values("--warmup").next().and_then(|text| text.parse().ok()).unwrap_or(WARMUP_FRAMES).max(90),
+            aim: values("--aim").next().and_then(|text| text.parse().ok()),
+            look: values("--look").map(numbers).find(|n| n.len() == 2).map(|n| Vec2::new(n[0], n[1])),
+            fire: values("--fire").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1])),
             colliders: args.iter().any(|arg| arg == "--colliders"),
         })
     }
@@ -96,6 +108,8 @@ impl Plugin for CapturePlugin {
             .insert_resource(self.clone())
             .add_systems(Update, run_captures)
             .add_systems(PreUpdate, scripted_drive.after(controls::drive))
+            .add_systems(PreUpdate, scripted_fire.after(controls::shoot))
+            .add_systems(Update, (aim_at_target.after(camera::aim), report_impacts))
             .add_systems(PostStartup, place_player);
     }
 }
@@ -111,7 +125,7 @@ fn run_captures(
     let shots = capture.views.len().max(1);
     let elapsed = *frame;
     *frame += 1;
-    let (index, phase) = match elapsed.checked_sub(WARMUP_FRAMES) {
+    let (index, phase) = match elapsed.checked_sub(capture.warmup) {
         None => (0, elapsed),
         Some(after) => (1 + (after / capture.interval) as usize, after % capture.interval),
     };
@@ -123,7 +137,7 @@ fn run_captures(
         }
         **orbit = view.orbit;
     }
-    let last_frame = if index == 0 { WARMUP_FRAMES } else { capture.interval } - 1;
+    let last_frame = if index == 0 { capture.warmup } else { capture.interval } - 1;
     // La cámara del juego no tiene vistas: tras la carga se espera un intervalo para verla en marcha.
     let skipped = capture.shows_game() as usize;
     if index >= skipped && index - skipped < shots && phase == last_frame {
@@ -147,6 +161,57 @@ fn place_player(capture: Res<CapturePlugin>, terrain: Res<Terrain>, mut player: 
     }
 }
 
+/// Mantiene el gatillo desde que termina la carga.
+fn scripted_fire(
+    time: Res<Time>,
+    capture: Res<CapturePlugin>,
+    mut frame: Local<u32>,
+    mut clock: Local<f32>,
+    mut player: Query<&mut Trigger, With<Player>>,
+) {
+    let (Some((round, seconds)), Ok(mut trigger)) = (capture.fire, player.single_mut()) else { return };
+    *frame += 1;
+    if *frame == 2 && round < 3 {
+        trigger.select = Some(round);
+    }
+    if *frame > capture.warmup {
+        *clock += time.delta_secs();
+        let pulled = *clock < seconds;
+        (trigger.cannon, trigger.coaxial) = (pulled && round < 3, pulled && round >= 3);
+    }
+}
+
+fn aim_at_target(
+    capture: Res<CapturePlugin>,
+    cast: Res<Cast>,
+    places: Query<&Transform, Without<Orbit>>,
+    mut orbit: Single<&mut Orbit>,
+    mut player: Query<&mut Turret, With<Player>>,
+) {
+    if let Some(look) = capture.look {
+        (orbit.yaw, orbit.pitch) = (look.x.to_radians(), look.y.to_radians());
+    }
+    if let (Some(target), Ok(mut turret)) = (capture.aim, player.single_mut())
+        && let Some(place) = cast.0.get(target).and_then(|&tank| places.get(tank).ok())
+    {
+        turret.target = Some(place.translation + Vec3::Y * 1.3);
+    }
+}
+
+fn report_impacts(mut impacts: MessageReader<Impact>) {
+    for impact in impacts.read() {
+        info!(
+            "impacto en {:?} a {:.0} m y {:.2} s, {:.0} m/s, en {:.2}{}",
+            impact.surface,
+            impact.travelled,
+            impact.time,
+            impact.velocity.length(),
+            impact.point,
+            if impact.ricochet.is_some() { ", rebota" } else { "" }
+        );
+    }
+}
+
 /// Maneja según el guion, desde que termina la carga.
 fn scripted_drive(
     time: Res<Time>,
@@ -156,7 +221,7 @@ fn scripted_drive(
     mut player: Query<(&mut Driver, &VehicleState, &Transform), With<Player>>,
 ) {
     *frame += 1;
-    if *frame < WARMUP_FRAMES - 60 || capture.drive.is_empty() {
+    if *frame < capture.warmup - 60 || capture.drive.is_empty() {
         return;
     }
     let before = *clock;

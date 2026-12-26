@@ -6,7 +6,10 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 
-use crate::vehicle::{Driver, Tank};
+use crate::{
+    vehicle::{Driver, Tank},
+    weapons::Trigger,
+};
 
 /// El tanque que maneja el jugador.
 #[derive(Component)]
@@ -30,7 +33,7 @@ impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CameraInput>()
             .add_message::<ResetTank>()
-            .add_systems(PreUpdate, (drive, look, grab_cursor).after(bevy::input::InputSystems));
+            .add_systems(PreUpdate, (drive, look, shoot, grab_cursor).chain().after(bevy::input::InputSystems));
     }
 }
 
@@ -125,6 +128,39 @@ fn look(
     }
 }
 
+pub fn shoot(
+    keys: Res<ButtonInput<KeyCode>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    gamepads: Query<&Gamepad>,
+    cursor: Query<&CursorOptions, With<PrimaryWindow>>,
+    mut armed: Local<bool>,
+    mut player: Query<&mut Trigger, With<Player>>,
+) {
+    // El clic que captura el mouse no dispara.
+    if buttons.just_pressed(MouseButton::Left) {
+        *armed = cursor.iter().any(|cursor| cursor.grab_mode != CursorGrabMode::None);
+    }
+    let pressed = |button| gamepads.iter().any(|gamepad| gamepad.pressed(button));
+    let tapped = |button| gamepads.iter().any(|gamepad| gamepad.just_pressed(button));
+    for mut trigger in &mut player {
+        trigger.cannon = keys.pressed(KeyCode::Space)
+            || (*armed && buttons.pressed(MouseButton::Left))
+            || pressed(GamepadButton::RightTrigger2);
+        trigger.coaxial = keys.pressed(KeyCode::KeyF) || pressed(GamepadButton::RightTrigger);
+        for (round, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3].into_iter().enumerate() {
+            if keys.just_pressed(key) {
+                trigger.select = Some(round);
+            }
+        }
+        if tapped(GamepadButton::LeftTrigger) || tapped(GamepadButton::DPadRight) {
+            trigger.cycle = 1;
+        } else if tapped(GamepadButton::DPadLeft) {
+            trigger.cycle = -1;
+        }
+        trigger.reload |= keys.just_pressed(KeyCode::KeyR) || tapped(GamepadButton::West);
+    }
+}
+
 /// El mouse queda capturado al hacer clic en la ventana y se libera con Esc.
 fn grab_cursor(
     keys: Res<ButtonInput<KeyCode>>,
@@ -180,6 +216,22 @@ mod tests {
         app.update();
         let driver = app.world().get::<Driver>(tank).unwrap();
         assert_eq!((driver.throttle, driver.steer), (-1.0, 0.0));
+    }
+
+    #[test]
+    fn triggers_and_buttons_work_the_guns() {
+        let (mut app, tank) = setup();
+        app.world_mut().entity_mut(tank).insert(Trigger::default());
+        let mut gamepad = Gamepad::default();
+        gamepad.digital_mut().press(GamepadButton::RightTrigger2);
+        gamepad.digital_mut().press(GamepadButton::LeftTrigger);
+        app.world_mut().spawn(gamepad);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyF);
+        // Un cuadro entero borraría el «recién apretado» del control simulado.
+        app.world_mut().run_system_cached(shoot).unwrap();
+        let trigger = app.world().get::<Trigger>(tank).unwrap();
+        assert!(trigger.cannon && trigger.coaxial && !trigger.reload);
+        assert_eq!(trigger.cycle, 1);
     }
 
     #[test]

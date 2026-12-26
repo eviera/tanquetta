@@ -191,13 +191,13 @@ fn animate_running_gear(
 }
 
 fn animate_turret(time: Res<Time<Fixed>>, tanks: Query<(&Turret, &RunningGear)>, mut transforms: Query<&mut Transform>) {
-    let ahead = time.overstep_fraction() / TICK_RATE as f32;
     for (turret, gear) in &tanks {
+        let turret = turret.between_steps(time.overstep_fraction());
         if let Some(mut transform) = gear.turret.and_then(|entity| transforms.get_mut(entity).ok()) {
-            transform.rotation = Quat::from_rotation_y(turret.yaw + turret.yaw_speed * ahead);
+            transform.rotation = Quat::from_rotation_y(turret.yaw);
         }
         if let Some(mut transform) = gear.gun.and_then(|entity| transforms.get_mut(entity).ok()) {
-            transform.rotation = Quat::from_rotation_x(turret.pitch + turret.pitch_speed * ahead);
+            transform.rotation = Quat::from_rotation_x(turret.pitch);
         }
     }
 }

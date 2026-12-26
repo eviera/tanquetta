@@ -90,6 +90,9 @@ pub struct TurretSpec {
     pub gun_pivot: (f32, f32, f32),
     /// (x, largo, radio)
     pub barrel: (f32, f32, f32),
+    /// Boca de la ametralladora coaxial, respecto del eje de elevación.
+    #[serde(default)]
+    pub coaxial: Option<(f32, f32, f32)>,
 }
 
 /// Prisma convexo: un perfil (y, z) extendido a lo ancho.

@@ -4,10 +4,9 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0, 1 y 2 hechas, y aspecto visual adelantado** (parte de la fase 7). El Panzer II se maneja por el desierto
-con físicas y choques, y el motor de balística está verificado, pero **todavía no conectado al juego: no se dispara**. Sigue
-la fase 3. Pendiente anotado por Emi: algo raro en cómo la torreta sigue el punto de mira; revisarlo al hacer el disparo.
-Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+**Estado: fases 0 a 3 hechas, y aspecto visual adelantado** (parte de la fase 7). El Panzer II se maneja por el desierto y
+dispara cañón y ametralladora con balística real, pero **los impactos todavía no hacen daño**. La fase 3 espera la prueba de
+Emi. Sigue la fase 4. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -61,7 +60,7 @@ que el cruce es verosímil. En esa fecha el Panzer II ya era un vehículo de rec
 | Física de vehículos | **avian3d 0.8** | Nativo de ECS, soporta Bevy 0.20. Colisiones y consultas de rayos |
 | Balística y blindaje | **Crates propios, sin Bevy** | Es el corazón del juego: `f64`, determinista, testeable sin abrir una ventana |
 | Entrada | La de Bevy | Toda la asignación de botones está en `controls.rs`; con tan pocas acciones no hace falta otro plugin |
-| Partículas | **bevy_hanabi 0.20** | Polvo, humo, fogonazos y chispas en GPU |
+| Partículas | Propias, en `effects.rs` | Alcanzan para tiros e impactos. `bevy_hanabi` 0.20 si en la fase 8 hacen falta muchas más |
 | Audio | `bevy_audio` (incluido) | Alcanza para la demo; `bevy_kira_audio` 0.27 si se queda corto |
 | Depuración | **bevy_egui 0.43**, solo en desarrollo | Paneles de trayectoria, blindaje y rendimiento |
 | Modelado | **Blender 5.3** con scripts Python | Adapta modelos CC-BY y los exporta a glTF de forma reproducible |
@@ -104,7 +103,7 @@ cargo run -p game --features dev        # desarrollo, compila más rápido
 cargo run -p game --release             # jugar
 cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
     # sin --view muestra lo que ve el jugador; repetible: --view objetivo,giro,inclinación,distancia (grados y metros; 0 = Panzer)
-    # --drive acelerador,dirección,segundos maneja solo; más opciones en capture.rs
+    # --drive acelerador,dirección,segundos maneja solo; --aim, --look y --fire apuntan y disparan; más opciones en capture.rs
 cargo test --workspace                  # tests, incluye validación balística
 cargo clippy --workspace --all-targets -- -D warnings
 ```
@@ -262,8 +261,10 @@ El HUD informa cada impacto en una línea breve («Rebotó», «No perforó: cos
 
 **Tercera persona:** cámara orbital con brazo elástico que evita atravesar terreno y tanques. Mouse o stick
 derecho la giran libremente; si el tanque avanza y no se toca la cámara, vuelve de a poco detrás. La torreta
-sigue el punto apuntado a su velocidad real. Hay dos marcas: a dónde se quiere apuntar y a dónde apunta de
-verdad el cañón.
+sigue el punto apuntado a su velocidad real. Hay dos marcas: un punto blanco, a dónde se quiere apuntar, y un círculo
+amarillo, dónde pegaría el tiro ahora (se calcula la trayectoria entera, con la velocidad del tanque). En esta vista el
+artillero corrige solo la caída, con la tabla de tiro. El punto blanco está más arriba que el centro de la pantalla: así el
+tanque no lo tapa y con la cámara en su lugar se apunta a lo lejos.
 
 **Mira TZF 4:** vista monocular circular con 2,5 aumentos y 25° de campo, retícula de triángulos y escala de
 distancia. El jugador **elige la distancia** (0 a 1.200 m) y la elevación sale de la tabla de tiro de la munición
@@ -292,9 +293,9 @@ opcional que no sea el predeterminado.
 | Ayuda / formas de choque | H / F3 | – |
 | Liberar el mouse (y, más adelante, pausa) | Esc | Menú |
 
-La cámara en tercera persona **no tiene zoom**: el
-zoom es entrar al modo mira (fase 5), donde se ven solo los aparatos de puntería. Por ahora funcionan manejo, cámara y ayuda; el resto llega con cada fase. Se puede jugar entero sin mouse. No usar
-Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
+La cámara en tercera persona **no tiene zoom**: el zoom es entrar al modo mira (fase 5), donde se ven solo los aparatos de puntería.
+La mira y la pausa llegan con su fase. Se puede jugar entero sin mouse.
+No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ## 9. Mundo, enemigos y presentación
 
@@ -310,7 +311,10 @@ Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   simulado y fallan si hay tirones o cabeceo de más: correrlos ante cualquier cambio de manejo.
 - **Choques:** casco, orugas, torreta y cañón son sólidos, igual que las rocas, los tanques y la carcasa. Las piedras
   chicas no frenan y los arbustos se aplastan. El daño por choque queda para más adelante.
-- Faltan polvo y huellas.
+- **Disparo** (`weapons/`): `gun.rs` lleva cargadores y cadencia, `projectile.rs` el vuelo, los choques y los rebotes, y
+  `effects.rs` lo que se ve. Cada impacto sale como mensaje `Impact`, con la pieza del modelo golpeada: de ahí parte la fase 4.
+  Los tiros muy rasantes rebotan en arena, roca y acero (ángulos `ESTIMADOS`).
+- Faltan el polvo de las orugas y las huellas.
 - **Sherman fijos (2):** quietos, con el motor en marcha.
 - **Sherman móviles (2):** recorren puntos elegidos al azar dentro de una zona, esquivando pendientes y obstáculos,
   con pausas y cambios de velocidad. Una oruga rota los detiene. No disparan ni reaccionan.
@@ -353,7 +357,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* los tests reproducen la sección 6 con error menor al 3 %.
 - [x] **Fase 2. Manejo y cámara.** Suspensión, orugas animadas, torreta, cámara, controles y choques. *Hecha antes que la 1.*
       *Listo cuando:* se maneja bien por terreno irregular con teclado y con control. Probada por Emi con el control; quedan ajustes finos.
-- [ ] **Fase 3. Disparo.** Cañón, MG 34, cargadores, trazadoras e impactos.
+- [x] **Fase 3. Disparo.** Cañón, MG 34, cargadores, trazadoras e impactos.
       *Listo cuando:* se ve la parábola del proyectil y pega donde predice la tabla de tiro.
 - [ ] **Fase 4. Blindaje y daño.** Crate `armor`, mallas de blindaje, módulos, tripulación y HUD.
       *Listo cuando:* los tests cubren cada zona del Sherman con cada munición.

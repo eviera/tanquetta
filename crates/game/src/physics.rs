@@ -15,6 +15,8 @@ pub enum Layer {
     #[default]
     Ground,
     Tank,
+    /// Borde invisible del mapa: frena a los tanques pero no a los proyectiles.
+    Edge,
 }
 
 /// Plugins que necesitan tanto el juego como los tests sin ventana.
@@ -42,7 +44,7 @@ pub fn ground_layers() -> CollisionLayers {
 }
 
 pub fn tank_layers() -> CollisionLayers {
-    CollisionLayers::new(Layer::Tank, [Layer::Ground, Layer::Tank])
+    CollisionLayers::new(Layer::Tank, [Layer::Ground, Layer::Tank, Layer::Edge])
 }
 
 fn spawn_ground(mut commands: Commands, terrain: Res<Terrain>) {
@@ -63,7 +65,7 @@ fn spawn_ground(mut commands: Commands, terrain: Res<Terrain>) {
             RigidBody::Static,
             Collider::cuboid(size.x, size.y, size.z),
             Transform::from_xyz(x, 0.0, z),
-            ground_layers(),
+            CollisionLayers::new(Layer::Edge, Layer::Tank),
             Friction::new(0.1),
         ));
     }

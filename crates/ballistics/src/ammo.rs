@@ -9,6 +9,10 @@ pub struct Weapon {
     pub fire_rate: f64,
     /// Tiros por cargador, tambor o cinta.
     pub magazine: u32,
+    /// Segundos que tarda el cambio de cargador.
+    pub reload: f64,
+    /// Una de cada tantas balas lleva trazadora.
+    pub tracer_every: u32,
     /// Desvío típico de cada tiro respecto del eje del cañón, en milirradianes.
     pub dispersion: f64,
     pub rounds: Vec<Round>,

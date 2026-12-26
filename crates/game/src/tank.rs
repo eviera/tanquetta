@@ -12,6 +12,7 @@ use crate::{
     physics::ground_layers,
     terrain::load_linear,
     vehicle::{spawn_body, spec::TankSpec},
+    weapons::Armament,
 };
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,6 +93,9 @@ pub fn spawn(
         }
     };
     commands.entity(entity).insert((model, scene));
+    if model == TankModel::PanzerII {
+        commands.entity(entity).insert(Armament::panzer_ii());
+    }
     entity
 }
 

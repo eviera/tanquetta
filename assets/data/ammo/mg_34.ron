@@ -7,6 +7,8 @@
     name: "MG 34",
     fire_rate: 900,
     magazine: 150, // ESTIMADO: 15 bolsas de 150 dan los 2.250 cartuchos
+    reload: 6.0, // ESTIMADO
+    tracer_every: 5, // ESTIMADO
     dispersion: 0.9, // milirradianes. ESTIMADO
     rounds: [
         (

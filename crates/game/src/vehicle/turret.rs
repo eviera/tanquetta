@@ -3,18 +3,32 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use super::dynamics::Tank;
+use super::{dynamics::Tank, spec::TurretSpec};
 use crate::physics::tank_layers;
 
 /// Orientación respecto del casco, en radianes. `yaw` positivo hacia la izquierda, `pitch` positivo hacia arriba.
-#[derive(Component, Default, Debug)]
+#[derive(Component, Default, Debug, Clone, Copy)]
 pub struct Turret {
     pub yaw: f32,
     pub pitch: f32,
     /// Punto del mundo al que se quiere apuntar.
     pub target: Option<Vec3>,
-    pub yaw_speed: f32,
-    pub pitch_speed: f32,
+    /// Cuánto hay que tirar por encima del blanco para compensar la caída del proyectil, en radianes.
+    pub superelevation: f32,
+    /// `yaw` y `pitch` en el paso anterior de la simulación.
+    previous: (f32, f32),
+}
+
+impl Turret {
+    /// La torreta entre el paso anterior y el actual, igual que se dibuja el casco. Sin esto el cañón tiembla al doblar.
+    pub fn between_steps(&self, fraction: f32) -> Self {
+        let (yaw, pitch) = self.previous;
+        Self {
+            yaw: wrap_angle(yaw + angle_difference(self.yaw, yaw) * fraction),
+            pitch: pitch + (self.pitch - pitch) * fraction,
+            ..*self
+        }
+    }
 }
 
 #[derive(Component)]
@@ -26,7 +40,7 @@ pub fn spawn_turret(commands: &mut Commands, tank: Entity, spec: &super::spec::T
     let turret = &spec.turret;
     let (x, length, radius) = turret.barrel;
     let barrel = Collider::capsule_endpoints(radius, Vec3::new(x, 0.0, 0.0), Vec3::new(x, 0.0, radius - length));
-    commands.entity(tank).insert(Turret { yaw, ..default() }).with_children(|tank| {
+    commands.entity(tank).insert(Turret { yaw, previous: (yaw, 0.0), ..default() }).with_children(|tank| {
         tank.spawn((
             TurretBody,
             turret.shape.collider(),
@@ -44,27 +58,39 @@ pub fn spawn_turret(commands: &mut Commands, tank: Entity, spec: &super::spec::T
     });
 }
 
+/// Posición y orientación del eje de elevación del cañón para un tanque ubicado en `tank`.
+pub fn gun_pose(spec: &TurretSpec, turret: &Turret, tank: Transform) -> Transform {
+    tank * Transform::from_translation(spec.pivot.into()).with_rotation(Quat::from_rotation_y(turret.yaw))
+        * Transform::from_translation(spec.gun_pivot.into()).with_rotation(Quat::from_rotation_x(turret.pitch))
+}
+
 pub fn aim_turrets(time: Res<Time>, mut tanks: Query<(&Tank, &Position, &Rotation, &mut Turret)>) {
     let dt = time.delta_secs();
     for (Tank(spec), position, rotation, mut turret) in &mut tanks {
         let ficha = &spec.turret;
-        (turret.yaw_speed, turret.pitch_speed) = (0.0, 0.0);
+        turret.previous = (turret.yaw, turret.pitch);
         let Some(target) = turret.target else { continue };
         let pivot = Vec3::from(ficha.pivot) + Vec3::Y * ficha.gun_pivot.1;
-        let local = rotation.0.inverse() * (target - position.0) - pivot;
-        let yaw = f32::atan2(-local.x, -local.z);
-        let pitch = f32::atan2(local.y, local.xz().length());
+        let offset = target - (position.0 + rotation.0 * pivot);
+        // La caída es vertical en el mundo, aunque el tanque esté inclinado.
+        let level = offset.xz().length();
+        let slope = (offset.y / level.max(0.1)).atan();
+        let raised = offset + Vec3::Y * level * ((slope + turret.superelevation).tan() - slope.tan());
+        let local = rotation.0.inverse() * raised;
+        // El cañón está a un costado y adelante del eje de la torreta: es el caño el que tiene que apuntar al blanco.
+        let distance = local.xz().length().max(1.0);
+        let side = ficha.gun_pivot.0 + ficha.barrel.0;
+        let yaw = f32::atan2(-local.x, -local.z) + (side / distance).asin();
+        let pitch = f32::atan2(local.y, (distance * distance - side * side).sqrt() + ficha.gun_pivot.2);
 
         let step = ficha.traverse_speed.to_radians() * dt;
         let turn = angle_difference(yaw, turret.yaw).clamp(-step, step);
         turret.yaw = wrap_angle(turret.yaw + turn);
-        turret.yaw_speed = turn / dt;
 
         let step = ficha.elevation_speed.to_radians() * dt;
         let pitch = pitch.clamp(ficha.elevation.0.to_radians(), ficha.elevation.1.to_radians());
         let lift = (pitch - turret.pitch).clamp(-step, step);
         turret.pitch += lift;
-        turret.pitch_speed = lift / dt;
     }
 }
 

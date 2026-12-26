@@ -10,6 +10,7 @@ mod scatter;
 mod tank;
 mod terrain;
 mod vehicle;
+mod weapons;
 mod world;
 
 use std::time::Duration;
@@ -57,6 +58,8 @@ fn main() {
         physics::GroundPlugin,
         scatter::ScatterPlugin,
         vehicle::VehiclePlugin,
+        weapons::WeaponsPlugin,
+        weapons::effects::EffectsPlugin,
         vehicle::visuals::VehicleVisualsPlugin,
         tank::TankPlugin,
         world::WorldPlugin,

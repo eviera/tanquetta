@@ -43,6 +43,15 @@ const FOCUS_HEIGHT: f32 = 2.1;
 pub const REST_PITCH: f32 = 0.20;
 pub const REST_DISTANCE: f32 = 10.0;
 
+/// Cuánto más arriba del centro de la pantalla está la mira, en radianes. Así el tanque no la tapa y, con la cámara en
+/// su posición original, se apunta a lo lejos y no al suelo de adelante.
+const AIM_LIFT: f32 = 0.15;
+
+/// Dirección a la que apunta la mira para una cámara dada.
+pub fn aim_direction(view: &Transform) -> Vec3 {
+    view.rotation * Quat::from_rotation_x(AIM_LIFT) * Vec3::NEG_Z
+}
+
 pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
@@ -58,7 +67,7 @@ pub fn yaw_behind(rotation: Quat) -> f32 {
 }
 
 #[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
-fn follow(
+pub fn follow(
     time: Res<Time>,
     input: Res<CameraInput>,
     fixed: Option<Res<FixedView>>,
@@ -121,8 +130,8 @@ fn follow(
     *transform = Transform::from_translation(eye).looking_at(focus, Vec3::Y);
 }
 
-/// La torreta del jugador busca el punto que está en el centro de la pantalla.
-fn aim(
+/// La torreta del jugador busca el punto que está debajo de la mira.
+pub fn aim(
     fixed: Option<Res<FixedView>>,
     spatial: SpatialQuery,
     camera: Single<(&Transform, &Follow), With<Orbit>>,
@@ -134,13 +143,14 @@ fn aim(
     }
     let (view, follow) = *camera;
     for (tank, mut turret) in &mut player {
-        // Empieza a buscar más allá del propio tanque.
-        let origin = view.translation + view.forward() * (follow.arm + 2.0);
+        // Empieza a buscar a la altura del propio tanque: lo que está entre él y la cámara no cuenta.
+        let direction = Dir3::new(aim_direction(view)).unwrap_or(Dir3::NEG_Z);
+        let origin = view.translation + direction * follow.arm;
+        let filter = SpatialQueryFilter::from_mask([Layer::Ground, Layer::Tank]);
         let own = |collider: Entity| bodies.get(collider).is_ok_and(|body| body.body == tank);
-        let hit = spatial
-            .cast_ray_predicate(origin, view.forward(), 3000.0, true, &SpatialQueryFilter::default(), &|entity| !own(entity));
+        let hit = spatial.cast_ray_predicate(origin, direction, 3000.0, true, &filter, &|entity| !own(entity));
         let distance = hit.map_or(1500.0, |hit| hit.distance);
-        turret.target = Some(origin + view.forward() * distance);
+        turret.target = Some(origin + direction * distance);
     }
 }
 

@@ -15,6 +15,7 @@ dev = ["bevy/dynamic_linking"]
 
 [dependencies]
 avian3d = { version = "0.8.0", default-features = false, features = ["3d", "parry-f32", "parallel", "xpbd_joints", "debug-plugin"] }
+ballistics = { path = "../ballistics" }
 bevy.workspace = true
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }

@@ -63,6 +63,8 @@
         gun_pivot: (0.0, 0.262, -0.728),
         // (x, largo, radio), respecto del eje de elevación.
         barrel: (-0.25, 1.01, 0.035),
+        // Boca de la MG 34, respecto del mismo eje.
+        coaxial: Some((0.326, -0.03, -0.53)),
     ),
 
     // Formas de choque del casco: prismas convexos con un perfil (y, z) y un ancho (desde x, hasta x).
