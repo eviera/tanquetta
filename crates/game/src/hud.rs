@@ -42,9 +42,13 @@ Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista
 Ver las formas de choque: F3";
 
-/// Imagen y nombre de cada recuadro, en el orden de `Armament`.
-const SLOTS: [(&str, &str); 4] =
-    [("pzgr_39", "Pzgr. 39"), ("pzgr_40", "Pzgr. 40"), ("sprgr_39", "Sprgr. 39"), ("mg_34", "MG 34")];
+/// Imagen, nombre e icono de lo que hace de cada recuadro, en el orden de `Armament`.
+const SLOTS: [(&str, &str, Option<&str>); 4] = [
+    ("pzgr_39", "Pzgr. 39", Some("piercing")),
+    ("pzgr_40", "Pzgr. 40", Some("tungsten")),
+    ("sprgr_39", "Sprgr. 39", Some("explosive")),
+    ("mg_34", "MG 34", None),
+];
 const SLOT: Vec2 = Vec2::new(111.0, 65.0);
 
 const MARKER_SIZE: f32 = 16.0;
@@ -176,7 +180,7 @@ fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
             ..default()
         })
         .with_children(|row| {
-            for (i, (file, name)) in SLOTS.into_iter().enumerate() {
+            for (i, (file, name, icon)) in SLOTS.into_iter().enumerate() {
                 row.spawn((
                     Slot(i),
                     Node {
@@ -200,6 +204,20 @@ fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
                         BackgroundColor(Color::srgba(0.95, 0.86, 0.68, 0.26)),
                     ))
                     .with_child(picture(format!("textures/hud/{file}.png")));
+                    // Debajo de la punta, en el hueco que deja el dibujo inclinado.
+                    if let Some(icon) = icon {
+                        slot.spawn((
+                            ImageNode::new(assets.load(format!("textures/hud/icon_{icon}.png"))),
+                            Node {
+                                position_type: PositionType::Absolute,
+                                right: px(6),
+                                top: px(27),
+                                width: px(22),
+                                height: px(17),
+                                ..default()
+                            },
+                        ));
+                    }
                     slot.spawn((
                         Text::new((i + 1).to_string()),
                         text(10.0, 0.7),

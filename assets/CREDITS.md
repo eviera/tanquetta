@@ -20,4 +20,5 @@ faldones laterales de posguerra. Los autores originales no avalan estos cambios.
 
 ## Propios
 
-- Imágenes de las municiones (`textures/hud/*`): hechas para el juego con `tools/blender/build_ammo_icons.py`. CC0.
+- Imágenes e iconos de las municiones (`textures/hud/*`): hechos para el juego con `tools/blender/build_ammo_icons.py` y
+  `tools/textures/build_hud_icons.py`. CC0.

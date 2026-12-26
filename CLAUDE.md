@@ -353,6 +353,7 @@ python tools/textures/paint_tanks.py MODELO TEXTURAS_ORIGINALES HORNEADO TRABAJO
 blender -b --factory-startup --python tools/blender/build_scatter.py -- DESCARGAS_POLY_HAVEN
 python tools/textures/build_terrain.py DESCARGAS_POLY_HAVEN TRABAJO
 blender -b --factory-startup --python tools/blender/build_ammo_icons.py
+python tools/textures/build_hud_icons.py
 ```
 
 ## 10. Plan de trabajo
