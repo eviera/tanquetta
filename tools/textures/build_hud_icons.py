@@ -3,7 +3,8 @@
     python tools/textures/build_hud_icons.py
 
 Genera `assets/textures/hud/icon_*.png`: una flecha que atraviesa una chapa (perforante), una que atraviesa dos
-(tungsteno, perfora más) y un estallido (explosiva). Se ven a unos 22 × 17 puntos, así que las formas son gruesas.
+(tungsteno, perfora más) y un estallido (explosiva). Se ven a unos 22 × 17 puntos, así que las formas son gruesas. Son de un solo
+color, a pedido de Emi.
 """
 
 import math
@@ -17,8 +18,8 @@ WIDTH, HEIGHT = 88, 68
 SCALE = 8
 
 CREAM = (255, 240, 212, 255)
-STEEL = (138, 186, 224, 255)
-ORANGE = (255, 158, 44, 255)
+# El mismo color, más tenue: separa la chapa de la flecha sin sumar otro tono.
+FAINT = (255, 240, 212, 150)
 CLEAR = (0, 0, 0, 0)
 
 
@@ -37,7 +38,7 @@ def box(left, top, right, bottom):
 def arrow_through(plates):
     def shapes(polygon):
         for left, right in plates:
-            polygon(box(left, 1, right, 67), STEEL)
+            polygon(box(left, 1, right, 67), FAINT)
             # Agujero por donde pasa la flecha.
             polygon(box(left - 1, 24, right + 1, 44), CLEAR)
         polygon(box(2, 28, 62, 40), CREAM)
@@ -53,8 +54,8 @@ def burst(polygon):
         reach = 11.5 if i % 2 else (29 if i % 4 == 0 else 22)
         angle = math.tau * i / 20 - math.pi / 2
         points.append((44 + 1.25 * reach * math.cos(angle), 34 + reach * math.sin(angle)))
-    polygon(points, ORANGE)
-    polygon([(44 + 7 * math.cos(math.tau * i / 24), 34 + 6 * math.sin(math.tau * i / 24)) for i in range(24)], CREAM)
+    polygon(points, CREAM)
+    polygon([(44 + 7 * math.cos(math.tau * i / 24), 34 + 6 * math.sin(math.tau * i / 24)) for i in range(24)], CLEAR)
 
 
 save("icon_piercing.png", arrow_through([(28, 42)]))
