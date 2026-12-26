@@ -345,9 +345,9 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   Los tiros muy rasantes rebotan en arena y roca (ángulos `ESTIMADOS`); en los tanques lo decide el blindaje.
 - Faltan el polvo de las orugas y las huellas.
 - **Sherman fijos (2):** quietos, con el motor en marcha.
-- **Sherman lejano (1, además de los 4):** en la cima de una montaña al norte, a 1.520 m del arranque, para probar el tiro lejano
-  (pedido de Emi). Está fuera del mapa: las montañas que lo rodean son sólidas hasta 2.400 m (`horizon_collider`), pero no se
-  puede llegar manejando. La escala de la mira termina en 1.200 m, así que por la mira hay que apuntar más arriba.
+- **Sherman lejano (1, además de los 4):** en la cima del djebel, al noreste, a 850 m del arranque, para probar el tiro lejano
+  (pedido de Emi). La cima está aplanada a propósito (`SUMMIT`).
+- **Montañas de alrededor:** son sólidas hasta 2.400 m (`horizon_collider`), así los tiros largos pegan. No se llega manejando.
 - **Sherman móviles (2):** recorren puntos elegidos al azar dentro de una zona, esquivando pendientes y obstáculos,
   con pausas y cambios de velocidad. Una oruga rota los detiene. No disparan ni reaccionan.
 - **Proyectil:** trazadora luminosa, estela tenue, impacto distinto en arena, roca y acero, rebotes visibles.

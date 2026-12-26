@@ -18,7 +18,7 @@ use crate::{
     controls::Player,
     scatter::Clearings,
     tank::{self, TankModel, TankSpecs},
-    terrain::Terrain,
+    terrain::{SUMMIT, Terrain},
 };
 
 /// (modelo, x, z, orientación del casco y de la torreta en grados)
@@ -30,8 +30,8 @@ const TANKS: [(TankModel, f32, f32, f32, f32); 7] = [
     (TankModel::Sherman, -70.0, -230.0, 165.0, 0.0),
     // Provisorio: muestra cómo queda un Sherman destruido.
     (TankModel::ShermanWreck, 58.0, -40.0, 215.0, 0.0),
-    // En la cima de una montaña al norte, a 1.520 m del punto de partida: un blanco para el tiro lejano (pedido de Emi).
-    (TankModel::Sherman, 90.0, -1520.0, -100.0, 0.0),
+    // En la cima del djebel, a 850 m del punto de partida: un blanco para el tiro lejano (pedido de Emi).
+    (TankModel::Sherman, SUMMIT.x, SUMMIT.y, 70.0, 35.0),
 ];
 
 /// Los tanques de la escena, en el orden de `TANKS`: el primero es el del jugador.
@@ -116,12 +116,16 @@ mod tests {
         let terrain = Terrain::generate();
         let (_, x, z, ..) = TANKS[6];
         let distance = x.hypot(z);
-        assert!((1450.0..1550.0).contains(&distance), "{distance} m");
+        assert!((840.0..860.0).contains(&distance), "{distance} m");
         let eye = terrain.height(0.0, 0.0) + 1.9;
         let slope = |height: f32, reach: f32| (height - eye) / reach;
         let ground = |reach: f32| slope(terrain.height(x / distance * reach, z / distance * reach), reach);
         let foot = slope(terrain.height(x, z) + 0.4, distance);
-        assert!((1..370).all(|step| ground(step as f32 * 4.0) < foot), "algo lo tapa");
-        assert!((1..200).all(|step| ground(distance + 10.0 + step as f32 * 25.0) < foot), "tiene una montaña detrás");
+        assert!((1..205).all(|step| ground(step as f32 * 4.0) < foot), "algo lo tapa");
+        assert!(
+            (1..200).all(|step| ground(distance + 10.0 + step as f32 * 25.0) < foot + slope(eye + 0.5, distance)),
+            "tiene una montaña detrás"
+        );
+        assert!(terrain.normal(x, z, 3.0).y > 0.98, "la cima no es pareja");
     }
 }

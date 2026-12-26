@@ -137,9 +137,14 @@ impl Terrain {
     }
 }
 
+/// Cima del djebel, aplanada para que entre un tanque: (x, z) y altura, en metros.
+pub const SUMMIT: Vec2 = Vec2::new(551.0, -647.0);
+const SUMMIT_HEIGHT: f32 = 113.0;
+
 /// Forma del desierto, inspirada en la llanura de Sidi Bou Zid y sus djebels.
 fn shape(x: f32, z: f32) -> f32 {
-    let (wx, wz) = (x + 60.0 * fbm(x / 210.0, z / 210.0, 2, 900), z + 60.0 * fbm(x / 210.0, z / 210.0, 2, 950));
+    let warp = |x: f32, z: f32| (x + 60.0 * fbm(x / 210.0, z / 210.0, 2, 900), z + 60.0 * fbm(x / 210.0, z / 210.0, 2, 950));
+    let (wx, wz) = warp(x, z);
     let plain = 11.0 * fbm(wx / 480.0, wz / 480.0, 3, 10);
     let hummocks = 1.7 * fbm(wx / 62.0, wz / 62.0, 3, 20);
     // Relieve fino, apenas insinuado: el tanque copia cada ondulación y con más altura cabecea sin parar.
@@ -152,15 +157,23 @@ fn shape(x: f32, z: f32) -> f32 {
     // Cordillera al norte y un djebel aislado al noreste.
     let north = smoothstep(560.0, 2400.0, -z + 260.0 * fbm(x / 700.0, 0.3, 2, 50));
     let range = north * (30.0 + 360.0 * ridged(wx / 1500.0, wz / 1500.0, 7, 60));
-    let lone = 1.0 - smoothstep(50.0, 370.0, Vec2::new(x - 600.0, (z + 610.0) * 1.3).length());
-    let djebel = lone * (45.0 + 95.0 * ridged(wx / 330.0, wz / 330.0, 5, 70));
+    // Está corrido para que la cima quede a 850 m del punto de partida.
+    let (dx, dz) = (x - 43.0, z + 51.0);
+    let lone = 1.0 - smoothstep(50.0, 370.0, Vec2::new(dx - 600.0, (dz + 610.0) * 1.3).length());
+    let (rx, rz) = warp(dx, dz);
+    let djebel = lone * (45.0 + 95.0 * ridged(rx / 330.0, rz / 330.0, 5, 70));
     // Lomas lejanas en el resto del horizonte.
     let away = smoothstep(1300.0, 5200.0, Vec2::new(x, z).length());
     let hills = away * 260.0 * ridged(x / 2900.0, z / 2900.0, 6, 80);
 
     let mountain = range.max(hills) + djebel;
     let flatness = 1.0 - smoothstep(4.0, 40.0, mountain) * 0.7;
-    plain + (hummocks + wadi) * flatness + bumps + mountain
+    let ground = plain + (hummocks + wadi) * flatness + bumps + mountain;
+
+    // La cima se inclina un poco hacia el centro del mapa: si fuera horizontal, desde abajo el borde taparía al tanque.
+    let from_summit = Vec2::new(x, z) - SUMMIT;
+    let level = SUMMIT_HEIGHT + 0.15 * from_summit.dot(SUMMIT.normalize());
+    ground.lerp(level, 1.0 - smoothstep(13.0, 34.0, from_summit.length()))
 }
 
 pub fn smoothstep(from: f32, to: f32, value: f32) -> f32 {
