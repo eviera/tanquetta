@@ -1,0 +1,17 @@
+[package]
+name = "game"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tanquetta"
+path = "src/main.rs"
+
+[features]
+# Enlace dinámico de Bevy: recompila mucho más rápido. Solo para desarrollo.
+dev = ["bevy/dynamic_linking"]
+
+[dependencies]
+bevy.workspace = true

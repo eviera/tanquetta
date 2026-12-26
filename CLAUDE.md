@@ -4,10 +4,12 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: planificación. Todavía no hay código.** Actualizar esta línea y las casillas de la sección 10 al avanzar.
+**Estado: fase 0.** Hay una escena con cielo, terreno provisorio y siluetas de los tanques. Falta probar el control de
+Xbox One en la Mac y en Windows, y abrir la escena en la PC con la 3090. Actualizar esta línea y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
+- Al terminar cada fase: commit, push y **frenar** hasta que Emi la revise y dé el visto bueno.
 - Comunicación, documentación y comentarios en español argentino. Identificadores de código en inglés.
 - Prioridad ante un conflicto: **física balística > jugabilidad > gráficos > cantidad de contenido**.
 - Unidades SI en todo el código: metros, kilogramos, segundos, radianes. 1 unidad de Bevy = 1 m.
@@ -24,6 +26,9 @@ Windows (RTX 3090).
 El jugador maneja un **Panzer II Ausf. F** del Afrika Korps contra **4 Sherman M4A1** estadounidenses
 (2 fijos y 2 en movimiento) en un desierto del norte de África.
 
+**En esta demo solo dispara el Panzer II.** Los Sherman son blancos: 2 quietos y 2 que se mueven por el terreno
+de manera más o menos aleatoria. La idea es encararlos, pegarles en distintos lugares y ver cómo se van dañando.
+
 Pedido explícitamente:
 
 - Cámara en tercera persona estilo GTA, que gira con el jugador.
@@ -33,8 +38,12 @@ Pedido explícitamente:
 - Daño según munición, punto de impacto y blindaje de cada zona (frente, costado, orugas, etc.).
 - Mira con zoom que reproduce la del Panzer II original.
 - Proyectil visible, en trayectoria balística real, con la arquitectura lista para clima y Coriolis.
+- Barra de daño sobre el Sherman, de verde a rojo, que aparece solo al acertarle y después se desvanece.
+- Al agotarse la barra, el tanque explota o queda fuera de combate (preferentemente, explota).
+- Sonido realista: motor y orugas de todos los tanques, y disparos distintos según arma y munición.
 
-Fuera de alcance: multijugador, otros tanques o mapas, progresión, infantería, aviación, menús elaborados.
+Fuera de alcance: que los Sherman disparen o reaccionen, derrota del jugador, multijugador, otros tanques o mapas,
+progresión, infantería, aviación, menús elaborados.
 
 **Ambientación:** Túnez, febrero de 1943, mapa ficticio inspirado en la zona de Sidi Bou Zid. Es donde la
 10.ª y la 21.ª División Panzer enfrentaron a los Sherman de la 1.ª División Blindada estadounidense, así
@@ -86,8 +95,9 @@ en `Update`, con interpolación. Binarios pesados (`.glb`, texturas, audio) en G
 Comandos (válidos a partir de la fase 0):
 
 ```
-cargo run -p game --features dev        # desarrollo, con paneles de depuración
+cargo run -p game --features dev        # desarrollo, compila más rápido
 cargo run -p game --release             # jugar
+cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
 cargo test --workspace                  # tests, incluye validación balística
 cargo clippy --workspace --all-targets -- -D warnings
 ```
@@ -162,11 +172,11 @@ No se falsean los números: ese es el juego. Se gana con movimiento, terreno y p
 - Dañar el cañón, trabar la torreta, pegarle a la rejilla del motor.
 - Flanquear a menos de 250 m y usar la Pzgr. 40 contra motor, munición o tripulación.
 
-**Un Sherman queda fuera de combate** si se incendia o explota, si pierde 3 de sus 5 tripulantes, o si no puede
-moverse ni disparar. **Victoria:** los 4 fuera de combate. **Derrota:** Panzer destruido o sin tripulación útil.
+**Un Sherman queda fuera de combate** cuando se agota su integridad (sección 7) o si se incendia la munición.
+**Victoria:** los 4 fuera de combate. En la demo no hay derrota.
 
-Para que sea jugable se ajusta la **IA** (tiempo de detección, de reacción y dispersión), nunca la física. Si
-aun así resulta frustrante, se agrega un modo `asistido` separado del `histórico`.
+El combate es histórico por decisión de Emi: no se emparejan los números. Cuando los enemigos disparen, en una
+versión posterior, la dificultad se ajusta en la **IA** (detección, reacción, dispersión), nunca en la física.
 
 ## 6. Balística
 
@@ -223,8 +233,19 @@ perforación publicada entre 100 y 500 m con la ley de De Marre: **1,07 para la 
 6. Las orugas y las ruedas son piezas propias: absorben energía, se rompen y protegen lo que tienen detrás.
 7. La explosiva de 2 cm daña por esquirlas y casi nada por presión.
 
-**Sin barra de vida genérica.** El HUD muestra el estado de módulos y tripulación, y qué pasó con cada impacto
-(«Rebotó», «No perforó: costado del casco, 38 mm», «Oruga derecha rota»).
+### Integridad y barra de daño
+
+Cada Sherman tiene una **integridad** de 0 a 100 % que resume el daño real a módulos, tripulación y exteriores. No
+es un contador de impactos: un tiro que rebota casi no la mueve y uno que llega a la munición la agota. Como la
+Pzgr. 39 no perfora el casco del Sherman, el daño acumulado a orugas, ruedas, ópticas, cañón y rejilla del motor
+también suma, para que siempre haya progreso. El reparto de puntos es `ESTIMADO` y vive en los datos.
+
+- La barra aparece sobre el tanque **solo al recibir un impacto**, se ilumina, muestra el nivel (verde → rojo) y se
+  desvanece a los pocos segundos. Nunca queda fija en pantalla.
+- El daño también se ve en el tanque: marcas de impacto, orugas rotas, humo creciente.
+- Al llegar a 0 % explota: detonación de munición, fuego, humo negro y restos. Queda la carcasa quemada.
+
+El HUD informa cada impacto en una línea breve («Rebotó», «No perforó: costado, 38 mm», «Oruga derecha rota»).
 
 ## 8. Cámara, mira y controles
 
@@ -267,12 +288,13 @@ Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   según pendiente; matorral, piedras y chumberas instanciados.
 - **Suspensión:** un rayo por rueda con resorte y amortiguador; tracción por oruga según el suelo; giro
   diferencial. Oruga animada, polvo y huellas.
-- **Sherman fijos (2):** en posición, giran la torreta, buscan y disparan.
-- **Sherman móviles (2):** patrullan, y al detectar al jugador maniobran para ofrecer el frente.
-- **IA:** detección por línea de visión real, distancia y polvo o disparos del jugador. Dispara con la misma
-  balística y corrige tiro a tiro. No hace trampa.
+- **Sherman fijos (2):** quietos, con el motor en marcha.
+- **Sherman móviles (2):** recorren puntos elegidos al azar dentro de una zona, esquivando pendientes y obstáculos,
+  con pausas y cambios de velocidad. Una oruga rota los detiene. No disparan ni reaccionan.
 - **Proyectil:** trazadora luminosa, estela tenue, impacto distinto en arena, roca y acero, rebotes visibles.
-- **Sonido:** motor según régimen, orugas, disparos con **retardo por distancia** (a 340 m/s) e impactos.
+- **Sonido** (prioridad alta): cada tanque es una fuente espacial con motor según régimen y chirrido de orugas según
+  velocidad; Panzer y Sherman suenan distinto. Disparos propios para cada munición de 2 cm y para la MG 34, vainas,
+  cambio de cargador, impactos según material y explosión. **Retardo por distancia** a la velocidad del sonido.
 
 ### Assets
 
@@ -298,8 +320,9 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* los tests cubren cada zona del Sherman con cada munición.
 - [ ] **Fase 5. Mira TZF 4.** Vista óptica, retícula, distancia, paralaje.
       *Listo cuando:* con la distancia correcta se le pega a un Sherman quieto a 800 m.
-- [ ] **Fase 6. Enemigos.** Los 4 Sherman con IA, victoria, derrota y reinicio.
-      *Listo cuando:* se puede ganar y perder una partida completa. **Primera versión jugable.**
+- [ ] **Fase 6. Sherman y barra de daño.** 2 quietos y 2 en recorrido aleatorio, integridad, barra, explosión, sonidos
+      básicos, victoria y reinicio.
+      *Listo cuando:* se pueden destruir los 4 de principio a fin. **Primera versión jugable.**
 - [ ] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos.
 - [ ] **Fase 8. Efectos, sonido y rendimiento.** Polvo, humo, fuego, audio, perfiles gráficos y DLSS opcional.
       *Listo cuando:* cumple los objetivos de rendimiento en las dos máquinas.
@@ -310,7 +333,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 |---|---|
 | Control de Xbox en macOS: hay reportes de botones y gatillos mal mapeados | Se prueba en la fase 0. Plan B: el framework GameController de Apple |
 | Calidad visual de modelos generados por script: **es el mayor riesgo artístico** | Se evalúa con capturas al empezar la fase 7. Plan B: modelos CC-BY |
-| El combate histórico resulta frustrante | Se prueba en la fase 6 con ajustes de IA; después, modo `asistido` |
+| Destruir un Sherman con 2 cm resulta lento o frustrante | Se ajusta el reparto de integridad en la fase 6, no la perforación |
 | Diferencias entre Metal y Vulkan/DX12 | CI en las dos plataformas y prueba en la PC al cerrar cada fase |
 | Bevy y sus plugins cambian de API | Versiones fijas y `Cargo.lock` en el repo. No se actualiza en medio de una fase |
 
