@@ -1,0 +1,3 @@
+# Los recursos viven en la raíz del repo, no dentro de crates/game.
+[env]
+BEVY_ASSET_ROOT = { value = "", relative = true }

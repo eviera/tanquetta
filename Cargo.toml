@@ -9,7 +9,7 @@ rust-version = "1.97.1"
 publish = false
 
 [workspace.dependencies]
-bevy = "0.20.1"
+bevy = { version = "0.20.1", features = ["basis-universal"] }
 
 # Nuestro código compila rápido; las dependencias, optimizadas para que el juego sea fluido en desarrollo.
 [profile.dev]

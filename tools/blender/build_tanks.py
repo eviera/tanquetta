@@ -1,0 +1,301 @@
+"""Convierte los modelos originales de Sketchfab en los tanques del juego.
+
+Separa cada tanque en piezas móviles, lo lleva a escala real y lo exporta a glTF. También hornea mapas de
+posición, normal y oclusión en espacio de tanque, que usa `tools/textures/paint_tanks.py` para repintar.
+
+Uso (una carpeta por modelo, con `source/` y `textures/`, tal como los baja Sketchfab):
+    blender -b --factory-startup --python tools/blender/build_tanks.py -- MODELO CARPETA_MODELO CARPETA_HORNEADO
+
+MODELO: panzer_ii | sherman | sherman_wreck
+
+Convención de salida: metros, origen en el suelo y en el centro del casco. En Blender el frente mira a +Y,
+que glTF convierte en −Z, el "adelante" de Bevy.
+"""
+
+import glob
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+NAME, SOURCE, BAKE_DIR = sys.argv[sys.argv.index("--") + 1 :][:3]
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+BAKE_SIZE = 2048
+
+
+def load():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.fbx(filepath=glob.glob(SOURCE + "/source/*.fbx")[0])
+    objects = [o for o in bpy.data.objects if o.type == "MESH"]
+    for o in objects:
+        o.data.transform(o.matrix_world)
+        o.parent, o.matrix_world = None, Matrix()
+    return objects
+
+
+def select(objects):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objects:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+
+
+def coords(obj):
+    out = np.empty(len(obj.data.vertices) * 3, "f")
+    obj.data.vertices.foreach_get("co", out)
+    return out.reshape(-1, 3)
+
+
+def split_loose(objects):
+    """Separa en piezas sueltas y devuelve (objeto, material, mínimo, máximo, centro)."""
+    select(objects)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.separate(type="LOOSE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    parts = []
+    for o in list(bpy.context.selected_objects):
+        if not o.data.polygons:
+            # Vértices sueltos que quedaron en el original.
+            bpy.data.objects.remove(o)
+            continue
+        co = coords(o)
+        lo, hi = co.min(0), co.max(0)
+        material = o.data.materials[o.data.polygons[0].material_index].name.split(".")[0]
+        parts.append((o, material, lo, hi, (lo + hi) / 2))
+    return parts
+
+
+def assemble(groups, pivots, parents, to_game, prefix=""):
+    """Une las piezas de cada grupo, aplica la escala y pone el origen en su eje de giro."""
+    result = {}
+    for name, objects in groups.items():
+        select(objects)
+        if len(objects) > 1:
+            bpy.ops.object.join()
+        o = bpy.context.view_layer.objects.active
+        o.name = o.data.name = name
+        o.data.transform(to_game)
+        bpy.ops.object.material_slot_remove_unused()
+        result[name] = o
+    for name, o in result.items():
+        if name in pivots:
+            pivot = to_game @ Vector(pivots[name])
+        else:
+            co = coords(o)
+            centered = name.startswith(("Wheel", "Sprocket", "Idler", "Roller"))
+            pivot = Vector((co.min(0) + co.max(0)) / 2) if centered else Vector((0, 0, 0))
+        o.data.transform(Matrix.Translation(-pivot))
+        o.location = pivot
+    bpy.context.view_layer.update()
+    for child, parent in parents.items():
+        world = result[child].matrix_world.copy()
+        result[child].parent = result[parent]
+        result[child].matrix_parent_inverse = Matrix()
+        result[child].matrix_local = result[parent].matrix_world.inverted() @ world
+    return result
+
+
+def panzer_ii():
+    # Original: frente a −X, derecha a +Y.
+    groups = {}
+    center_y = 0.125
+    for o, material, lo, hi, c in split_loose(load()):
+        side = "R" if c[1] > center_y else "L"
+        size = hi - lo
+        if material == "Tracks":
+            key = f"Track_{side}"
+        elif material == "Wheels" and size[0] > 0.40 and size[2] > 0.40:
+            key = f"Wheel_{side}@{c[0]:.1f}"
+        elif material == "Sandbags" and c[0] < -0.9 and c[1] < 0.3 and c[1] > -0.2:
+            # Bolsa que tapa el visor del conductor.
+            bpy.data.objects.remove(o)
+            continue
+        elif material == "Turret_n_Tools" and lo[2] > 0.45 and hi[0] < -0.60 and size[2] < 0.12 and (
+            size[0] > 0.2 or lo[2] < 0.58 and size[2] > 0.08 or size[2] < 0.01
+        ):
+            key = "Gun"
+        elif material in ("Turret_n_Tools", "Misc") and lo[2] > 0.335 and -0.85 < c[0] < 0.42:
+            # El deflector que rodea la torreta está fijo al casco.
+            key = "Hull" if hi[2] < 0.40 and size[1] > 0.4 else "Turret"
+        else:
+            key = "Hull"
+        groups.setdefault(key, []).append((o, c))
+
+    # Las piezas chicas de cada rueda (bulones, tapas) acompañan a la rueda que las contiene.
+    names = {}
+    for side in "LR":
+        keys = sorted((k for k in groups if k.startswith(f"Wheel_{side}")), key=lambda k: float(k.split("@")[1]))
+        for i, k in enumerate(keys):
+            names[k] = f"Sprocket_{side}" if i == 0 else f"Idler_{side}" if i == len(keys) - 1 else f"Wheel_{side}{i - 1}"
+    final = {names.get(k, k): [o for o, _ in v] for k, v in groups.items()}
+    hubs = {names[k]: (groups[k][0][1], coords(groups[k][0][0])) for k in names}
+    kept = []
+    for o in final["Hull"]:
+        co = coords(o)
+        home = None
+        if o.data.materials[o.data.polygons[0].material_index].name.startswith("Wheels"):
+            for name, (hub, hub_co) in hubs.items():
+                radius = (hub_co[:, 0].max() - hub_co[:, 0].min()) / 2
+                same_side = (co[:, 1].mean() > center_y) == name.split("_")[1].startswith("R")
+                if same_side and np.hypot(co[:, 0] - hub[0], co[:, 2] - hub[2]).max() < radius * 0.98 and (
+                    co[:, 1].min() > hub_co[:, 1].min() - 0.03 and co[:, 1].max() < hub_co[:, 1].max() + 0.03
+                ):
+                    home = name
+        (final[home] if home else kept).append(o)
+    final["Hull"] = kept
+
+    all_co = np.concatenate([coords(o) for v in final.values() for o in v])
+    ground = min(coords(o)[:, 2].min() for o in final["Track_L"])
+    scale = 4.81 / (all_co[:, 0].max() - all_co[:, 0].min())
+    tracks = np.concatenate([coords(o) for k in ("Track_L", "Track_R") for o in final[k]])
+    width = 2.22 / (tracks[:, 1].max() - tracks[:, 1].min())
+    middle = (tracks[:, 1].max() + tracks[:, 1].min()) / 2
+    print("ESCALA", scale, width, "centro", middle)
+    # (x, y, z) original → derecha = +Y, adelante = −X.
+    to_game = Matrix(((0, width, 0, -middle * width), (-scale, 0, 0, 0), (0, 0, scale, -ground * scale), (0, 0, 0, 1)))
+    pivots = {"Turret": (-0.10, 0.02, 0.34), "Gun": (-0.60, 0.02, 0.52)}
+    return assemble(final, pivots, {"Gun": "Turret"}, to_game)
+
+
+def sherman():
+    # Original: frente a −Y, derecha a −X.
+    center_x = 0.225
+    groups = {}
+    wheels = []
+    for o, material, lo, hi, c in split_loose(load()):
+        side = "R" if c[0] < center_x else "L"
+        size = hi - lo
+        if material == "Tracks":
+            key = f"Track_{side}"
+        elif material == "Turret":
+            gun = c[1] < 0.42 and (size[1] > 0.5 or size[0] > 0.3)
+            key = "Gun" if gun else "Turret"
+        elif material == "Wheels":
+            wheels.append((o, lo, hi, c, side))
+            continue
+        else:
+            key = "Hull"
+            if len(o.data.vertices) > 2200 and size[1] > 2.0:
+                fold_skirts(o, center_x)
+        groups.setdefault(key, []).append(o)
+
+    def is_wheel(y0, y1, z0, z1):
+        return lambda lo, hi, c: lo[1] > y0 and hi[1] < y1 and lo[2] > z0 and hi[2] < z1
+
+    tests = {"Sprocket": is_wheel(-0.60, -0.20, 0.20, 0.60), "Idler": is_wheel(1.85, 2.20, 0.25, 0.58)}
+    for i, y in enumerate((-0.13, 0.305, 0.575, 1.01, 1.27, 1.70)):
+        tests[f"Wheel{i}"] = is_wheel(y - 0.135, y + 0.135, 0.09, 0.36)
+    for o, lo, hi, c, side in wheels:
+        key = "Hull"
+        for name, test in tests.items():
+            round_part = abs((hi - lo)[1] - (hi - lo)[2]) < 0.03
+            if test(lo, hi, c) and round_part:
+                key = f"Wheel_{side}{name[5:]}" if name.startswith("Wheel") else f"{name}_{side}"
+        groups.setdefault(key, []).append(o)
+
+    hull = np.concatenate([coords(o) for o in groups["Hull"]])
+    tracks = np.concatenate([coords(o) for k in ("Track_L", "Track_R") for o in groups[k]])
+    s = 5.84 / (hull[:, 1].max() - hull[:, 1].min())
+    middle_y = (hull[:, 1].max() + hull[:, 1].min()) / 2
+    middle_x = (tracks[:, 0].max() + tracks[:, 0].min()) / 2
+    print("ESCALA", s, "ancho orugas", (tracks[:, 0].max() - tracks[:, 0].min()) * s, "centro", middle_x)
+    to_game = Matrix(((-s, 0, 0, middle_x * s), (0, -s, 0, middle_y * s), (0, 0, s, -tracks[:, 2].min() * s), (0, 0, 0, 1)))
+    pivots = {"Turret": (0.225, 0.86, 1.02), "Gun": (0.225, 0.42, 1.17)}
+    return assemble(groups, pivots, {"Gun": "Turret"}, to_game)
+
+
+def fold_skirts(o, center_x, half_width=0.645):
+    """Pliega los faldones de posguerra contra el casco: un M4A1 de 1943 no los llevaba."""
+    co = coords(o)
+    out = np.abs(co[:, 0] - center_x) - half_width
+    move = (out > 0) & (co[:, 2] < 0.72)
+    co[move, 0] = center_x + np.sign(co[move, 0] - center_x) * half_width
+    o.data.vertices.foreach_set("co", co.ravel())
+    o.data.update()
+    select([o])
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.dissolve_degenerate(threshold=0.0005)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def sherman_wreck():
+    objects = load()
+    co = np.concatenate([coords(o) for o in objects])
+    # Misma escala que el Sherman sano; el suelo es el de la oruga, no el de los restos caídos.
+    s = 5.84 / 2.80
+    middle = Vector((2.197, 0.84, 0.0))
+    ground = np.percentile(co[:, 2], 0.5)
+    to_game = Matrix(((-s, 0, 0, middle.x * s), (0, -s, 0, middle.y * s), (0, 0, s, -ground * s), (0, 0, 0, 1)))
+    return assemble({"Wreck": objects}, {}, {}, to_game)
+
+
+def bake(objects):
+    """Hornea por material: posición, normal y oclusión en espacio de tanque."""
+    os.makedirs(BAKE_DIR, exist_ok=True)
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for backend in ("METAL", "OPTIX", "CUDA"):
+        try:
+            prefs.compute_device_type = backend
+            prefs.get_devices()
+            for d in prefs.devices:
+                d.use = True
+            scene.cycles.device = "GPU"
+            break
+        except TypeError:
+            continue
+    scene.render.bake.margin = 8
+    materials = {m.name: m for o in objects for m in o.data.materials}
+    for attribute in ("position", "normal", "ao"):
+        scene.cycles.samples = 48 if attribute == "ao" else 1
+        images = {}
+        for name, m in materials.items():
+            nodes = m.node_tree.nodes
+            nodes.clear()
+            output = nodes.new("ShaderNodeOutputMaterial")
+            image = bpy.data.images.new(f"{name}_{attribute}", BAKE_SIZE, BAKE_SIZE, float_buffer=True, alpha=True)
+            image.colorspace_settings.name = "Non-Color"
+            image.generated_color = (0, 0, 0, 0)
+            target = nodes.new("ShaderNodeTexImage")
+            target.image = image
+            nodes.active = target
+            if attribute == "ao":
+                shader = nodes.new("ShaderNodeBsdfDiffuse")
+                m.node_tree.links.new(shader.outputs[0], output.inputs[0])
+            else:
+                shader = nodes.new("ShaderNodeEmission")
+                geometry = nodes.new("ShaderNodeNewGeometry")
+                m.node_tree.links.new(geometry.outputs[attribute.capitalize()], shader.inputs[0])
+                m.node_tree.links.new(shader.outputs[0], output.inputs[0])
+            images[name] = image
+        select(objects)
+        bpy.ops.object.bake(type="AO" if attribute == "ao" else "EMIT", use_clear=False)
+        for name, image in images.items():
+            pixels = np.empty(BAKE_SIZE * BAKE_SIZE * 4, "f")
+            image.pixels.foreach_get(pixels)
+            # Fila 0 arriba, como en los archivos de imagen.
+            pixels = pixels.reshape(BAKE_SIZE, BAKE_SIZE, 4)[::-1]
+            np.save(f"{BAKE_DIR}/{name.split('.')[0]}_{attribute}.npy", pixels.astype("f2"))
+
+
+parts = {"panzer_ii": panzer_ii, "sherman": sherman, "sherman_wreck": sherman_wreck}[NAME]()
+for name, o in sorted(parts.items()):
+    o.data.calc_loop_triangles()
+    print("PIEZA", name, len(o.data.loop_triangles), [round(v, 2) for v in o.matrix_world.translation], [round(v, 2) for v in o.dimensions])
+
+bake(list(parts.values()))
+
+# Copia de la lista: renombrar reordena la colección mientras se recorre.
+for m in list(bpy.data.materials):
+    m.name = f"{NAME}_{m.name.split('.')[0].lower()}"
+out = f"{REPO}/assets/models/{NAME}.glb"
+os.makedirs(os.path.dirname(out), exist_ok=True)
+bpy.ops.export_scene.gltf(
+    filepath=out, export_format="GLB", export_tangents=True, export_materials="EXPORT", export_image_format="NONE", export_animations=False
+)
+print("LISTO", out, os.path.getsize(out) // 1024, "KiB")
