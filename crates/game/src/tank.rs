@@ -7,7 +7,12 @@ use std::sync::Arc;
 
 use armor::Armor;
 use avian3d::prelude::*;
-use bevy::{gltf::GltfMaterialName, platform::collections::HashMap, prelude::*, world_serialization::WorldAssetRoot};
+use bevy::{
+    gltf::GltfMaterialName,
+    platform::collections::HashMap,
+    prelude::*,
+    world_serialization::{WorldAsset, WorldAssetRoot},
+};
 
 use crate::{
     damage::Damage,
@@ -50,8 +55,20 @@ impl Plugin for TankPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TankMaterials>()
             .insert_resource(TankSpecs { panzer: Arc::new(TankSpec::panzer_ii()), sherman: Arc::new(TankSpec::sherman()) })
+            .add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| {
+                let models = [TankModel::PanzerII, TankModel::Sherman, TankModel::ShermanWreck];
+                commands.insert_resource(Models(models.map(|model| scene(&assets, model)).to_vec()));
+            })
             .add_systems(Update, apply_materials);
     }
+}
+
+/// Modelos siempre cargados, para que al empezar de nuevo los tanques aparezcan enseguida.
+#[derive(Resource)]
+struct Models(#[expect(dead_code, reason = "solo los mantiene en memoria")] Vec<Handle<WorldAsset>>);
+
+fn scene(assets: &AssetServer, model: TankModel) -> Handle<WorldAsset> {
+    assets.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{}.glb", model.file())))
 }
 
 /// Fichas compartidas por todos los tanques del mismo modelo.
@@ -73,7 +90,7 @@ pub fn spawn(
     place: Transform,
     turret: f32,
 ) -> Entity {
-    let scene = WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{}.glb", model.file()))));
+    let scene = WorldAssetRoot(scene(assets, model));
     let entity = match model {
         TankModel::PanzerII => spawn_body(commands, specs.panzer.clone(), place, turret),
         TankModel::Sherman => spawn_body(commands, specs.sherman.clone(), place, turret),

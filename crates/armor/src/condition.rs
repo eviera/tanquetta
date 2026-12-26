@@ -124,6 +124,21 @@ impl Condition {
         (self.integrity <= 0.0).then(|| self.doom(if roll() < 0.55 { Fate::CookOff } else { Fate::Burn }))
     }
 
+    /// Si puede moverse: le hacen falta el motor, la transmisión, las dos orugas y el conductor.
+    pub fn can_drive(&self, armor: &Armor) -> bool {
+        self.fate.is_none()
+            && armor.components.iter().zip(&self.health).all(|(component, &health)| {
+                let vital = match component.kind {
+                    // La rejilla va afuera: rota, el motor sigue andando.
+                    Kind::Engine => !component.exposed,
+                    Kind::Transmission | Kind::Track(_) => true,
+                    Kind::Crew => component.name == "conductor",
+                    _ => false,
+                };
+                !vital || health > 0.0
+            })
+    }
+
     /// Lo salva en las últimas: apaga el fuego y le deja un resto de integridad.
     pub fn spare(&mut self) {
         self.fate = None;

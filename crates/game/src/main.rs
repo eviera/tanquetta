@@ -1,10 +1,13 @@
 //! Tanquetta: punto de entrada del juego.
 
+mod ai;
+mod audio;
 mod camera;
 mod capture;
 mod controls;
 mod damage;
 mod hud;
+mod mission;
 mod noise;
 mod physics;
 mod scatter;
@@ -65,7 +68,7 @@ fn main() {
         (damage::DamagePlugin, damage::fate::FatePlugin, damage::marks::MarksPlugin),
         vehicle::visuals::VehicleVisualsPlugin,
         tank::TankPlugin,
-        world::WorldPlugin,
+        (world::WorldPlugin, ai::AiPlugin, mission::MissionPlugin, audio::AudioPlugin),
         controls::ControlsPlugin,
         camera::CameraPlugin,
     ))
@@ -86,7 +89,7 @@ fn main() {
     )
     .add_systems(Update, (toggle_colliders, limit_colliders.run_if(on_timer(Duration::from_millis(500))), reset_tank));
     if capture.as_ref().is_none_or(|capture| capture.shows_game()) {
-        app.add_plugins((hud::HudPlugin, sight::SightHudPlugin, damage::bar::BarPlugin));
+        app.add_plugins((hud::HudPlugin, mission::MissionHudPlugin, sight::SightHudPlugin, damage::bar::BarPlugin));
     }
     if let Some(capture) = capture {
         app.add_plugins(capture);

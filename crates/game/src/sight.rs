@@ -49,6 +49,16 @@ pub struct Sight {
     dial: f32,
 }
 
+impl Sight {
+    /// Sale de la mira y devuelve el lente de la cámara.
+    pub fn leave(&mut self, projection: &mut Projection) {
+        self.active = false;
+        if let Projection::Perspective(lens) = projection {
+            lens.fov = FRAC_PI_4;
+        }
+    }
+}
+
 impl Default for Sight {
     fn default() -> Self {
         Self { active: false, range: 400.0, yaw: 0.0, pitch: 0.0, slope: 0.0, drop: 0.0, dial: 0.0 }
@@ -97,10 +107,8 @@ pub fn toggle(
         armament.sight = None;
         *follow = Follow::default();
         orbit_towards(&mut orbit, place.translation, eye.translation + direction(sight.yaw, sight.pitch) * sight.range);
-        if let Some(mut projection) = projection
-            && let Projection::Perspective(lens) = &mut *projection
-        {
-            lens.fov = FRAC_PI_4;
+        if let Some(mut projection) = projection {
+            sight.leave(&mut projection);
         }
     }
 }

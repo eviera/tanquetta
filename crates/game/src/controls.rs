@@ -7,8 +7,10 @@ use bevy::{
 };
 
 use crate::{
+    mission::Mission,
     vehicle::{Driver, Tank},
     weapons::Trigger,
+    world::Restart,
 };
 
 /// El tanque que maneja el jugador.
@@ -37,9 +39,10 @@ pub struct ControlsPlugin;
 
 impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CameraInput>()
-            .add_message::<ResetTank>()
-            .add_systems(PreUpdate, (drive, look, use_sight, shoot, grab_cursor).chain().after(bevy::input::InputSystems));
+        app.init_resource::<CameraInput>().add_message::<ResetTank>().add_message::<Restart>().add_systems(
+            PreUpdate,
+            (drive, look, use_sight, shoot, grab_cursor, ask_restart).chain().after(bevy::input::InputSystems),
+        );
     }
 }
 
@@ -190,6 +193,28 @@ fn use_sight(
     };
     camera.range += *wheel as i32;
     *wheel = wheel.fract();
+}
+
+/// Segundos que hay que mantener el botón Menú para empezar de nuevo sin haber ganado.
+const RESTART_HOLD: f32 = 1.0;
+
+fn ask_restart(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    gamepads: Query<&Gamepad>,
+    mission: Option<Res<Mission>>,
+    mut held: Local<f32>,
+    mut restart: MessageWriter<Restart>,
+) {
+    let won = mission.is_some_and(|mission| mission.won());
+    let pressed = gamepads.iter().any(|gamepad| gamepad.pressed(GamepadButton::Start));
+    let before = *held;
+    *held = if pressed { *held + time.delta_secs() } else { 0.0 };
+    let tapped = gamepads.iter().any(|gamepad| gamepad.just_pressed(GamepadButton::Start)) || keys.just_pressed(KeyCode::Enter);
+    let insisted = before < RESTART_HOLD && *held >= RESTART_HOLD;
+    if keys.just_pressed(KeyCode::F5) || (won && tapped) || insisted {
+        restart.write(Restart);
+    }
 }
 
 pub fn shoot(

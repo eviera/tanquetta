@@ -18,6 +18,26 @@ faldones laterales de posguerra. Los autores originales no avalan estos cambios.
 - Rocas y arbustos (`models/scatter.glb`, `textures/terrain/scatter_*`): `namaqualand_boulder_03`,
   `namaqualand_boulder_05`, `namaqualand_boulders_01`, `namaqualand_stones_01`, `shrub_02`.
 
+## Sonidos (`audio/*`), todos CC0
+
+Mezclados, recortados y filtrados con `tools/audio/build_audio.py`. Los golpes contra acero, arena y roca y los ruidos del
+cargador están en su mayor parte sintetizados en ese script.
+
+| Uso | Grabación original | Autor |
+|---|---|---|
+| Disparos (fusil Mosin Nagant) | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) | publicada por bart |
+| Disparos (cañón antitanque de 37 mm) | [G33-02_37mm Anti-Tank Gun](https://freesound.org/people/craigsmith/sounds/438508/) | craigsmith |
+| Disparos | [Autocannon Three Shot Burst](https://freesound.org/people/qubodup/sounds/854186/) | qubodup |
+| Impactos y estallidos | [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx) | rubberduck |
+| Rebotes | [S20-20 Bonanza ricochets](https://freesound.org/people/craigsmith/sounds/675954/) | craigsmith |
+| Vainas | [Brass bullet shell casing drop onto concrete](https://freesound.org/people/GrayJoy/sounds/210102/) | GrayJoy |
+| Explosión | [explosion_near](https://freesound.org/people/derplayer/sounds/587180/) | derplayer |
+| Explosión | [S20-12 Distant cannon fire](https://freesound.org/people/craigsmith/sounds/675613/) | craigsmith |
+| Motor del Panzer (un T-26 real) | [t26_moving_01](https://freesound.org/people/greatmganga/sounds/329800/) | greatmganga |
+| Orugas del Panzer | [tracked vehicle](https://freesound.org/people/cognito%20perceptu/sounds/121531/) | cognito perceptu |
+| Motor y orugas del Sherman (un M4 real) | [G15-24-M-4 Squeaky Pass By](https://freesound.org/people/craigsmith/sounds/438120/) | craigsmith |
+| Fuego | [S30-37 Napalm bomb burning after hitting tank](https://freesound.org/people/craigsmith/sounds/674901/) | craigsmith |
+
 ## Propios
 
 - Imágenes e iconos de las municiones (`textures/hud/*`): hechos para el juego con `tools/blender/build_ammo_icons.py` y

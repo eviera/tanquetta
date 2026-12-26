@@ -12,6 +12,8 @@
 //! y `--incoming munición,cantidad` le tira al jugador desde adelante a la derecha. `--warmup cuadros` cambia la espera inicial.
 //! `--seed número` cambia el azar, que en las capturas es fijo. `--sight distancia` mira por la TZF 4, con 0 para la
 //! distancia estimada. `--place x,z,orientación` lo coloca en otro punto del mapa.
+//! `--doom 9,final` condena a los cuatro que hay que destruir y `--restart cuadros` empieza de nuevo después de la carga.
+//! Las capturas son mudas; `--sound` las deja sonar.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
 use std::path::PathBuf;
@@ -26,6 +28,7 @@ use bevy::{
 };
 
 use crate::{
+    audio::Master,
     camera::{self, FixedView, Orbit},
     controls::{self, CameraInput, Player},
     damage::{Damage, Dying},
@@ -33,7 +36,7 @@ use crate::{
     terrain::Terrain,
     vehicle::{Driver, Turret, VehicleState},
     weapons::{Armament, Dice, Impact, Projectile, Trigger},
-    world::Cast,
+    world::{Cast, Restart},
 };
 
 /// Cuadros de espera hasta que cargan las texturas y compilan los shaders.
@@ -41,6 +44,8 @@ const WARMUP_FRAMES: u32 = 420;
 /// Cuadros entre vistas, para que converja el TAA.
 const SETTLE_FRAMES: u32 = 90;
 
+/// En `--doom`, los cuatro Sherman que hay que destruir para ganar.
+const ALL: usize = 9;
 /// Cuadros que se promedian para informar el rendimiento.
 const HISTORY: usize = 200;
 
@@ -68,6 +73,10 @@ pub struct CapturePlugin {
     incoming: Option<(usize, u32)>,
     fire: Option<(usize, f32)>,
     seed: Option<u64>,
+    /// Empieza de nuevo tantos cuadros después de la carga.
+    restart: Option<u32>,
+    /// Se oye. Sin esto, las capturas son mudas.
+    sound: bool,
     /// Entra a la mira con esta distancia; 0 deja la estimada.
     sight: Option<f32>,
     pub colliders: bool,
@@ -91,8 +100,10 @@ impl CapturePlugin {
             doom: values("--doom").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1] as usize)),
             incoming: values("--incoming").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1] as u32)),
             sight: values("--sight").find_map(|text| text.parse().ok()),
+            restart: values("--restart").find_map(|text| text.parse().ok()),
             seed: values("--seed").find_map(|text| text.parse().ok()),
             fire: values("--fire").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1])),
+            sound: args.iter().any(|arg| arg == "--sound"),
             colliders: args.iter().any(|arg| arg == "--colliders"),
         })
     }
@@ -124,10 +135,11 @@ impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FrameTimeDiagnosticsPlugin::new(HISTORY))
             .insert_resource(self.clone())
+            .insert_resource(Master(self.sound as u32 as f32))
             .add_systems(Update, run_captures)
             .add_systems(PreUpdate, scripted_drive.after(controls::drive))
             .add_systems(PreUpdate, scripted_fire.after(controls::shoot))
-            .add_systems(Update, (aim_at_target.after(camera::aim), report_impacts, doom, incoming))
+            .add_systems(Update, (aim_at_target.after(camera::aim), report_impacts, doom, incoming, scripted_restart))
             .add_systems(PreUpdate, scripted_sight.after(controls::shoot))
             .add_systems(PostStartup, place_player);
         if let Some(seed) = self.seed {
@@ -244,11 +256,19 @@ fn doom(
     *frame += 1;
     let Some((target, fate)) = capture.doom.filter(|_| *frame == capture.warmup) else { return };
     let fate = [Fate::Explosion, Fate::CookOff, Fate::Burn, Fate::KnockedOut][fate];
-    if let Some(&tank) = cast.0.get(target)
-        && let Ok(mut damage) = tanks.get_mut(tank)
-    {
-        damage.condition.doom(fate);
-        commands.entity(tank).insert(Dying::new(fate));
+    let doomed = if target == ALL { 1..5 } else { target..target + 1 };
+    for &tank in cast.0.get(doomed).unwrap_or_default() {
+        if let Ok(mut damage) = tanks.get_mut(tank) {
+            damage.condition.doom(fate);
+            commands.entity(tank).insert(Dying::new(fate));
+        }
+    }
+}
+
+fn scripted_restart(capture: Res<CapturePlugin>, mut frame: Local<u32>, mut restart: MessageWriter<Restart>) {
+    *frame += 1;
+    if capture.restart.is_some_and(|after| *frame == capture.warmup + after) {
+        restart.write(Restart);
     }
 }
 

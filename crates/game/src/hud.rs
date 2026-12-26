@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use crate::{
     camera::{CameraSet, aim_direction},
     controls::Player,
+    mission::Mission,
     sight::Sight,
     vehicle::{Tank, Turret, VehicleState},
     weapons::{Armament, Weather, gun::Gun, muzzles, projectile::Scene},
@@ -44,7 +45,7 @@ Ametralladora sin elegirla: F / RB
 Mira: L2 o clic derecho o Q (entrar y salir)     Distancia: cruceta ↑ ↓, rueda o Z / X
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho
-Enderezar si volcaste: Retroceso / botón Vista
+Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
 Ver las formas de choque: F3";
 
 /// Imagen, nombre e icono de lo que hace de cada recuadro, en el orden de `Armament`.
@@ -131,8 +132,12 @@ fn toggle_help(keys: Res<ButtonInput<KeyCode>>, mut help: Single<&mut Visibility
 
 /// Por la mira solo quedan los aparatos de puntería: se va la ayuda y los recuadros pasan al costado, fuera del círculo.
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
-fn make_room(sight: Res<Sight>, mut nodes: Query<(&mut Node, Has<SlotRow>), Or<(With<SlotRow>, With<Help>)>>) {
-    if !sight.is_changed() {
+fn make_room(
+    sight: Res<Sight>,
+    mission: Res<Mission>,
+    mut nodes: Query<(&mut Node, Has<SlotRow>), Or<(With<SlotRow>, With<Help>)>>,
+) {
+    if !sight.is_changed() && !mission.is_changed() {
         return;
     }
     for (mut node, slots) in &mut nodes {
@@ -144,7 +149,7 @@ fn make_room(sight: Res<Sight>, mut nodes: Query<(&mut Node, Has<SlotRow>), Or<(
             };
             wanted.row_gap = px(6);
         } else {
-            wanted.display = if sight.active { Display::None } else { Display::Flex };
+            wanted.display = if sight.active || mission.won() { Display::None } else { Display::Flex };
         }
         node.set_if_neq(wanted);
     }

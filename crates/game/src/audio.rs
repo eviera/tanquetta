@@ -1,0 +1,536 @@
+//! Sonido: disparos, impactos, explosiones, y el motor y las orugas de cada tanque.
+//!
+//! Lo que suena lejos se oye **tarde**: cada sonido espera lo que tarda en llegar a 340 m/s hasta la cámara. La intensidad
+//! baja con la distancia y los estallidos lejanos usan una grabación apagada, porque el aire se lleva primero los agudos.
+//!
+//! Los archivos salen de `tools/audio/build_audio.py`. Los niveles son `ESTIMADOS`: buscan que se entienda qué pasa, no
+//! reproducir decibeles.
+
+use std::collections::HashMap;
+
+use armor::{Kind, Verdict};
+use bevy::{
+    audio::{AudioPlugin as BevyAudio, SpatialAudioSink, Volume},
+    prelude::*,
+};
+
+use crate::{
+    camera,
+    controls::Player,
+    damage::{Damage, Dying, TankHit},
+    tank::TankModel,
+    vehicle::{Driver, Tank, VehicleState},
+    weapons::{Armament, Dice, Fired, Impact, Surface, gun::Gun},
+    world::{Restart, Restarting},
+};
+
+/// Velocidad del sonido en el aire, en m/s.
+const SPEED_OF_SOUND: f32 = 340.0;
+/// Desde qué distancia se usa la grabación apagada, en metros.
+const FAR: f32 = 130.0;
+/// Sonidos sueltos a la vez, como mucho.
+const VOICES: usize = 48;
+/// Por debajo de este volumen no se oye.
+const SILENCE: f32 = 0.004;
+/// Separación de los oídos en las cuentas de Bevy. No es una medida real: ver `placement`.
+const EARS: f32 = 2.0;
+/// Calibre desde el que un tiro es de cañón, en metros.
+const CANNON: f32 = 0.015;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Clip {
+    Pzgr39,
+    Pzgr40,
+    Sprgr39,
+    Mg34,
+    /// Vaina que cae adentro de la torreta.
+    Case,
+    MagazineOut,
+    MagazineIn,
+    /// Pegó en acero y no pasó.
+    Clang,
+    Ricochet,
+    Pierce,
+    /// Bala de fusil contra acero.
+    Tick,
+    Sand,
+    Rock,
+    /// Estallido de un proyectil explosivo de 2 cm.
+    Burst,
+    TrackBreak,
+    Explosion,
+    /// Vaina que revienta en un incendio.
+    Pop,
+    PanzerIdle,
+    PanzerRun,
+    PanzerTracks,
+    ShermanIdle,
+    ShermanRun,
+    ShermanTracks,
+    Fire,
+    /// Pólvora que arde a chorro.
+    Jet,
+}
+
+struct Recording {
+    clip: Clip,
+    file: &'static str,
+    variants: usize,
+    volume: f32,
+    /// Metros a los que el volumen cae a la mitad.
+    reach: f32,
+    /// Si tiene una versión para cuando está lejos.
+    far: bool,
+}
+
+const fn recording(clip: Clip, file: &'static str, variants: usize, volume: f32, reach: f32, far: bool) -> Recording {
+    Recording { clip, file, variants, volume, reach, far }
+}
+
+const RECORDINGS: [Recording; 25] = [
+    recording(Clip::Pzgr39, "pzgr39", 3, 0.80, 60.0, false),
+    recording(Clip::Pzgr40, "pzgr40", 3, 0.85, 60.0, false),
+    recording(Clip::Sprgr39, "sprgr39", 3, 0.80, 60.0, false),
+    recording(Clip::Mg34, "mg34", 4, 0.42, 60.0, false),
+    recording(Clip::Case, "case", 4, 0.12, 6.0, false),
+    recording(Clip::MagazineOut, "magazine_out", 1, 0.32, 10.0, false),
+    recording(Clip::MagazineIn, "magazine_in", 1, 0.38, 10.0, false),
+    recording(Clip::Clang, "clang", 4, 0.75, 110.0, false),
+    recording(Clip::Ricochet, "ricochet", 4, 0.60, 110.0, false),
+    recording(Clip::Pierce, "pierce", 3, 0.90, 130.0, false),
+    recording(Clip::Tick, "tick", 4, 0.40, 70.0, false),
+    recording(Clip::Sand, "sand", 4, 0.45, 55.0, false),
+    recording(Clip::Rock, "rock", 4, 0.50, 70.0, false),
+    recording(Clip::Burst, "burst", 3, 0.75, 120.0, true),
+    recording(Clip::TrackBreak, "track_break", 2, 0.85, 110.0, false),
+    recording(Clip::Explosion, "explosion", 2, 1.00, 420.0, true),
+    recording(Clip::Pop, "pop", 3, 0.45, 90.0, false),
+    recording(Clip::PanzerIdle, "panzer_idle", 1, 0.60, 16.0, false),
+    recording(Clip::PanzerRun, "panzer_run", 1, 0.85, 18.0, false),
+    recording(Clip::PanzerTracks, "panzer_tracks", 1, 0.60, 14.0, false),
+    recording(Clip::ShermanIdle, "sherman_idle", 1, 0.80, 20.0, false),
+    recording(Clip::ShermanRun, "sherman_run", 1, 1.20, 26.0, false),
+    recording(Clip::ShermanTracks, "sherman_tracks", 1, 0.90, 22.0, false),
+    recording(Clip::Fire, "fire", 1, 1.00, 26.0, false),
+    recording(Clip::Jet, "jet", 1, 1.40, 60.0, false),
+];
+
+impl Clip {
+    fn recording(self) -> &'static Recording {
+        RECORDINGS.iter().find(|recording| recording.clip == self).expect("cada sonido tiene su grabación")
+    }
+
+    /// Volumen a cierta distancia.
+    fn heard(self, distance: f32) -> f32 {
+        let Recording { volume, reach, .. } = self.recording();
+        volume * reach / (reach + distance)
+    }
+}
+
+/// Pide un sonido en un lugar del mapa.
+#[derive(Message, Clone, Copy)]
+pub struct Sound {
+    pub clip: Clip,
+    pub at: Vec3,
+    pub gain: f32,
+    /// Segundos hasta que se produce.
+    pub after: f32,
+}
+
+impl Sound {
+    pub fn new(clip: Clip, at: Vec3) -> Self {
+        Self { clip, at, gain: 1.0, after: 0.0 }
+    }
+
+    fn gain(self, gain: f32) -> Self {
+        Self { gain, ..self }
+    }
+
+    fn after(self, after: f32) -> Self {
+        Self { after, ..self }
+    }
+}
+
+/// Volumen general. En las capturas es 0, para no hacer ruido.
+#[derive(Resource)]
+pub struct Master(pub f32);
+
+impl Default for Master {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+pub struct AudioPlugin;
+
+impl Plugin for AudioPlugin {
+    fn build(&self, app: &mut App) {
+        debug_assert!(app.is_plugin_added::<BevyAudio>());
+        app.init_resource::<Master>()
+            .init_resource::<Echoes>()
+            .add_message::<Sound>()
+            .add_systems(Startup, load)
+            .add_systems(
+                Update,
+                (
+                    hush.after(Restarting).run_if(on_message::<Restart>),
+                    (hear_shots, hear_impacts, hear_reloads),
+                    arrive,
+                    (start_hums, run_hums),
+                    steer_voices,
+                )
+                    .chain()
+                    .after(camera::CameraSet),
+            )
+            .add_systems(PostStartup, add_ears);
+    }
+}
+
+#[derive(Resource)]
+struct Library(HashMap<&'static str, Vec<Handle<AudioSource>>>);
+
+fn load(mut commands: Commands, assets: Res<AssetServer>) {
+    let library = RECORDINGS.iter().map(|recording| {
+        let near = (1..=recording.variants).map(|i| format!("audio/{}_{i}.ogg", recording.file));
+        let far = recording.far.then(|| format!("audio/{}_far.ogg", recording.file));
+        (recording.file, near.chain(far).map(|path| assets.load(path)).collect())
+    });
+    commands.insert_resource(Library(library.collect()));
+}
+
+fn add_ears(mut commands: Commands, camera: Single<Entity, With<Camera3d>>) {
+    commands.entity(*camera).insert(SpatialListener::new(EARS));
+}
+
+/// Dónde poner una fuente, en los ejes del oyente, y por cuánto corregir su volumen.
+///
+/// Bevy reparte el sonido entre los dos parlantes según la distancia a cada oído, y pegado al oyente lo hace **al revés**.
+/// Con la fuente a 1 de distancia y los oídos separados 2 queda bien: hasta el doble de volumen del lado de donde viene.
+/// La corrección empareja el volumen total de todas las direcciones; la distancia real se tiene en cuenta aparte.
+fn placement(direction: Vec3) -> (Vec3, f32) {
+    let spot = direction.normalize_or(Vec3::NEG_Z);
+    let [left, right] = speakers(spot);
+    (spot, (left * left + right * right).sqrt().recip() * std::f32::consts::FRAC_1_SQRT_2)
+}
+
+/// Volumen de cada parlante: la misma cuenta que hace `rodio`.
+fn speakers(spot: Vec3) -> [f32; 2] {
+    let [left, right] = [-1.0, 1.0].map(|side| spot.distance(Vec3::X * side * EARS / 2.0));
+    [(left, right), (right, left)]
+        .map(|(near, other)| (((near - other) / EARS + 1.0) / 4.0 + 0.5).min(1.0) * (1.0 / (near * near).max(1e-6)).min(1.0))
+}
+
+/// Sonidos que ya se produjeron y todavía no llegaron, con el momento en que salieron.
+#[derive(Resource, Default)]
+struct Echoes(Vec<(f32, Sound)>);
+
+/// Un sonido suelto que se está oyendo.
+#[derive(Component)]
+struct Voice(Vec3);
+
+/// Si lo que salió en `left` ya llegó hasta `distance`.
+fn has_arrived(now: f32, left: f32, distance: f32) -> bool {
+    now - left >= distance / SPEED_OF_SOUND
+}
+
+#[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
+fn arrive(
+    mut commands: Commands,
+    time: Res<Time>,
+    master: Res<Master>,
+    library: Res<Library>,
+    mut dice: Local<Dice>,
+    mut sounds: MessageReader<Sound>,
+    mut echoes: ResMut<Echoes>,
+    camera: Single<&Transform, With<Camera3d>>,
+    voices: Query<(), With<Voice>>,
+) {
+    let now = time.elapsed_secs();
+    echoes.0.extend(sounds.read().map(|sound| (now + sound.after, *sound)));
+    let mut room = VOICES.saturating_sub(voices.iter().len());
+    echoes.0.retain(|&(left, sound)| {
+        let distance = camera.translation.distance(sound.at);
+        if !has_arrived(now, left, distance) {
+            return true;
+        }
+        let gain = sound.clip.heard(distance) * sound.gain;
+        if gain < SILENCE || room == 0 {
+            return false;
+        }
+        room -= 1;
+        let Recording { file, variants, far, .. } = sound.clip.recording();
+        let pick =
+            if *far && distance > FAR { *variants } else { (dice.range(0.0, *variants as f32) as usize).min(variants - 1) };
+        let (spot, even) = placement(camera.rotation.inverse() * (sound.at - camera.translation));
+        debug!("suena {file} a {distance:.0} m, volumen {gain:.2}, {:.2} s después", now - left);
+        commands.spawn((
+            Voice(sound.at),
+            AudioPlayer(library.0[file][pick].clone()),
+            // Apenas más grave o más agudo cada vez, para que no suene a repetición.
+            PlaybackSettings::DESPAWN
+                .with_spatial(true)
+                .with_speed(dice.range(0.95, 1.05))
+                .with_volume(Volume::Linear(gain * even * master.0)),
+            Transform::from_translation(camera.transform_point(spot)),
+        ));
+        false
+    });
+}
+
+/// Mantiene cada sonido en su dirección aunque la cámara gire.
+fn steer_voices(camera: Single<&Transform, With<Camera3d>>, mut voices: Query<(&Voice, &mut Transform), Without<Camera3d>>) {
+    for (voice, mut place) in &mut voices {
+        let (spot, _) = placement(camera.rotation.inverse() * (voice.0 - camera.translation));
+        place.translation = camera.transform_point(spot);
+    }
+}
+
+/// Corta todo al empezar de nuevo. Los motores se callan solos cuando desaparece su tanque.
+fn hush(mut commands: Commands, mut echoes: ResMut<Echoes>, voices: Query<Entity, With<Voice>>) {
+    echoes.0.clear();
+    voices.iter().for_each(|voice| commands.entity(voice).despawn());
+}
+
+fn hear_shots(mut fired: MessageReader<Fired>, mut sounds: MessageWriter<Sound>) {
+    for shot in fired.read() {
+        if shot.caliber < CANNON {
+            sounds.write(Sound::new(Clip::Mg34, shot.muzzle));
+            continue;
+        }
+        let clip = [Clip::Pzgr39, Clip::Pzgr40, Clip::Sprgr39][shot.round.min(2)];
+        sounds.write(Sound::new(clip, shot.muzzle));
+        sounds.write(Sound::new(Clip::Case, shot.muzzle - shot.direction * 1.5).after(0.32));
+    }
+}
+
+/// Qué suena cuando un proyectil pega.
+fn impact_clips(impact: &Impact) -> Vec<Clip> {
+    let shell = impact.caliber > CANNON;
+    let mut clips = Vec::new();
+    if impact.explosive > 0.0 && impact.ricochet.is_none() {
+        clips.push(Clip::Burst);
+    }
+    match impact.surface {
+        Surface::Air => {}
+        Surface::Sand => clips.push(Clip::Sand),
+        Surface::Rock => clips.push(Clip::Rock),
+        Surface::Steel if !shell => clips.push(Clip::Tick),
+        Surface::Steel => clips.push(match impact.report.as_ref().map(|report| report.verdict) {
+            Some(Verdict::Penetrated) => Clip::Pierce,
+            _ => Clip::Clang,
+        }),
+    }
+    // El silbido del que sale despedido, contra acero o roca.
+    if shell && impact.ricochet.is_some() && impact.surface != Surface::Sand {
+        clips.push(Clip::Ricochet);
+    }
+    clips
+}
+
+fn hear_impacts(
+    mut impacts: MessageReader<Impact>,
+    mut hits: MessageReader<TankHit>,
+    mut sounds: MessageWriter<Sound>,
+    places: Query<&Transform>,
+) {
+    for impact in impacts.read() {
+        // De unos 26 kJ, un tiro de 2 cm a media distancia, para abajo.
+        let force = (impact.energy / 26_000.0).powf(0.3).clamp(0.3, 1.1);
+        for clip in impact_clips(impact) {
+            let gain = if clip == Clip::Burst { 1.0 } else { force };
+            sounds.write(Sound::new(clip, impact.point).gain(gain));
+        }
+    }
+    for hit in hits.read() {
+        if let (Some((_, at)), Ok(place)) = (hit.broken_track, places.get(hit.tank)) {
+            sounds.write(Sound::new(Clip::TrackBreak, place.transform_point(at)).after(0.05));
+        }
+    }
+}
+
+/// Segundos antes de terminar la recarga en los que entra el cargador nuevo.
+const SEAT: f64 = 0.7;
+
+/// El cargador que sale y el que entra.
+fn hear_reloads(
+    mut last: Local<[Option<f64>; 2]>,
+    player: Query<(&Armament, &Transform), With<Player>>,
+    mut sounds: MessageWriter<Sound>,
+) {
+    let Ok((armament, place)) = player.single() else { return };
+    let inside = place.transform_point(Vec3::Y * 1.6);
+    for (gun, last) in [&armament.cannon, &armament.coaxial].into_iter().zip(&mut *last) {
+        let left = |gun: &Gun| gun.progress().map(|done| (1.0 - done) * gun.weapon.reload);
+        let now = left(gun);
+        match (*last, now) {
+            // Empieza, o empieza otra vez porque se eligió otra munición.
+            (None, Some(_)) => _ = sounds.write(Sound::new(Clip::MagazineOut, inside)),
+            (Some(before), Some(now)) if now > before => _ = sounds.write(Sound::new(Clip::MagazineOut, inside)),
+            (Some(before), Some(now)) if before > SEAT && now <= SEAT => {
+                sounds.write(Sound::new(Clip::MagazineIn, inside));
+            }
+            _ => {}
+        }
+        *last = now;
+    }
+}
+
+/// Un sonido continuo de un tanque.
+#[derive(Component)]
+struct Hum {
+    tank: Entity,
+    clip: Clip,
+    level: f32,
+    pitch: f32,
+}
+
+/// Régimen del motor en cada grabación: el que da la misma cantidad de explosiones por segundo.
+const PANZER_RPM: (f32, f32) = (600.0, 1560.0);
+const SHERMAN_RPM: (f32, f32) = (600.0, 1750.0);
+/// Velocidad de las orugas en las grabaciones, en m/s. ESTIMADA.
+const TRACKS_SPEED: f32 = 4.5;
+
+#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
+fn start_hums(mut commands: Commands, library: Res<Library>, tanks: Query<(Entity, &TankModel), (Added<TankModel>, With<Tank>)>) {
+    for (tank, model) in &tanks {
+        let own = match model {
+            TankModel::PanzerII => [Clip::PanzerIdle, Clip::PanzerRun, Clip::PanzerTracks],
+            _ => [Clip::ShermanIdle, Clip::ShermanRun, Clip::ShermanTracks],
+        };
+        for (i, clip) in own.into_iter().chain([Clip::Fire, Clip::Jet]).enumerate() {
+            // Cada tanque arranca en otro punto de la grabación: si no, dos motores iguales suenan a uno solo con eco.
+            let start = std::time::Duration::from_millis((tank.index_u32() as u64 * 373 + i as u64 * 191) % 1500);
+            commands.spawn((
+                Hum { tank, clip, level: 0.0, pitch: 1.0 },
+                AudioPlayer(library.0[clip.recording().file][0].clone()),
+                PlaybackSettings::LOOP.with_spatial(true).with_volume(Volume::SILENT),
+                Transform::default(),
+                Offset(start),
+            ));
+        }
+    }
+}
+
+/// Punto de la grabación en el que arranca un sonido continuo.
+#[derive(Component)]
+struct Offset(std::time::Duration);
+
+/// Cuánto suena cada grabación del motor: en ralentí, una; acelerado, la otra.
+fn engine_blend(rpm: f32, (idle, run): (f32, f32)) -> (f32, f32) {
+    let t = ((rpm - idle * 1.1) / (run * 0.72 - idle * 1.1)).clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
+    (t.cos(), t.sin())
+}
+
+#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
+fn run_hums(
+    mut commands: Commands,
+    time: Res<Time>,
+    master: Res<Master>,
+    camera: Single<&Transform, With<Camera3d>>,
+    tanks: Query<(&Transform, &VehicleState, &Driver, &TankModel, Option<&Damage>, Option<&Dying>), Without<Camera3d>>,
+    mut hums: Query<
+        (Entity, &mut Hum, &mut Transform, Option<&mut SpatialAudioSink>, Option<&Offset>),
+        (Without<Camera3d>, Without<VehicleState>),
+    >,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut hum, mut spot, sink, offset) in &mut hums {
+        let Ok((place, state, driver, model, damage, dying)) = tanks.get(hum.tank) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        let running = dying.is_none()
+            && damage.is_none_or(|damage| {
+                let mut parts = damage.armor.components.iter().zip(&damage.condition.health);
+                parts.all(|(part, &health)| part.kind != Kind::Engine || part.exposed || health > 0.0)
+            });
+        let engine = if *model == TankModel::PanzerII { PANZER_RPM } else { SHERMAN_RPM };
+        let rpm = state.drivetrain.rpm;
+        let (idle, run) = engine_blend(rpm, engine);
+        // Con carga suena más fuerte que dejándose llevar.
+        let load = 0.7 + 0.3 * driver.throttle.abs().max(driver.steer.abs());
+        let tracks = state.tracks.iter().map(|track| track.speed.abs()).sum::<f32>() / 2.0;
+        let (level, pitch) = match hum.clip {
+            Clip::PanzerIdle | Clip::ShermanIdle => (idle * running as u32 as f32, rpm / engine.0),
+            Clip::PanzerRun | Clip::ShermanRun => (run * load * running as u32 as f32, rpm / engine.1),
+            Clip::PanzerTracks | Clip::ShermanTracks => ((tracks / 6.0).powf(0.7).min(1.2), 0.55 + 0.45 * tracks / TRACKS_SPEED),
+            Clip::Jet => (dying.map_or(0.0, Dying::jets), 1.0),
+            _ => {
+                let burning = damage.is_some_and(|damage| damage.condition.on_fire()) as u32 as f32;
+                (dying.map_or(burning * 0.7, Dying::flames), 1.0)
+            }
+        };
+        // El motor tarda en apagarse y el fuego en crecer; nada cambia de golpe.
+        hum.level += (level - hum.level) * (1.0 - (-dt * 6.0).exp());
+        hum.pitch += (pitch.clamp(0.4, 2.0) - hum.pitch) * (1.0 - (-dt * 10.0).exp());
+
+        let source = place.transform_point(Vec3::Y);
+        let (direction, even) = placement(camera.rotation.inverse() * (source - camera.translation));
+        spot.translation = camera.transform_point(direction);
+        let Some(mut sink) = sink else { continue };
+        if let Some(offset) = offset {
+            // Si no se puede adelantar, arranca desde el principio y no pasa nada.
+            _ = sink.try_seek(offset.0);
+            commands.entity(entity).remove::<Offset>();
+        }
+        let gain = hum.clip.heard(camera.translation.distance(source)) * hum.level;
+        sink.set_volume(Volume::Linear(gain * even * master.0));
+        sink.set_speed(hum.pitch);
+        // Lo que no se oye no gasta procesador.
+        if gain < SILENCE && !sink.is_paused() {
+            sink.pause();
+        } else if gain >= SILENCE && sink.is_paused() {
+            sink.play();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sound_comes_from_its_side_and_is_as_loud_from_every_direction() {
+        for degrees in (0..360).step_by(15) {
+            let direction = Quat::from_rotation_y((degrees as f32).to_radians()) * Vec3::NEG_Z;
+            let (spot, even) = placement(direction * 120.0);
+            let [left, right] = speakers(spot).map(|volume| volume * even);
+            assert!((left.hypot(right) - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3);
+            if direction.x.abs() > 0.2 {
+                assert_eq!(right > left, direction.x > 0.0, "a {degrees}° suena del lado equivocado: {left} {right}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_distant_sound_is_late_and_faint() {
+        assert!(!has_arrived(12.4, 10.0, 850.0) && has_arrived(12.6, 10.0, 850.0));
+        assert!(Clip::Clang.heard(200.0) < 0.5 * Clip::Clang.heard(10.0));
+        // Lo que importa para jugar se oye a la distancia del Sherman lejano.
+        for clip in [Clip::Clang, Clip::Burst, Clip::Explosion] {
+            assert!(clip.heard(850.0) > 0.05, "{clip:?} no se oye de lejos");
+        }
+    }
+
+    #[test]
+    fn every_recording_exists() {
+        for recording in &RECORDINGS {
+            let near = (1..=recording.variants).map(|i| format!("{}_{i}.ogg", recording.file));
+            for file in near.chain(recording.far.then(|| format!("{}_far.ogg", recording.file))) {
+                let path = format!("{}/../../assets/audio/{file}", env!("CARGO_MANIFEST_DIR"));
+                assert!(std::path::Path::new(&path).exists(), "falta {file}");
+            }
+            assert_eq!(RECORDINGS.iter().filter(|other| other.clip == recording.clip).count(), 1);
+        }
+    }
+
+    #[test]
+    fn the_engine_goes_from_idle_to_full_without_a_dip() {
+        assert_eq!(engine_blend(600.0, PANZER_RPM), (1.0, 0.0));
+        assert!(engine_blend(2600.0, PANZER_RPM).1 > 0.99);
+        for rpm in (600..2600).step_by(50) {
+            let (idle, run) = engine_blend(rpm as f32, PANZER_RPM);
+            assert!((idle.hypot(run) - 1.0).abs() < 1e-3);
+        }
+    }
+}

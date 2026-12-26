@@ -213,3 +213,16 @@ fn fire_spreads_or_goes_out() {
     println!("{burned} se quemaron y {saved} se apagaron");
     assert!(burned > saved && saved > 40);
 }
+
+/// Sin una oruga, sin motor o sin conductor no se mueve; con la rejilla rota, sí.
+#[test]
+fn what_leaves_it_unable_to_drive() {
+    let armor = Armor::sherman();
+    for (i, component) in armor.components.iter().enumerate() {
+        let mut condition = Condition::new(&armor);
+        assert!(condition.can_drive(&armor));
+        condition.health[i] = 0.0;
+        let vital = ["conductor", "motor", "transmisión", "oruga izquierda", "oruga derecha"].contains(&component.name.as_str());
+        assert_eq!(condition.can_drive(&armor), !vital, "{}", component.name);
+    }
+}

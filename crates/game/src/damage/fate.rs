@@ -8,6 +8,7 @@ use bevy::{prelude::*, world_serialization::WorldAssetRoot};
 
 use super::{Damage, marks::Mark};
 use crate::{
+    audio::{Clip, Sound},
     camera::{self, Shake},
     noise,
     tank::TankModel,
@@ -38,6 +39,7 @@ impl Plugin for FatePlugin {
         app.add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| {
             commands.insert_resource(WreckModel(assets.load(GltfAssetLabel::Scene(0).from_asset("models/sherman_wreck.glb"))));
         })
+        .add_message::<Sound>()
         .add_systems(Update, (smolder, perish, char, fade_lights).after(camera::CameraSet));
     }
 }
@@ -62,6 +64,24 @@ impl Dying {
     pub fn new(fate: Fate) -> Self {
         let alight = if fate == Fate::CookOff { SIMMER + JETS } else { 0.0 };
         Self { fate, age: 0.0, blast: (fate == Fate::Explosion).then_some(0.0), alight, decided: false }
+    }
+
+    /// Fuerza de los chorros de pólvora encendida, de 0 a 1.
+    pub fn jets(&self) -> f32 {
+        let burning = self.age - SIMMER;
+        let going =
+            self.fate == Fate::CookOff && (0.0..JETS).contains(&burning) && self.blast.is_none_or(|blast| self.age < blast);
+        if going { (burning / 0.5).min(1.0) * ((JETS - burning) / 1.6).clamp(0.25, 1.0) } else { 0.0 }
+    }
+
+    /// Fuerza del incendio, de 0 a 1.
+    pub fn flames(&self) -> f32 {
+        let since = self.age - self.alight;
+        if self.fate == Fate::KnockedOut || since < 0.0 {
+            return 0.0;
+        }
+        let grow = if self.fate == Fate::Burn { (0.25 + since / 6.0).min(1.0) } else { 1.0 };
+        grow * (1.0 - since / BURN_OUT).max(0.0)
     }
 }
 
@@ -147,6 +167,7 @@ fn perish(
     mut dice: Local<Dice>,
     mut particles: ResMut<Particles>,
     mut shake: ResMut<Shake>,
+    mut sounds: MessageWriter<Sound>,
     wreck: Res<WreckModel>,
     camera: Single<&Transform, (With<Camera3d>, Without<Dying>)>,
     mut lights: Query<&mut PointLight>,
@@ -167,6 +188,7 @@ fn perish(
 
         if let Some(moment) = dying.blast.filter(|&moment| before <= moment && moment < age) {
             dying.alight = moment;
+            sounds.write(Sound::new(Clip::Explosion, place.translation + Vec3::Y));
             blast(&mut commands, &mut particles, dice, place.translation + Vec3::Y * 1.3);
             let distance = camera.translation.distance(place.translation);
             shake.0 = shake.0.max(0.45 * (1.0 - distance / 220.0).max(0.0));
@@ -242,6 +264,7 @@ fn perish(
                     ember(&mut particles, dice, opening, up * 14.0);
                 }
                 shake.0 = shake.0.max(0.03);
+                sounds.write(Sound::new(Clip::Pop, opening));
             }
         }
 
@@ -249,7 +272,7 @@ fn perish(
         let since = age - dying.alight;
         if since > 0.0 {
             let grow = if dying.fate == Fate::Burn { (0.25 + since / 6.0).min(1.0) } else { 1.0 };
-            let strength = grow * (1.0 - since / BURN_OUT).max(0.0);
+            let strength = dying.flames();
             for &source in openings.iter().take(2).chain([&deck]) {
                 for _ in 0..portion(26.0 * strength, dt, dice) {
                     let at = source + place.rotation * Vec3::new(dice.range(-0.45, 0.45), -0.1, dice.range(-0.45, 0.45));

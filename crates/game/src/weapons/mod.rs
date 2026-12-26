@@ -173,6 +173,8 @@ pub struct Fired {
     pub muzzle: Vec3,
     pub direction: Vec3,
     pub caliber: f32,
+    /// Qué munición del arma.
+    pub round: usize,
     pub carrier: Vec3,
 }
 
@@ -232,7 +234,13 @@ fn operate_guns(
             let shot = Shot::fire(round, muzzle.as_dvec3(), direction, carrier.as_dvec3());
             // El retroceso: el mismo impulso que se lleva el proyectil, al revés.
             forces.apply_linear_impulse_at_point(-axis * (round.mass * round.muzzle_velocity) as f32, muzzle);
-            fired.write(Fired { muzzle, direction: direction.as_vec3(), caliber: round.caliber as f32, carrier });
+            fired.write(Fired {
+                muzzle,
+                direction: direction.as_vec3(),
+                caliber: round.caliber as f32,
+                round: discharge.round,
+                carrier,
+            });
             commands.spawn(Projectile::new(owner, round, gun.penetrator(discharge.round), shot, discharge.tracer, dice.roll()));
         }
     }

@@ -14,15 +14,19 @@ use bevy::{
 };
 
 use crate::{
-    camera::{Follow, Orbit, REST_DISTANCE, REST_PITCH, yaw_behind},
+    ai::Patrol,
+    camera::{Follow, Orbit, REST_DISTANCE, REST_PITCH, Shake, yaw_behind},
     controls::Player,
+    mission::Objective,
     scatter::Clearings,
+    sight::Sight,
     tank::{self, TankModel, TankSpecs},
     terrain::{SUMMIT, Terrain},
+    weapons::{Projectile, effects::Particles},
 };
 
 /// (modelo, x, z, orientación del casco y de la torreta en grados)
-const TANKS: [(TankModel, f32, f32, f32, f32); 7] = [
+pub const TANKS: [(TankModel, f32, f32, f32, f32); 7] = [
     (TankModel::PanzerII, 0.0, 0.0, 14.0, -22.0),
     (TankModel::Sherman, 26.0, -62.0, 150.0, 18.0),
     (TankModel::Sherman, -34.0, -95.0, 70.0, 48.0),
@@ -33,6 +37,19 @@ const TANKS: [(TankModel, f32, f32, f32, f32); 7] = [
     // En la cima del djebel, a 850 m del punto de partida: un blanco para el tiro lejano (pedido de Emi).
     (TankModel::Sherman, SUMMIT.x, SUMMIT.y, 70.0, 35.0),
 ];
+
+/// Los que hay que dejar fuera de combate para ganar. El de la montaña es un extra.
+const OBJECTIVES: std::ops::RangeInclusive<usize> = 1..=4;
+/// Los que se mueven, y el radio de la zona que recorren, en metros.
+pub const PATROLS: [(usize, f32); 2] = [(2, 48.0), (3, 70.0)];
+
+/// Vuelve a empezar la partida.
+#[derive(Message)]
+pub struct Restart;
+
+/// Cuando se cambian los tanques de una partida por los de la siguiente.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Restarting;
 
 /// Los tanques de la escena, en el orden de `TANKS`: el primero es el del jugador.
 #[derive(Resource, Default)]
@@ -45,8 +62,34 @@ impl Plugin for WorldPlugin {
         app.init_resource::<Cast>()
             .insert_resource(GlobalAmbientLight::NONE)
             .insert_resource(DirectionalLightShadowMap { size: 4096 })
-            .add_systems(Startup, (spawn_sky_and_camera, spawn_tanks));
+            .add_systems(Startup, (spawn_sky_and_camera, spawn_tanks))
+            .add_systems(Update, (clear_field, spawn_tanks).chain().in_set(Restarting).run_if(on_message::<Restart>));
     }
+}
+
+/// Vista con la que empieza la partida: detrás del jugador.
+fn first_view() -> Orbit {
+    Orbit { yaw: yaw_behind(Quat::from_rotation_y(TANKS[0].3.to_radians())), pitch: REST_PITCH, distance: REST_DISTANCE }
+}
+
+/// Saca los tanques y lo que quedó de la partida anterior, y devuelve la cámara a su lugar.
+fn clear_field(
+    mut commands: Commands,
+    mut cast: ResMut<Cast>,
+    shots: Query<Entity, With<Projectile>>,
+    mut particles: ResMut<Particles>,
+    mut sight: ResMut<Sight>,
+    mut shake: ResMut<Shake>,
+    camera: Single<(&mut Orbit, &mut Follow, &mut Projection)>,
+) {
+    for entity in cast.0.drain(..).chain(&shots) {
+        commands.entity(entity).despawn();
+    }
+    *particles = Particles::default();
+    *shake = Shake::default();
+    let (mut orbit, mut follow, mut projection) = camera.into_inner();
+    (*orbit, *follow) = (first_view(), Follow::default());
+    sight.leave(&mut projection);
 }
 
 fn spawn_sky_and_camera(mut commands: Commands, mut mediums: ResMut<Assets<ScatteringMedium>>) {
@@ -67,7 +110,7 @@ fn spawn_sky_and_camera(mut commands: Commands, mut mediums: ResMut<Assets<Scatt
 
     commands.spawn((
         Camera3d::default(),
-        Orbit { yaw: yaw_behind(Quat::from_rotation_y(TANKS[0].3.to_radians())), pitch: REST_PITCH, distance: REST_DISTANCE },
+        first_view(),
         Follow::default(),
         AtmosphereSettings::default(),
         AtmosphereEnvironmentMapLight::default(),
@@ -100,6 +143,12 @@ fn spawn_tanks(
         let tank = tank::spawn(&mut commands, &assets, &specs, model, place, turret.to_radians());
         if index == 0 {
             commands.entity(tank).insert(Player);
+        }
+        if OBJECTIVES.contains(&index) {
+            commands.entity(tank).insert(Objective);
+        }
+        if let Some((_, radius)) = PATROLS.iter().find(|patrol| patrol.0 == index) {
+            commands.entity(tank).insert(Patrol::new(Vec2::new(x, z), *radius));
         }
         clearings.0.push((Vec2::new(x, z), 5.5));
         cast.0.push(tank);

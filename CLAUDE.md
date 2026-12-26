@@ -4,9 +4,9 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 5 hechas, y adelantadas** la barra de daño y la destrucción (fase 6) y el aspecto visual (fase 7). El
-Panzer II se maneja, dispara con balística real, **apunta por la mira TZF 4** y los Sherman reciben daño por zona, se incendian
-y explotan. Sigue la fase 6. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+**Estado: fases 0 a 6 hechas (la 6, a la espera de que Emi la pruebe), y adelantado** el aspecto visual (fase 7). Es la primera
+versión jugable: dos Sherman pasean y dos están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede
+empezar de nuevo. Sigue la fase 7. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -90,7 +90,7 @@ crates/armor/        Perforación, rebote, esquirlas, módulos y tripulación. S
 crates/game/         Bevy: vehículos, cámara, entrada, IA, terreno, efectos, HUD, audio.
 assets/data/         terrain.ron, tanks/*.ron, ammo/*.ron, armor/*.ron, graphics.ron
 assets/              models/, textures/, audio/, shaders/, CREDITS.md
-tools/blender/       Scripts que generan los modelos y exportan .glb
+tools/               Scripts que generan modelos (blender/), texturas (textures/) y sonidos (audio/)
 ```
 
 En `game`, un plugin de Bevy por sistema. La simulación corre en `FixedUpdate`; cámara, efectos e interfaz
@@ -105,7 +105,9 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # sin --view muestra lo que ve el jugador; repetible: --view objetivo,giro,inclinación,distancia (grados y metros; 0 = Panzer)
     # --drive acelerador,dirección,segundos maneja solo; --aim, --look y --fire apuntan y disparan; más opciones en capture.rs
     # --sight distancia mira por la TZF 4 (0 = distancia estimada)
-    # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación); --incoming le tira al jugador
+    # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación; objetivo 9 = los cuatro)
+    # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
+    # RUST_LOG=warn,tanquetta=debug lista cada sonido con su distancia, volumen y retardo
 cargo test --workspace                  # tests, incluye validación balística
 cargo clippy --workspace --all-targets -- -D warnings
 ```
@@ -319,8 +321,9 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Frenar | Flecha contraria a la marcha; si se mantiene, retrocede | Stick izquierdo, igual |
 | Cámara a su posición original | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
+| Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
 | Ayuda / formas de choque | H / F3 | – |
-| Liberar el mouse (y, más adelante, pausa) | Esc | Menú |
+| Liberar el mouse | Esc | – |
 
 La cámara en tercera persona **no tiene zoom**: el zoom es entrar a la mira, donde se ven solo los aparatos de puntería.
 La pausa llega con su fase. Se puede jugar entero sin mouse.
@@ -348,12 +351,17 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Sherman lejano (1, además de los 4):** en la cima del djebel, al noreste, a 850 m del arranque, para probar el tiro lejano
   (pedido de Emi). La cima está aplanada a propósito (`SUMMIT`).
 - **Montañas de alrededor:** son sólidas hasta 2.400 m (`horizon_collider`), así los tiros largos pegan. No se llega manejando.
-- **Sherman móviles (2):** recorren puntos elegidos al azar dentro de una zona, esquivando pendientes y obstáculos,
-  con pausas y cambios de velocidad. Una oruga rota los detiene. No disparan ni reaccionan.
+- **Sherman móviles (2)** (`ai.rs`): recorren puntos elegidos al azar dentro de una zona (`PATROLS`), esquivando pendientes, rocas
+  y tanques, con pausas y cambios de velocidad. Manejan con los mismos pedidos que el jugador. Los detiene una oruga cortada, el
+  motor o la transmisión rotos o el conductor herido. No disparan ni reaccionan.
+- **Victoria y reinicio** (`mission.rs`): cuentan los cuatro con `Objective`; el del djebel es un extra. Al caer el último, a los
+  4 s sale el cartel con tiempo, tiros y aciertos. `Restart` repone tanques, munición y cámara sin volver a cargar nada.
 - **Proyectil:** trazadora luminosa, estela tenue, impacto distinto en arena, roca y acero, rebotes visibles.
-- **Sonido** (prioridad alta): cada tanque es una fuente espacial con motor según régimen y chirrido de orugas según
+- **Sonido** (`audio.rs`, prioridad alta): cada tanque es una fuente espacial con motor según régimen y chirrido de orugas según
   velocidad; Panzer y Sherman suenan distinto. Disparos propios para cada munición de 2 cm y para la MG 34, vainas,
   cambio de cargador, impactos según material y explosión. **Retardo por distancia** a la velocidad del sonido.
+  Para que algo suene se escribe un mensaje `Sound`. Volúmenes y alcances están en `RECORDINGS` y son `ESTIMADOS`. Los motores
+  salen de grabaciones de un T-26 y de un M4 reales. Bevy invierte izquierda y derecha con fuentes muy cercanas: ver `placement`.
 
 ### Assets
 
@@ -379,6 +387,7 @@ python tools/textures/build_terrain.py DESCARGAS_POLY_HAVEN TRABAJO
 blender -b --factory-startup --python tools/blender/build_ammo_icons.py
 python tools/textures/build_hud_icons.py
 python tools/textures/build_sight.py
+python tools/audio/build_audio.py DESCARGAS_DE_SONIDO
 ```
 
 ## 10. Plan de trabajo
@@ -398,10 +407,10 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* los tests cubren cada zona del Sherman con cada munición.
 - [x] **Fase 5. Mira TZF 4.** Vista óptica, retícula, distancia, paralaje. Aprobada por Emi.
       *Listo cuando:* con la distancia correcta se le pega a un Sherman quieto a 800 m.
-- [ ] **Fase 6. Sherman y barra de daño.** 2 quietos y 2 en recorrido aleatorio, integridad, barra, explosión, sonidos
+- [x] **Fase 6. Sherman y barra de daño.** 2 quietos y 2 en recorrido aleatorio, integridad, barra, explosión, sonidos
       básicos, victoria y reinicio.
-      *Listo cuando:* se pueden destruir los 4 de principio a fin. **Primera versión jugable.** *Adelantado:* integridad, barra,
-      incendio, cook-off y explosión. Faltan el movimiento, los sonidos, la victoria y el reinicio.
+      *Listo cuando:* se pueden destruir los 4 de principio a fin. **Primera versión jugable.**
+      Falta que Emi la pruebe, sobre todo el sonido, que no se puede revisar con capturas.
 - [ ] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos. *Adelantada:* modelos, pintura, suelo,
       rocas y arbustos ya están. Faltan huellas, niveles de detalle de los tanques y chumberas.
 - [ ] **Fase 8. Efectos, sonido y rendimiento.** Polvo, humo, fuego, audio, perfiles gráficos y DLSS opcional.
