@@ -57,6 +57,8 @@
         pivot: (-0.156, 1.358, -0.146),
         traverse_speed: 12, // a manivela, ESTIMADO
         elevation_speed: 8, // ESTIMADO
+        // Ayuda de juego, no histórica: la torreta real giraba con el casco y había que corregirla a manivela.
+        holds_aim: true,
         elevation: (-9.5, 20.0),
         shape: (x: (-0.66, 0.66), profile: [(0.03, -0.85), (0.35, -0.83), (0.55, -0.40), (0.58, 0.50), (0.35, 0.58), (0.03, 0.62)]),
         // Respecto del eje de la torreta.

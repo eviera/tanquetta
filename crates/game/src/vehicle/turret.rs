@@ -17,6 +17,8 @@ pub struct Turret {
     pub superelevation: f32,
     /// `yaw` y `pitch` en el paso anterior de la simulación.
     previous: (f32, f32),
+    /// Orientación del casco en el paso anterior.
+    hull: Option<Quat>,
 }
 
 impl Turret {
@@ -69,6 +71,12 @@ pub fn aim_turrets(time: Res<Time>, mut tanks: Query<(&Tank, &Position, &Rotatio
     for (Tank(spec), position, rotation, mut turret) in &mut tanks {
         let ficha = &spec.turret;
         turret.previous = (turret.yaw, turret.pitch);
+        let hull = turret.hull.replace(rotation.0).unwrap_or(rotation.0);
+        if ficha.holds_aim {
+            // Descuenta lo que giró el casco sobre su propio eje vertical.
+            let turned = hull.inverse() * rotation.0;
+            turret.yaw = wrap_angle(turret.yaw - 2.0 * f32::atan2(turned.y, turned.w));
+        }
         let Some(target) = turret.target else { continue };
         let pivot = Vec3::from(ficha.pivot) + Vec3::Y * ficha.gun_pivot.1;
         let offset = target - (position.0 + rotation.0 * pivot);

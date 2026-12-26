@@ -206,3 +206,29 @@ fn passing_over_a_round_does_not_unload_the_gun() {
     assert_eq!((armament.slot(), armament.cannon.selected()), (2, 2));
     assert!(armament.cannon.progress().is_some());
 }
+
+/// Girando a fondo, mucho más rápido que la manivela, la torreta no se va con el casco.
+#[test]
+fn the_turret_holds_its_aim_when_the_hull_turns() {
+    let mut range = Range::new(400.0, 0.0);
+    let target = Vec3::new(0.0, 2.0, -400.0);
+    range.app.world_mut().get_mut::<Turret>(range.tank).unwrap().target = Some(target);
+    range.run(2.0);
+    let heading = |range: &Range| range.app.world().get::<Rotation>(range.tank).unwrap().0 * Vec3::NEG_Z;
+    let before = heading(&range);
+    *range.app.world_mut().get_mut::<Driver>(range.tank).unwrap() = Driver { throttle: 0.0, steer: 1.0 };
+    let mut worst = 0.0f32;
+    for _ in 0..(2.0 * TICK_RATE) as usize {
+        range.app.update();
+        let world = range.app.world();
+        let Tank(spec) = world.get::<Tank>(range.tank).unwrap();
+        let place = Transform::from_translation(world.get::<Position>(range.tank).unwrap().0)
+            .with_rotation(world.get::<Rotation>(range.tank).unwrap().0);
+        let [(muzzle, axis), _] = muzzles(spec, world.get::<Turret>(range.tank).unwrap(), place);
+        let wanted = target - muzzle;
+        worst = worst.max(axis.xz().angle_to(wanted.xz()).abs().to_degrees());
+    }
+    let turned = heading(&range).angle_between(before).to_degrees();
+    println!("el casco giró {turned:.0}° y el cañón se apartó {worst:.2}°");
+    assert!(turned > 40.0 && worst < 0.05);
+}

@@ -275,6 +275,9 @@ escala se verifica con fotos o manuales antes de la fase 5.
 2,5 aumentos es lo histórico, pero es poco zoom. Si no alcanza para apuntar lejos, se agrega un nivel extra
 opcional que no sea el predeterminado.
 
+**Torreta fija al doblar:** aunque el casco gire, sigue apuntando al mismo lugar. Es una ayuda de juego pedida por Emi, no
+histórica (`holds_aim` en la ficha). Para llegar a un blanco nuevo sí gira a su velocidad real.
+
 **Límites y stick:** la mira no pasa de la elevación real del cañón respecto del casco (`elevation` en la ficha de cada tanque).
 El stick derecho ignora el desvío vertical al barrer de costado, y sube y baja más lento: pedido de Emi, `look_stick`.
 

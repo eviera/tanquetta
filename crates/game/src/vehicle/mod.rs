@@ -26,7 +26,12 @@ pub struct VehiclePlugin;
 impl Plugin for VehiclePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Soil::load())
-            .add_systems(FixedUpdate, (dynamics::drive_tanks, turret::aim_turrets, turret::move_turret_colliders).chain());
+            .add_systems(FixedUpdate, dynamics::drive_tanks)
+            // Después de mover los cuerpos: si no, al doblar la torreta corrige siempre con un paso de atraso.
+            .add_systems(
+                FixedPostUpdate,
+                (turret::aim_turrets, turret::move_turret_colliders).chain().after(PhysicsSystems::Last),
+            );
     }
 }
 

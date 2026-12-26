@@ -42,14 +42,10 @@ Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista
 Ver las formas de choque: F3";
 
-/// Imagen, nombre y descripción de cada recuadro, en el orden de `Armament`.
-const SLOTS: [(&str, &str, &str); 4] = [
-    ("pzgr_39", "Pzgr. 39", "perforante"),
-    ("pzgr_40", "Pzgr. 40", "tungsteno"),
-    ("sprgr_39", "Sprgr. 39", "explosiva"),
-    ("mg_34", "MG 34", "ametralladora"),
-];
-const SLOT: Vec2 = Vec2::new(166.0, 98.0);
+/// Imagen y nombre de cada recuadro, en el orden de `Armament`.
+const SLOTS: [(&str, &str); 4] =
+    [("pzgr_39", "Pzgr. 39"), ("pzgr_40", "Pzgr. 40"), ("sprgr_39", "Sprgr. 39"), ("mg_34", "MG 34")];
+const SLOT: Vec2 = Vec2::new(111.0, 65.0);
 
 const MARKER_SIZE: f32 = 16.0;
 const CROSSHAIR_SIZE: f32 = 5.0;
@@ -167,7 +163,7 @@ fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
     let picture = |file: String| {
         (
             ImageNode::new(assets.load(file)),
-            Node { position_type: PositionType::Absolute, left: px(7), top: px(4), width: px(152), height: px(57), ..default() },
+            Node { position_type: PositionType::Absolute, left: px(5), top: px(3), width: px(101), height: px(38), ..default() },
         )
     };
     commands
@@ -176,11 +172,11 @@ fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
             width: percent(100),
             bottom: px(14),
             justify_content: JustifyContent::Center,
-            column_gap: px(8),
+            column_gap: px(6),
             ..default()
         })
         .with_children(|row| {
-            for (i, (file, name, kind)) in SLOTS.into_iter().enumerate() {
+            for (i, (file, name)) in SLOTS.into_iter().enumerate() {
                 row.spawn((
                     Slot(i),
                     Node {
@@ -188,7 +184,7 @@ fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
                         width: px(SLOT.x + 4.0),
                         height: px(SLOT.y + 4.0),
                         border: UiRect::all(px(2)),
-                        border_radius: BorderRadius::all(px(6)),
+                        border_radius: BorderRadius::all(px(4)),
                         overflow: Overflow::clip(),
                         ..default()
                     },
@@ -206,24 +202,19 @@ fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
                     .with_child(picture(format!("textures/hud/{file}.png")));
                     slot.spawn((
                         Text::new((i + 1).to_string()),
-                        text(12.0, 0.7),
-                        Node { position_type: PositionType::Absolute, left: px(7), top: px(4), ..default() },
+                        text(10.0, 0.7),
+                        Node { position_type: PositionType::Absolute, left: px(5), top: px(2), ..default() },
                     ));
                     slot.spawn((
                         Text::new(name),
-                        text(13.0, 0.95),
-                        Node { position_type: PositionType::Absolute, left: px(8), bottom: px(18), ..default() },
-                    ));
-                    slot.spawn((
-                        Text::new(kind),
-                        text(11.0, 0.65),
-                        Node { position_type: PositionType::Absolute, left: px(8), bottom: px(4), ..default() },
+                        text(11.0, 0.95),
+                        Node { position_type: PositionType::Absolute, left: px(6), bottom: px(5), ..default() },
                     ));
                     slot.spawn((
                         SlotCount(i),
                         Text::default(),
-                        text(15.0, 0.95),
-                        Node { position_type: PositionType::Absolute, right: px(8), bottom: px(9), ..default() },
+                        text(11.0, 0.95),
+                        Node { position_type: PositionType::Absolute, right: px(6), bottom: px(5), ..default() },
                     ));
                 });
             }

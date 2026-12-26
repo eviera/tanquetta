@@ -84,6 +84,9 @@ pub struct TurretSpec {
     /// Grados por segundo.
     pub traverse_speed: f32,
     pub elevation_speed: f32,
+    /// Si al doblar el tanque la torreta sigue apuntando al mismo lugar, sin gastar su velocidad de giro.
+    #[serde(default)]
+    pub holds_aim: bool,
     /// Grados: mínima y máxima.
     pub elevation: (f32, f32),
     pub shape: Prism,

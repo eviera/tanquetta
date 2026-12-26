@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use crate::vehicle::{
     Tank, Turret,
     spec::TankSpec,
-    turret::{aim_turrets, gun_pose, move_turret_colliders},
+    turret::{aim_turrets, gun_pose},
 };
 use gun::Gun;
 pub use projectile::{Impact, Projectile, Surface};
@@ -27,13 +27,12 @@ pub struct WeaponsPlugin;
 
 impl Plugin for WeaponsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Weather>().init_resource::<Dice>().add_message::<Fired>().add_message::<Impact>().add_systems(
-            FixedUpdate,
-            (
-                lay_guns.before(aim_turrets),
-                (operate_guns, projectile::fly).chain().after(aim_turrets).after(move_turret_colliders),
-            ),
-        );
+        app.init_resource::<Weather>()
+            .init_resource::<Dice>()
+            .add_message::<Fired>()
+            .add_message::<Impact>()
+            .add_systems(FixedUpdate, (operate_guns, projectile::fly).chain())
+            .add_systems(FixedPostUpdate, lay_guns.after(PhysicsSystems::Last).before(aim_turrets));
     }
 }
 
