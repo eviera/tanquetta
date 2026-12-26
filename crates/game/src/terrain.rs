@@ -1,5 +1,6 @@
 //! Terreno: mapa de alturas de 2 × 2 km, malla por parcelas con niveles de detalle y horizonte lejano.
 
+use avian3d::prelude::Collider;
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::VisibilityRange,
@@ -101,6 +102,12 @@ impl Terrain {
     pub fn resting_transform(&self, x: f32, z: f32, yaw: f32, reach: f32) -> Transform {
         let tilt = Quat::from_rotation_arc(Vec3::Y, self.normal(x, z, reach));
         Transform::from_xyz(x, self.height(x, z), z).with_rotation(tilt * Quat::from_rotation_y(yaw))
+    }
+
+    /// Superficie sólida, con la misma resolución que la malla que se ve de cerca.
+    pub fn collider(&self) -> Collider {
+        let rows = (0..SAMPLES).map(|col| (0..SAMPLES).map(|row| self.sample(col, row)).collect()).collect();
+        Collider::heightfield(rows, Vec3::new(SIZE, 1.0, SIZE))
     }
 
     /// Malla de una parcela tomando una de cada `stride` muestras. El borde baja como un faldón para tapar

@@ -1,0 +1,77 @@
+// Panzer II Ausf. C. Metros, kilogramos, segundos; ángulos en grados; blindaje en milímetros.
+// Ejes: x a la derecha, y arriba, z hacia atrás. Origen en el suelo y en el centro del casco.
+//
+// Fuentes:
+//   [1] https://en.wikipedia.org/wiki/Panzer_II (8,9 t; HL 62 TRM de 140 CV a 2600 rpm)
+//   [2] https://www.historyofwar.org/articles/weapons_panzer_II_ausf_A_B_C.html (40 km/h)
+//   [3] https://ww2-weapons.com/panzer-ii (chapas adicionales de 20 mm adelante desde mayo de 1940)
+//   [4] https://tank-afv.com/ww2/germany/Panzer-II.php (blindaje base de 14,5 mm)
+//   Medidas y posiciones de las ruedas: tomadas del modelo 3D, que coincide con las reales a menos del 1 %.
+(
+    name: "Panzer II Ausf. C",
+    mass: 8900, // [1]
+    center_of_mass: (0.82, 0.0), // (y, z) ESTIMADO
+    // Caja maciza equivalente para repartir la masa (ancho, alto, largo). ESTIMADO
+    inertia_box: (1.9, 1.5, 4.3),
+
+    track: (
+        center_x: 0.965,
+        contact_length: 2.5,
+        mass: 400, // por oruga, con ruedas. ESTIMADO
+        wheels_z: [-1.218, -0.604, 0.010, 0.624, 1.266],
+        wheel_radius: 0.34,
+        // (y, z, radio exterior de la oruga, radio de la rueda)
+        sprocket: (0.618, -1.856, 0.43, 0.40),
+        idler: (0.548, 1.946, 0.35, 0.32),
+    ),
+    // Ballestas: cuánto ceden con el tanque quieto y hasta dónde suben. ESTIMADO
+    suspension: (static_deflection: 0.11, bump_travel: 0.13, damping_ratio: 0.28),
+
+    engine: (
+        // (rpm, N·m). El último punto da los 140 CV a 2600 rpm [1]; el resto de la curva es ESTIMADO.
+        torque: [(500, 300), (1000, 380), (1600, 415), (2100, 405), (2600, 378)],
+        idle_rpm: 600,
+        max_rpm: 2600,
+        inertia: 0.3, // kg·m², ESTIMADO
+        drag_torque: 70, // freno motor a máximas rpm, ESTIMADO
+    ),
+    gearbox: (
+        // Velocidad de cada marcha a máximas rpm, en km/h. Seis adelante y una atrás; 40 km/h es la máxima [2].
+        // El escalonamiento es ESTIMADO.
+        forward: [5.0, 9.5, 15.5, 22.5, 31.0, 40.0],
+        reverse: 6.5,
+        shift_time: 0.45,
+        efficiency: 0.80,
+    ),
+    // Fuerza máxima de frenado por oruga, en newtons. ESTIMADO: unos 6 m/s² de frenada.
+    brake_force: 26000,
+    // Giro que busca el conductor: máximo en grados/s y aceleración lateral que se anima a tomar, en m/s². ESTIMADO
+    steering: (max_yaw_rate: 45, max_lateral_acceleration: 3.5),
+
+    turret: (
+        pivot: (-0.156, 1.358, -0.146),
+        traverse_speed: 12, // a manivela, ESTIMADO
+        elevation_speed: 8, // ESTIMADO
+        elevation: (-9.5, 20.0),
+        shape: (x: (-0.66, 0.66), profile: [(0.03, -0.85), (0.35, -0.83), (0.55, -0.40), (0.58, 0.50), (0.35, 0.58), (0.03, 0.62)]),
+        // Respecto del eje de la torreta.
+        gun_pivot: (0.0, 0.262, -0.728),
+        // (x, largo, radio), respecto del eje de elevación.
+        barrel: (-0.25, 1.01, 0.035),
+    ),
+
+    // Formas de choque del casco: prismas convexos con un perfil (y, z) y un ancho (desde x, hasta x).
+    hull: [
+        // Casco entre las orugas
+        (x: (-0.70, 0.70), profile: [(0.36, -1.90), (0.55, -2.20), (0.85, -2.38), (1.05, -2.18), (1.05, 2.20), (0.85, 2.20), (0.45, 2.03), (0.36, 1.60)]),
+        // Guardabarros
+        (x: (-1.12, 1.12), profile: [(0.99, -2.12), (1.08, -2.10), (1.08, 2.15), (0.95, 2.28)]),
+        // Superestructura y motor
+        (x: (-0.93, 0.93), profile: [(1.05, -1.90), (1.22, -1.30), (1.37, -1.24), (1.37, 0.65), (1.20, 1.95), (1.05, 2.15)]),
+    ],
+    // Orugas, un poco más chicas que las reales y sin rozamiento: el agarre lo resuelve la suspensión y esto es el tope.
+    tracks: [
+        (x: (-1.11, -0.82), profile: [(0.16, -1.20), (0.16, 1.30), (0.30, 1.85), (0.56, 2.20), (0.88, 2.05), (0.97, 1.80), (0.99, -1.70), (0.88, -2.05), (0.60, -2.20), (0.32, -2.02)]),
+        (x: (0.82, 1.11), profile: [(0.16, -1.20), (0.16, 1.30), (0.30, 1.85), (0.56, 2.20), (0.88, 2.05), (0.97, 1.80), (0.99, -1.70), (0.88, -2.05), (0.60, -2.20), (0.32, -2.02)]),
+    ],
+)

@@ -1,0 +1,12 @@
+// Cómo agarra el suelo. Valores ESTIMADOS para arena firme de llanura desértica, elegidos para que el Panzer II
+// suba unos 30°, la pendiente máxima que se suele citar para tanques de la época (sin fuente primaria).
+(
+    // Fricción máxima entre oruga y suelo, a lo largo y de costado.
+    grip: 0.72,
+    side_grip: 0.58,
+    // Cuánto se tiene que deformar la arena, en metros, para dar casi todo su agarre (modelo de Janosi y Hanamoto).
+    shear_length: 0.025,
+    // Resistencia al avance, como fracción del peso, y cuánto crece por cada m/s.
+    rolling_resistance: 0.055,
+    rolling_resistance_per_speed: 0.004,
+)

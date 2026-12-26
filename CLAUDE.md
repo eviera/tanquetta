@@ -4,9 +4,9 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fase 0 cerrada y aspecto visual adelantado** (parte de la fase 7), a pedido de Emi. Hay un visor con los
-tanques definitivos en el desierto; todavía no se maneja ni se dispara. Sigue la fase 1, cuando Emi apruebe el aspecto.
-Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+**Estado: fases 0 y 2 hechas, y aspecto visual adelantado** (parte de la fase 7). El Panzer II se maneja por el desierto
+con físicas y choques; todavía no dispara. Emi pidió hacer el manejo antes que la balística. Sigue la fase 1, cuando Emi
+apruebe el manejo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -21,10 +21,12 @@ Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 - Todo asset externo se registra en `assets/CREDITS.md` (origen, autor, licencia). Solo CC0 o CC-BY.
 - Nada específico de una plataforma sin alternativa en la otra. Lo exclusivo de NVIDIA va detrás de una feature.
 - Bevy cambia mucho entre versiones: consultar docs.rs o los ejemplos del tag `v0.20.1`, no la memoria.
+- **Por ahora se trabaja solo para la Mac.** La revisión automática en Windows está en pausa hasta que Emi la pida; igual
+  se evita escribir código que no pueda funcionar allá.
 
 ## 2. Alcance de la primera demo
 
-El jugador maneja un **Panzer II Ausf. F** del Afrika Korps contra **4 Sherman M4A1** estadounidenses
+El jugador maneja un **Panzer II Ausf. C** del Afrika Korps contra **4 Sherman M4A1** estadounidenses
 (2 fijos y 2 en movimiento) en un desierto del norte de África.
 
 **En esta demo solo dispara el Panzer II.** Los Sherman son blancos: 2 quietos y 2 que se mueven por el terreno
@@ -57,7 +59,7 @@ que el cruce es verosímil. En esa fecha el Panzer II ya era un vehículo de rec
 | Motor | **Bevy 0.20.1** | Metal en Mac, Vulkan/DX12 en Windows. PBR, atmósfera, niebla volumétrica, TAA, SSAO y sombras de contacto incluidos |
 | Física de vehículos | **avian3d 0.8** | Nativo de ECS, soporta Bevy 0.20. Colisiones y consultas de rayos |
 | Balística y blindaje | **Crates propios, sin Bevy** | Es el corazón del juego: `f64`, determinista, testeable sin abrir una ventana |
-| Entrada | **bevy_enhanced_input 0.27** | Acciones abstractas: teclado, mouse y control comparten la misma lógica |
+| Entrada | La de Bevy | Toda la asignación de botones está en `controls.rs`; con tan pocas acciones no hace falta otro plugin |
 | Partículas | **bevy_hanabi 0.20** | Polvo, humo, fogonazos y chispas en GPU |
 | Audio | `bevy_audio` (incluido) | Alcanza para la demo; `bevy_kira_audio` 0.27 si se queda corto |
 | Depuración | **bevy_egui 0.43**, solo en desarrollo | Paneles de trayectoria, blindaje y rendimiento |
@@ -77,8 +79,8 @@ chico). `bevy_rapier3d` 0.37 es el plan B si Avian falla con las orugas.
 
 Objetivos de rendimiento (a confirmar midiendo): Mac 60 fps en `alto` con escala de render ajustable;
 RTX 3090 a 1440p, 100 fps o más en `ultra`. Medido en la Mac con la escena
-actual, en ventana a 2704 × 1634: entre 66 y 90 fps según la vista. **Desde la Mac no se puede probar la 3090:** el CI verifica
-que compile en Windows, pero rendimiento y aspecto los tiene que confirmar Emi en su PC.
+actual, en ventana a 2704 × 1634: entre 66 y 90 fps según la vista. **Desde la Mac no se puede probar la 3090:** cuando
+se retome Windows, el CI verifica que compile, pero rendimiento y aspecto los tiene que confirmar Emi en su PC.
 
 ## 4. Estructura prevista
 
@@ -86,7 +88,7 @@ que compile en Windows, pero rendimiento y aspecto los tiene que confirmar Emi e
 crates/ballistics/   Trayectorias, atmósfera, arrastre, tablas de tiro. Sin Bevy.
 crates/armor/        Perforación, rebote, esquirlas, módulos y tripulación. Sin Bevy.
 crates/game/         Bevy: vehículos, cámara, entrada, IA, terreno, efectos, HUD, audio.
-assets/data/         tanks/*.ron, ammo/*.ron, controls.ron, graphics.ron
+assets/data/         terrain.ron, tanks/*.ron, ammo/*.ron, graphics.ron
 assets/              models/, textures/, audio/, shaders/, CREDITS.md
 tools/blender/       Scripts que generan los modelos y exportan .glb
 ```
@@ -100,26 +102,29 @@ Comandos (válidos a partir de la fase 0):
 cargo run -p game --features dev        # desarrollo, compila más rápido
 cargo run -p game --release             # jugar
 cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
-    # opcional, repetible: --view objetivo,giro,inclinación,distancia   (grados y metros; 0 = Panzer)
+    # sin --view muestra lo que ve el jugador; repetible: --view objetivo,giro,inclinación,distancia (grados y metros; 0 = Panzer)
+    # --drive acelerador,dirección,segundos maneja solo; más opciones en capture.rs
 cargo test --workspace                  # tests, incluye validación balística
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 ## 5. Datos históricos
 
-### Panzer II Ausf. F (jugador)
+### Panzer II Ausf. C (jugador)
 
-9,5 t · 4,81 × 2,28 × 2,15 m · Maybach HL62 de 140 CV · 40 km/h en ruta · 3 tripulantes (comandante-artillero,
-conductor, cargador-radioperador) · 5 ruedas por lado con ballestas · ruedas motrices adelante.
+8,9 t · Maybach HL62 de 140 CV · 40 km/h en ruta · caja de 6 marchas adelante y 1 atrás · 3 tripulantes
+(comandante-artillero, conductor, cargador-radioperador) · 5 ruedas por lado con ballestas · ruedas motrices adelante.
 
 | Blindaje (mm) | Frente | Costado | Atrás | Techo / piso |
 |---|---|---|---|---|
-| Torreta | 30 | 15 | 15 | 10 |
-| Superestructura | 30 | 15 | 15 | 15 |
-| Casco | 35 | 15 | 15 | 5 |
-| Mantelete | 35 | – | – | – |
+| Torreta | 14,5 + 20 | 14,5 | 14,5 | 10 |
+| Superestructura | 14,5 + 20 | 14,5 | 14,5 | 10 |
+| Casco | 14,5 + 20 | 14,5 | 14,5 | 10 |
+| Mantelete `ESTIMADO` | 14,5 | – | – | – |
 
-Hay fuentes que dan 20 mm de costado; usamos 15 mm. Los ángulos de cada placa se definen al modelar.
+Los 20 mm son las chapas atornilladas al frente desde mayo de 1940, que llevó cerca del 70 % de los tanques; nuestro
+modelo las tiene. Son **dos placas**, no una de 34,5 mm: tratarlas por separado en la fase 4. Las fuentes dan entre 13 y
+14,5 mm de base y no coinciden en techo y piso. Los ángulos de cada placa se definen al modelar el blindaje.
 
 - **Cañón 2 cm KwK 30 L/55:** automático, **cargadores de 10 tiros**, unos 280 tiros/min, 180 proyectiles.
   Elevación de −9,5° a +20°.
@@ -277,11 +282,15 @@ opcional que no sea el predeterminado.
 | Mira con zoom | Clic derecho (mantener) o Q (alternar) | LT (mantener) |
 | Elegir munición | 1 Pzgr. 39 · 2 Pzgr. 40 · 3 Sprgr. | LB (siguiente) o cruceta ← → |
 | Recargar | R | X |
-| Distancia de la mira | Rueda, o Z / X | Cruceta ↑ ↓ |
+| Distancia de la mira (solo con la mira puesta) | Rueda, o Z / X | Cruceta ↑ ↓ |
+| Frenar | Shift izquierdo | B |
 | Cámara atrás del tanque | C | R3 |
-| Pausa | Esc | Menú |
+| Alejar y acercar la cámara | Rueda | Cruceta ↑ ↓ |
+| Enderezar el tanque | Retroceso | Vista |
+| Ayuda / formas de choque | H / F3 | – |
+| Liberar el mouse (y, más adelante, pausa) | Esc | Menú |
 
-Se puede jugar entero sin mouse. Hay una alternativa `wasd` en `controls.ron` que maneja con W A S D. No usar
+Por ahora funcionan manejo, freno, cámara y ayuda; el resto llega con cada fase. Se puede jugar entero sin mouse. No usar
 Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ## 9. Mundo, enemigos y presentación
@@ -289,8 +298,13 @@ Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Terreno:** 2 × 2 km con mapa de alturas, llanura, dunas bajas, wadis y un djebel rocoso. Las ondulaciones son
   parte del juego: tienen que permitir acercarse a menos de 250 m sin ser visto. Arena, grava y roca se mezclan
   según pendiente; matorral, piedras y chumberas instanciados.
-- **Suspensión:** un rayo por rueda con resorte y amortiguador; tracción por oruga según el suelo; giro
-  diferencial. Oruga animada, polvo y huellas.
+- **Movimiento** (`vehicle/`, a 120 pasos por segundo): todo sale de fuerzas, nada está guionado. Resorte y amortiguador por
+  rueda; el agarre depende de cuánto se deforma la arena bajo cada rueda (Janosi-Hanamoto); motor con curva de par y caja
+  automática; se dobla soltando y frenando la oruga de adentro, así que **doblar cuesta velocidad** y no gira en el lugar
+  con las orugas opuestas. La inclinación, el cabeceo y la pendiente máxima (unos 30°) son consecuencia de eso.
+- **Choques:** casco, orugas, torreta y cañón son sólidos, igual que las rocas, los tanques y la carcasa. Las piedras
+  chicas no frenan y los arbustos se aplastan. El daño por choque queda para más adelante.
+- Faltan polvo y huellas.
 - **Sherman fijos (2):** quietos, con el motor en marcha.
 - **Sherman móviles (2):** recorren puntos elegidos al azar dentro de una zona, esquivando pendientes y obstáculos,
   con pausas y cambios de velocidad. Una oruga rota los detiene. No disparan ni reaccionan.
@@ -305,12 +319,11 @@ Los tanques salen de modelos CC-BY de Sketchfab, separados en piezas y repintado
 suelos son CC0 de Poly Haven. Los sonidos, CC0 o CC-BY. No usar modelos extraídos de otros juegos, aunque digan CC-BY.
 Marcas: cruz alemana y palmera del DAK **sin la esvástica**; estrella estadounidense en los Sherman.
 
-- **Panzer II:** el modelo es un **Ausf. C** (escotilla partida, sin cúpula), no un Ausf. F. También sirvió en el Afrika
-  Korps. Los datos de la sección 5 siguen siendo los del F: decidir con Emi cuál de los dos manda antes de la fase 4.
+- **Panzer II:** Ausf. C, con escotilla partida, sin cúpula y con las chapas frontales agregadas.
 - **Sherman:** es un M4A1E9, de casco fundido como el M4A1. Se le plegaron los faldones de posguerra. Hay una carcasa
   quemada aparte para cuando explota.
 - **Piezas de cada `.glb`:** `Hull`, `Turret`, `Gun` (hija de `Turret`), `Sprocket_L/R`, `Idler_L/R`, `Wheel_L0…/R0…`,
-  `Track_L/R`, cada una con su eje de giro. Frente hacia −Z, origen en el suelo.
+  `Track_L/R` (vacío, con los eslabones `Link_L_000…` como hijos), cada una con su eje de giro. Frente hacia −Z, origen en el suelo.
 - **Texturas:** KTX2 con mipmaps, fuera del `.glb`, porque Bevy no lee `KHR_texture_basisu`. `tank.rs` las asigna por
   nombre de material: `_color`, `_normal` y `_orm` (oclusión, rugosidad, metal).
 
@@ -332,8 +345,8 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* la misma escena abre en las dos máquinas y se leen los sticks y gatillos.
 - [ ] **Fase 1. Balística.** Crate `ballistics`, datos de munición y tablas de tiro.
       *Listo cuando:* los tests reproducen la sección 6 con error menor al 3 %.
-- [ ] **Fase 2. Manejo y cámara.** Panzer de cajas con suspensión, orugas, torreta, cámara y controles.
-      *Listo cuando:* se maneja bien por terreno irregular con teclado y con control.
+- [x] **Fase 2. Manejo y cámara.** Suspensión, orugas animadas, torreta, cámara, controles y choques. *Hecha antes que la 1.*
+      *Listo cuando:* se maneja bien por terreno irregular con teclado y con control. **Falta que Emi lo pruebe.**
 - [ ] **Fase 3. Disparo.** Cañón, MG 34, cargadores, trazadoras e impactos.
       *Listo cuando:* se ve la parábola del proyectil y pega donde predice la tabla de tiro.
 - [ ] **Fase 4. Blindaje y daño.** Crate `armor`, mallas de blindaje, módulos, tripulación y HUD.
@@ -344,7 +357,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       básicos, victoria y reinicio.
       *Listo cuando:* se pueden destruir los 4 de principio a fin. **Primera versión jugable.**
 - [ ] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos. *Adelantada:* modelos, pintura, suelo,
-      rocas y arbustos ya están. Faltan huellas, orugas animadas, niveles de detalle de los tanques y chumberas.
+      rocas y arbustos ya están. Faltan huellas, niveles de detalle de los tanques y chumberas.
 - [ ] **Fase 8. Efectos, sonido y rendimiento.** Polvo, humo, fuego, audio, perfiles gráficos y DLSS opcional.
       *Listo cuando:* cumple los objetivos de rendimiento en las dos máquinas.
 
@@ -355,7 +368,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 | Control de Xbox en macOS: hay reportes de botones y gatillos mal mapeados | Se prueba en la fase 0. Plan B: el framework GameController de Apple |
 | Los tanques tienen mucho detalle (240.000 a 365.000 triángulos) y no hay niveles de detalle | Medir en las dos máquinas. Si no alcanza, simplificar primero las orugas |
 | Destruir un Sherman con 2 cm resulta lento o frustrante | Se ajusta el reparto de integridad en la fase 6, no la perforación |
-| Diferencias entre Metal y Vulkan/DX12 | CI en las dos plataformas y prueba en la PC al cerrar cada fase |
+| Diferencias entre Metal y Vulkan/DX12 | Al retomar Windows: CI en las dos plataformas y prueba en la PC al cerrar cada fase |
 | Bevy y sus plugins cambian de API | Versiones fijas y `Cargo.lock` en el repo. No se actualiza en medio de una fase |
 
 ## 12. Verificación
@@ -367,8 +380,9 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 
 ## 13. Fuentes
 
-- Panzer II Ausf. F: <https://www.historyofwar.org/articles/weapons_panzer_II_ausf_F.html> y
-  <https://en.wikipedia.org/wiki/Panzer_II>
+- Panzer II Ausf. C: <https://www.historyofwar.org/articles/weapons_panzer_II_ausf_A_B_C.html>,
+  <https://en.wikipedia.org/wiki/Panzer_II>, <https://tank-afv.com/ww2/germany/Panzer-II.php>,
+  <https://ww2-weapons.com/panzer-ii> (chapas agregadas) y <https://ww2db.com/vehicle_spec.php?q=c257> (techo y piso)
 - KwK 30, munición y perforación: <https://en.wikipedia.org/wiki/2_cm_KwK_30>
 - Miras alemanas (TM-E 30-451, 1945): <https://lonesentry.com/blog/german-tank-and-armored-car-sights.html>
 - Sherman M4A1: <https://afvdatabase.com/usa/m4sherman.html>

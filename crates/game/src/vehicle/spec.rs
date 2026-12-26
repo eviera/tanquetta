@@ -1,0 +1,176 @@
+//! Fichas de los tanques y del suelo, leídas de `assets/data`.
+
+use avian3d::prelude::*;
+use bevy::prelude::*;
+use serde::Deserialize;
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct TankSpec {
+    pub name: String,
+    pub mass: f32,
+    /// (y, z)
+    pub center_of_mass: (f32, f32),
+    pub inertia_box: (f32, f32, f32),
+    pub track: TrackSpec,
+    pub suspension: SuspensionSpec,
+    pub engine: EngineSpec,
+    pub gearbox: GearboxSpec,
+    pub brake_force: f32,
+    pub steering: SteeringSpec,
+    pub turret: TurretSpec,
+    pub hull: Vec<Prism>,
+    pub tracks: Vec<Prism>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct TrackSpec {
+    pub center_x: f32,
+    pub contact_length: f32,
+    pub mass: f32,
+    pub wheels_z: Vec<f32>,
+    pub wheel_radius: f32,
+    /// (y, z, radio exterior de la oruga, radio de la rueda)
+    pub sprocket: (f32, f32, f32, f32),
+    pub idler: (f32, f32, f32, f32),
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct SuspensionSpec {
+    pub static_deflection: f32,
+    pub bump_travel: f32,
+    pub damping_ratio: f32,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct EngineSpec {
+    pub torque: Vec<(f32, f32)>,
+    pub idle_rpm: f32,
+    pub max_rpm: f32,
+    pub inertia: f32,
+    pub drag_torque: f32,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct GearboxSpec {
+    /// Velocidad de cada marcha a máximas rpm, en km/h.
+    pub forward: Vec<f32>,
+    pub reverse: f32,
+    pub shift_time: f32,
+    pub efficiency: f32,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct SteeringSpec {
+    /// Grados por segundo.
+    pub max_yaw_rate: f32,
+    pub max_lateral_acceleration: f32,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct TurretSpec {
+    pub pivot: (f32, f32, f32),
+    /// Grados por segundo.
+    pub traverse_speed: f32,
+    pub elevation_speed: f32,
+    /// Grados: mínima y máxima.
+    pub elevation: (f32, f32),
+    pub shape: Prism,
+    pub gun_pivot: (f32, f32, f32),
+    /// (x, largo, radio)
+    pub barrel: (f32, f32, f32),
+}
+
+/// Prisma convexo: un perfil (y, z) extendido a lo ancho.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Prism {
+    pub x: (f32, f32),
+    pub profile: Vec<(f32, f32)>,
+}
+
+impl Prism {
+    pub fn collider(&self) -> Collider {
+        let points =
+            self.profile.iter().flat_map(|&(y, z)| [Vec3::new(self.x.0, y, z), Vec3::new(self.x.1, y, z)]).collect::<Vec<_>>();
+        Collider::convex_hull(&points).expect("perfil de choque inválido")
+    }
+}
+
+#[derive(Resource, Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Soil {
+    pub grip: f32,
+    pub side_grip: f32,
+    pub shear_length: f32,
+    pub rolling_resistance: f32,
+    pub rolling_resistance_per_speed: f32,
+}
+
+impl Soil {
+    pub fn load() -> Self {
+        parse("terrain.ron", include_str!("../../../../assets/data/terrain.ron"))
+    }
+}
+
+impl TankSpec {
+    pub fn panzer_ii() -> Self {
+        parse("panzer_ii_c.ron", include_str!("../../../../assets/data/tanks/panzer_ii_c.ron"))
+    }
+
+    pub fn sherman() -> Self {
+        parse("sherman_m4a1.ron", include_str!("../../../../assets/data/tanks/sherman_m4a1.ron"))
+    }
+
+    pub fn hull_collider(&self) -> Collider {
+        compound(&self.hull)
+    }
+
+    pub fn tracks_collider(&self) -> Collider {
+        compound(&self.tracks)
+    }
+
+    pub fn mass_properties(&self) -> impl Bundle {
+        let (w, h, l) = self.inertia_box;
+        let (y, z) = self.center_of_mass;
+        let inertia = Vec3::new(h * h + l * l, w * w + l * l, w * w + h * h) * self.mass / 12.0;
+        (
+            Mass(self.mass),
+            AngularInertia::new(inertia),
+            CenterOfMass::new(0.0, y, z),
+            NoAutoMass,
+            NoAutoAngularInertia,
+            NoAutoCenterOfMass,
+        )
+    }
+
+    /// Carga que soporta cada rueda con el tanque quieto en suelo plano, en newtons.
+    pub fn wheel_load(&self) -> f32 {
+        self.mass * crate::physics::GRAVITY / (2 * self.track.wheels_z.len()) as f32
+    }
+
+    /// Rigidez del resorte de cada rueda, en N/m.
+    pub fn wheel_stiffness(&self) -> f32 {
+        self.wheel_load() / self.suspension.static_deflection
+    }
+
+    /// Amortiguación de cada rueda, en N·s/m.
+    pub fn wheel_damping(&self) -> f32 {
+        let share = self.wheel_load() / crate::physics::GRAVITY;
+        2.0 * self.suspension.damping_ratio * (self.wheel_stiffness() * share).sqrt()
+    }
+}
+
+fn compound(prisms: &[Prism]) -> Collider {
+    Collider::compound(prisms.iter().map(|prism| (Vec3::ZERO, Quat::IDENTITY, prism.collider())).collect())
+}
+
+fn parse<T: serde::de::DeserializeOwned>(file: &str, text: &str) -> T {
+    ron::from_str(text).unwrap_or_else(|error| panic!("{file}: {error}"))
+}

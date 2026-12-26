@@ -1,16 +1,24 @@
 //! Tanquetta: punto de entrada del juego.
 
+mod camera;
 mod capture;
+mod controls;
+mod hud;
 mod noise;
+mod physics;
 mod scatter;
 mod tank;
 mod terrain;
-mod viewer;
+mod vehicle;
 mod world;
 
+use std::time::Duration;
+
+use avian3d::prelude::*;
 use bevy::{
     image::{ImageAddressMode, ImageFilterMode, ImageSamplerDescriptor},
     prelude::*,
+    time::common_conditions::on_timer,
     window::{PresentMode, WindowResolution},
 };
 
@@ -43,14 +51,86 @@ fn main() {
             }),
     )
     .add_plugins((
+        physics::PhysicsCorePlugin,
+        PhysicsDebugPlugin,
         terrain::TerrainPlugin,
+        physics::GroundPlugin,
         scatter::ScatterPlugin,
+        vehicle::VehiclePlugin,
+        vehicle::visuals::VehicleVisualsPlugin,
         tank::TankPlugin,
         world::WorldPlugin,
-        viewer::ViewerPlugin { show_help: capture.is_none() },
-    ));
+        controls::ControlsPlugin,
+        camera::CameraPlugin,
+    ))
+    .insert_gizmo_config(
+        // Solo formas y contactos: la suspensión lanza decenas de rayos por paso y dibujarlos tapa todo.
+        PhysicsGizmos {
+            aabb_color: None,
+            raycast_color: None,
+            raycast_point_color: None,
+            raycast_normal_color: None,
+            shapecast_color: None,
+            shapecast_shape_color: None,
+            shapecast_point_color: None,
+            shapecast_normal_color: None,
+            ..default()
+        },
+        GizmoConfig { enabled: capture.as_ref().is_some_and(|capture| capture.colliders), ..default() },
+    )
+    .add_systems(Update, (toggle_colliders, limit_colliders.run_if(on_timer(Duration::from_millis(500))), reset_tank));
+    if capture.as_ref().is_none_or(|capture| capture.shows_game()) {
+        app.add_plugins(hud::HudPlugin);
+    }
     if let Some(capture) = capture {
         app.add_plugins(capture);
     }
     app.run();
+}
+
+/// F3 muestra las formas de choque.
+fn toggle_colliders(keys: Res<ButtonInput<KeyCode>>, mut gizmos: ResMut<GizmoConfigStore>) {
+    if keys.just_pressed(KeyCode::F3) {
+        let config = gizmos.config_mut::<PhysicsGizmos>().0;
+        config.enabled ^= true;
+    }
+}
+
+/// Dibuja solo las rocas cercanas al jugador: hay miles y todas juntas frenan el juego.
+fn limit_colliders(
+    mut commands: Commands,
+    gizmos: Res<GizmoConfigStore>,
+    player: Single<&Transform, With<controls::Player>>,
+    rocks: Query<(Entity, &Transform, Has<DebugRender>), With<scatter::Rock>>,
+) {
+    if !gizmos.config::<PhysicsGizmos>().0.enabled {
+        return;
+    }
+    for (rock, transform, hidden) in &rocks {
+        let far = transform.translation.distance_squared(player.translation) > 60.0 * 60.0;
+        if far && !hidden {
+            commands.entity(rock).insert(DebugRender::none());
+        } else if !far && hidden {
+            commands.entity(rock).remove::<DebugRender>();
+        }
+    }
+}
+
+/// Vuelve a apoyar el tanque del jugador donde está, derecho y quieto.
+fn reset_tank(
+    mut requests: MessageReader<controls::ResetTank>,
+    terrain: Res<terrain::Terrain>,
+    mut player: Query<(&mut Position, &mut Rotation, &mut LinearVelocity, &mut AngularVelocity), With<controls::Player>>,
+) {
+    if requests.read().count() == 0 {
+        return;
+    }
+    for (mut position, mut rotation, mut linear, mut angular) in &mut player {
+        let yaw = camera::yaw_behind(rotation.0);
+        let place = terrain.resting_transform(position.x, position.z, yaw, 1.4);
+        position.0 = place.translation + Vec3::Y * 0.3;
+        rotation.0 = place.rotation;
+        linear.0 = Vec3::ZERO;
+        angular.0 = Vec3::ZERO;
+    }
 }

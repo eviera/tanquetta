@@ -4,7 +4,7 @@ Separa cada tanque en piezas móviles, lo lleva a escala real y lo exporta a glT
 posición, normal y oclusión en espacio de tanque, que usa `tools/textures/paint_tanks.py` para repintar.
 
 Uso (una carpeta por modelo, con `source/` y `textures/`, tal como los baja Sketchfab):
-    blender -b --factory-startup --python tools/blender/build_tanks.py -- MODELO CARPETA_MODELO CARPETA_HORNEADO
+    blender -b --factory-startup --python tools/blender/build_tanks.py -- MODELO CARPETA_MODELO CARPETA_HORNEADO [--sin-hornear]
 
 MODELO: panzer_ii | sherman | sherman_wreck
 
@@ -12,6 +12,7 @@ Convención de salida: metros, origen en el suelo y en el centro del casco. En B
 que glTF convierte en −Z, el "adelante" de Bevy.
 """
 
+import collections
 import glob
 import os
 import sys
@@ -283,12 +284,83 @@ def bake(objects):
             np.save(f"{BAKE_DIR}/{name.split('.')[0]}_{attribute}.npy", pixels.astype("f2"))
 
 
+def split_track(track, variants=4):
+    """Convierte una oruga rígida en eslabones sueltos, para que el juego los haga circular.
+
+    Deja un objeto vacío con el nombre de la oruga y un hijo por eslabón, en su lugar y orden de reposo (el primero es
+    el de abajo al medio y siguen hacia adelante). Todos comparten unas pocas mallas, así la GPU los dibuja juntos.
+    """
+    name = track.name
+    pieces = [(o, coords(o)) for o, *_ in split_loose([track])]
+    # Pieza que aparece una sola vez por eslabón: la más grande.
+    count = collections.Counter(len(c) for _, c in pieces)
+    size = max(n for n, times in count.items() if times > 40)
+    anchors = []
+    for center in (c.mean(0) for _, c in pieces if len(c) == size):
+        # El Sherman original trae un eslabón repetido encima de otro.
+        if all(np.linalg.norm(center - other) > 0.03 for other in anchors):
+            anchors.append(center)
+    # Orden a lo largo del recorrido, por vecino más cercano, desde abajo y al medio.
+    start = min(range(len(anchors)), key=lambda i: abs(anchors[i][1]) + 10 * anchors[i][2])
+    path, pending = [anchors.pop(start)], anchors
+    while pending:
+        gaps = [np.linalg.norm(c - path[-1]) + (0.05 if len(path) == 1 and c[1] < path[0][1] else 0) for c in pending]
+        path.append(pending.pop(int(np.argmin(gaps))))
+    path = np.array(path)
+    tangent = np.roll(path, -1, 0) - np.roll(path, 1, 0)
+    tangent /= np.linalg.norm(tangent, axis=1)[:, None]
+    pitch = np.linalg.norm(np.roll(path, -1, 0) - path, axis=1)
+    print("ESLABONES", name, len(path), "paso", pitch.min().round(4), pitch.mean().round(4), pitch.max().round(4))
+    links = [[] for _ in path]
+    for o, c in pieces:
+        middle = c.mean(0)
+        i = int(np.argmin(np.linalg.norm((path - middle)[:, 1:], axis=1)))
+        along = float((middle - path[i]) @ tangent[i])
+        links[(i - 1) % len(path) if along < -0.25 * pitch.mean() else i].append(o)
+    pieces_per_link = collections.Counter(len(l) for l in links).most_common(1)[0][0]
+    models = [i for i, l in enumerate(links) if len(l) == pieces_per_link][:variants]
+    print("  piezas por eslabón", collections.Counter(len(l) for l in links), "modelos", models)
+
+    def frame(i):
+        """Marco del eslabón: +Y hacia donde sigue el recorrido, +X a la derecha del tanque."""
+        x, y = Vector((1, 0, 0)), Vector(tangent[i])
+        matrix = Matrix((x, y, x.cross(y))).transposed().to_4x4()
+        matrix.translation = Vector(path[i])
+        return matrix
+
+    meshes = []
+    for i in models:
+        select(links[i])
+        if len(links[i]) > 1:
+            bpy.ops.object.join()
+        o = bpy.context.view_layer.objects.active
+        o.data.transform(frame(i).inverted() @ o.matrix_world)
+        o.data.name = f"Link_{name[-1]}_{i}"
+        meshes.append(o.data)
+    for o in [o for o, _ in pieces]:
+        try:
+            bpy.data.objects.remove(o)
+        except ReferenceError:
+            pass  # Ya se unió a otro.
+    root = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(root)
+    for i in range(len(path)):
+        link = bpy.data.objects.new(f"Link_{name[-1]}_{i:03}", meshes[i % len(meshes)])
+        bpy.context.collection.objects.link(link)
+        link.parent = root
+        link.matrix_world = frame(i)
+
+
 parts = {"panzer_ii": panzer_ii, "sherman": sherman, "sherman_wreck": sherman_wreck}[NAME]()
 for name, o in sorted(parts.items()):
     o.data.calc_loop_triangles()
     print("PIEZA", name, len(o.data.loop_triangles), [round(v, 2) for v in o.matrix_world.translation], [round(v, 2) for v in o.dimensions])
 
-bake(list(parts.values()))
+if "--sin-hornear" not in sys.argv:
+    bake(list(parts.values()))
+for name in ("Track_L", "Track_R"):
+    if name in parts:
+        split_track(parts[name])
 
 # Copia de la lista: renombrar reordena la colección mientras se recorre.
 for m in list(bpy.data.materials):

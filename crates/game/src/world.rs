@@ -14,28 +14,34 @@ use bevy::{
 };
 
 use crate::{
+    camera::{Follow, Orbit, yaw_behind},
+    controls::Player,
     scatter::Clearings,
-    tank::{self, TankModel, TurretYaw},
+    tank::{self, TankModel, TankSpecs},
     terrain::Terrain,
-    viewer::{Focus, Orbit},
 };
 
-/// (modelo, x, z, orientación del casco y de la torreta en grados, nombre)
-const TANKS: [(TankModel, f32, f32, f32, f32, &str); 6] = [
-    (TankModel::PanzerII, 0.0, 0.0, 14.0, -22.0, "Panzer II"),
-    (TankModel::Sherman, 26.0, -62.0, 150.0, 18.0, "Sherman M4A1"),
-    (TankModel::Sherman, -34.0, -95.0, 70.0, 48.0, "Sherman M4A1"),
-    (TankModel::Sherman, 78.0, -170.0, -110.0, -35.0, "Sherman M4A1"),
-    (TankModel::Sherman, -70.0, -230.0, 165.0, 0.0, "Sherman M4A1"),
+/// (modelo, x, z, orientación del casco y de la torreta en grados)
+const TANKS: [(TankModel, f32, f32, f32, f32); 6] = [
+    (TankModel::PanzerII, 0.0, 0.0, 14.0, -22.0),
+    (TankModel::Sherman, 26.0, -62.0, 150.0, 18.0),
+    (TankModel::Sherman, -34.0, -95.0, 70.0, 48.0),
+    (TankModel::Sherman, 78.0, -170.0, -110.0, -35.0),
+    (TankModel::Sherman, -70.0, -230.0, 165.0, 0.0),
     // Provisorio: muestra cómo queda un Sherman destruido.
-    (TankModel::ShermanWreck, 58.0, -40.0, 215.0, 0.0, "Sherman destruido"),
+    (TankModel::ShermanWreck, 58.0, -40.0, 215.0, 0.0),
 ];
+
+/// Los tanques de la escena, en el orden de `TANKS`: el primero es el del jugador.
+#[derive(Resource, Default)]
+pub struct Cast(pub Vec<Entity>);
 
 pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(GlobalAmbientLight::NONE)
+        app.init_resource::<Cast>()
+            .insert_resource(GlobalAmbientLight::NONE)
             .insert_resource(DirectionalLightShadowMap { size: 4096 })
             .add_systems(Startup, (spawn_sky_and_camera, spawn_tanks));
     }
@@ -60,7 +66,8 @@ fn spawn_sky_and_camera(mut commands: Commands, mut mediums: ResMut<Assets<Scatt
 
     commands.spawn((
         Camera3d::default(),
-        Orbit { yaw: -0.75, pitch: 0.16, distance: 9.0 },
+        Orbit { yaw: yaw_behind(Quat::from_rotation_y(TANKS[0].3.to_radians())), pitch: 0.20, distance: 10.0 },
+        Follow::default(),
         AtmosphereSettings::default(),
         AtmosphereEnvironmentMapLight::default(),
         Exposure { ev100: 13.4 },
@@ -77,12 +84,17 @@ fn spawn_tanks(
     assets: Res<AssetServer>,
     terrain: Res<Terrain>,
     mut clearings: ResMut<Clearings>,
-    mut focus: ResMut<Focus>,
+    specs: Res<TankSpecs>,
+    mut cast: ResMut<Cast>,
 ) {
-    for (model, x, z, yaw, turret, name) in TANKS {
-        let tank = tank::spawn(&mut commands, &assets, &terrain, model, x, z, yaw);
-        commands.entity(tank).insert(TurretYaw(turret.to_radians()));
+    for (index, (model, x, z, yaw, turret)) in TANKS.into_iter().enumerate() {
+        let mut place = terrain.resting_transform(x, z, yaw.to_radians(), model.footprint());
+        place.translation.y -= model.sinkage();
+        let tank = tank::spawn(&mut commands, &assets, &specs, model, place, turret.to_radians());
+        if index == 0 {
+            commands.entity(tank).insert(Player);
+        }
         clearings.0.push((Vec2::new(x, z), 5.5));
-        focus.targets.push((Vec3::new(x, terrain.height(x, z) + 1.15, z), name));
+        cast.0.push(tank);
     }
 }

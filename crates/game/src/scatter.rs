@@ -1,16 +1,20 @@
 //! Rocas, piedras y arbustos repartidos por el terreno.
 
+use avian3d::prelude::*;
 use bevy::{
     camera::visibility::VisibilityRange,
     gltf::{Gltf, GltfMesh},
     light::NotShadowCaster,
+    platform::collections::HashMap,
     prelude::*,
     render::render_resource::Face,
 };
 
 use crate::{
     noise::{fbm, hash},
+    physics::ground_layers,
     terrain::{SIZE, Terrain, load_linear},
+    vehicle::{Tank, VehicleState},
 };
 
 struct Kind {
@@ -24,6 +28,8 @@ struct Kind {
     scale: (f32, f32),
     view_distance: f32,
     casts_shadow: bool,
+    /// Si detiene a un tanque. Las piedras sueltas quedan bajo las orugas y los arbustos se aplastan.
+    solid: bool,
 }
 
 const KINDS: [Kind; 5] = [
@@ -35,6 +41,7 @@ const KINDS: [Kind; 5] = [
         scale: (0.5, 1.5),
         view_distance: 1200.0,
         casts_shadow: true,
+        solid: true,
     },
     Kind {
         name: "boulder_b",
@@ -44,10 +51,38 @@ const KINDS: [Kind; 5] = [
         scale: (0.6, 2.2),
         view_distance: 700.0,
         casts_shadow: true,
+        solid: true,
     },
-    Kind { name: "rock", variants: 2, cell: 9.0, density: 0.28, scale: (0.5, 1.7), view_distance: 260.0, casts_shadow: true },
-    Kind { name: "stone", variants: 5, cell: 3.2, density: 0.34, scale: (0.8, 2.2), view_distance: 70.0, casts_shadow: false },
-    Kind { name: "shrub", variants: 4, cell: 5.5, density: 0.50, scale: (0.30, 0.80), view_distance: 170.0, casts_shadow: true },
+    Kind {
+        name: "rock",
+        variants: 2,
+        cell: 9.0,
+        density: 0.28,
+        scale: (0.5, 1.7),
+        view_distance: 260.0,
+        casts_shadow: true,
+        solid: true,
+    },
+    Kind {
+        name: "stone",
+        variants: 5,
+        cell: 3.2,
+        density: 0.34,
+        scale: (0.8, 2.2),
+        view_distance: 70.0,
+        casts_shadow: false,
+        solid: false,
+    },
+    Kind {
+        name: "shrub",
+        variants: 4,
+        cell: 5.5,
+        density: 0.50,
+        scale: (0.30, 0.80),
+        view_distance: 170.0,
+        casts_shadow: true,
+        solid: false,
+    },
 ];
 
 /// Zonas sin objetos: (centro, radio). Ahí se colocan los tanques.
@@ -65,7 +100,8 @@ impl Plugin for ScatterPlugin {
             .add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| {
                 commands.insert_resource(ScatterAsset(assets.load("models/scatter.glb")));
             })
-            .add_systems(Update, spawn_scatter.run_if(resource_exists::<ScatterAsset>));
+            .init_resource::<Shrubs>()
+            .add_systems(Update, (spawn_scatter.run_if(resource_exists::<ScatterAsset>), crush_shrubs));
     }
 }
 
@@ -75,6 +111,8 @@ fn spawn_scatter(
     asset: Res<ScatterAsset>,
     gltfs: Res<Assets<Gltf>>,
     gltf_meshes: Res<Assets<GltfMesh>>,
+    meshes: Res<Assets<Mesh>>,
+    mut shrubs: ResMut<Shrubs>,
     terrain: Res<Terrain>,
     clearings: Res<Clearings>,
     assets: Res<AssetServer>,
@@ -97,7 +135,9 @@ fn spawn_scatter(
         let variants: Vec<_> = (0..kind.variants)
             .filter_map(|i| {
                 let mesh = gltf.named_meshes.get(format!("{}_{i}", kind.name).as_str())?;
-                Some(gltf_meshes.get(mesh)?.primitives[0].mesh.clone())
+                let handle = gltf_meshes.get(mesh)?.primitives[0].mesh.clone();
+                let collider = if kind.solid { convex_hull(meshes.get(&handle)?) } else { None };
+                Some((handle, collider))
             })
             .collect();
         if variants.is_empty() {
@@ -108,7 +148,7 @@ fn spawn_scatter(
         let far = kind.view_distance;
         let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: far * 0.85..far, use_aabb: false };
         let cells = (SIZE / kind.cell) as i32;
-        let mut batch = Vec::new();
+        let mut count = 0;
         for i in 0..cells {
             for j in 0..cells {
                 let random = |salt| hash(i, j, seed + salt);
@@ -127,16 +167,66 @@ fn spawn_scatter(
                 // Semienterradas en la arena.
                 transform.translation.y -= size * if foliage { 0.05 } else { 0.03 + 0.12 * random(5) };
                 transform.scale = Vec3::splat(size);
-                let mesh = variants[(random(6) * variants.len() as f32) as usize % variants.len()].clone();
-                batch.push((Mesh3d(mesh), MeshMaterial3d(material.clone()), transform, range.clone()));
+                let (mesh, collider) = variants[(random(6) * variants.len() as f32) as usize % variants.len()].clone();
+                let mut entity = commands.spawn((Mesh3d(mesh), MeshMaterial3d(material.clone()), transform, range.clone()));
+                if !kind.casts_shadow {
+                    entity.insert(NotShadowCaster);
+                }
+                if let Some(collider) = collider {
+                    entity.insert((Rock, RigidBody::Static, collider, ground_layers(), Friction::new(0.5)));
+                }
+                if foliage {
+                    shrubs.0.entry(shrub_cell(transform.translation)).or_default().push((entity.id(), transform.translation));
+                }
+                count += 1;
             }
         }
-        info!("{}: {} instancias", kind.name, batch.len());
-        if kind.casts_shadow {
-            commands.spawn_batch(batch);
-        } else {
-            commands.spawn_batch(batch.into_iter().map(|bundle| (bundle, NotShadowCaster)));
-        }
+        info!("{}: {count} instancias", kind.name);
     }
     commands.remove_resource::<ScatterAsset>();
+}
+
+fn convex_hull(mesh: &Mesh) -> Option<Collider> {
+    let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+    Collider::convex_hull(&points.iter().map(|&p| p.into()).collect::<Vec<_>>())
+}
+
+/// Roca sólida.
+#[derive(Component)]
+pub struct Rock;
+
+/// Arbustos en pie, agrupados en celdas para encontrarlos rápido.
+#[derive(Resource, Default)]
+struct Shrubs(HashMap<IVec2, Vec<(Entity, Vec3)>>);
+
+const SHRUB_CELL: f32 = 4.0;
+
+fn shrub_cell(position: Vec3) -> IVec2 {
+    (position.xz() / SHRUB_CELL).floor().as_ivec2()
+}
+
+/// Aplasta los arbustos que quedan debajo de un tanque.
+fn crush_shrubs(
+    mut shrubs: ResMut<Shrubs>,
+    tanks: Query<(&Transform, &Tank, &VehicleState)>,
+    mut transforms: Query<&mut Transform, Without<Tank>>,
+) {
+    for (tank, Tank(spec), state) in &tanks {
+        if state.motion.tracks.iter().all(|speed| speed.abs() < 0.05) {
+            continue;
+        }
+        let half = Vec2::new(spec.inertia_box.0, spec.inertia_box.2) * 0.55;
+        let center = shrub_cell(tank.translation);
+        for offset in (-1..=1).flat_map(|x| (-1..=1).map(move |z| IVec2::new(x, z))) {
+            let Some(cell) = shrubs.0.get_mut(&(center + offset)) else { continue };
+            cell.retain(|&(entity, position)| {
+                let local = tank.rotation.inverse() * (position - tank.translation);
+                let hit = local.x.abs() < half.x && local.z.abs() < half.y && local.y.abs() < 1.5;
+                if hit && let Ok(mut transform) = transforms.get_mut(entity) {
+                    transform.scale.y *= 0.12;
+                }
+                !hit
+            });
+        }
+    }
 }
