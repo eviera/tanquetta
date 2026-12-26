@@ -1,0 +1,336 @@
+# Tanquetta
+
+Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la línea de World of Tanks,
+pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
+Windows (RTX 3090).
+
+**Estado: planificación. Todavía no hay código.** Actualizar esta línea y las casillas de la sección 10 al avanzar.
+
+## 1. Reglas de trabajo
+
+- Comunicación, documentación y comentarios en español argentino. Identificadores de código en inglés.
+- Prioridad ante un conflicto: **física balística > jugabilidad > gráficos > cantidad de contenido**.
+- Unidades SI en todo el código: metros, kilogramos, segundos, radianes. 1 unidad de Bevy = 1 m.
+  Los milímetros de blindaje y los grados aparecen solo en archivos de datos y en la interfaz.
+- Ejes: +X este, +Y arriba, −Z norte. Hacen falta fijos para el viento y Coriolis.
+- Ningún dato histórico va escrito en el código: vive en `assets/data/*.ron`, con su fuente en un comentario.
+- Un dato estimado se marca `ESTIMADO`. No presentar como histórico algo que no tiene fuente.
+- Todo asset externo se registra en `assets/CREDITS.md` (origen, autor, licencia). Solo CC0 o CC-BY.
+- Nada específico de una plataforma sin alternativa en la otra. Lo exclusivo de NVIDIA va detrás de una feature.
+- Bevy cambia mucho entre versiones: consultar docs.rs o los ejemplos del tag `v0.20.1`, no la memoria.
+
+## 2. Alcance de la primera demo
+
+El jugador maneja un **Panzer II Ausf. F** del Afrika Korps contra **4 Sherman M4A1** estadounidenses
+(2 fijos y 2 en movimiento) en un desierto del norte de África.
+
+Pedido explícitamente:
+
+- Cámara en tercera persona estilo GTA, que gira con el jugador.
+- Teclado (flechas) y control de Xbox One, en macOS y en Windows.
+- Munición seleccionable: perforante y explosiva, según la dotación real del Panzer II.
+- Ametralladora con botón propio.
+- Daño según munición, punto de impacto y blindaje de cada zona (frente, costado, orugas, etc.).
+- Mira con zoom que reproduce la del Panzer II original.
+- Proyectil visible, en trayectoria balística real, con la arquitectura lista para clima y Coriolis.
+
+Fuera de alcance: multijugador, otros tanques o mapas, progresión, infantería, aviación, menús elaborados.
+
+**Ambientación:** Túnez, febrero de 1943, mapa ficticio inspirado en la zona de Sidi Bou Zid. Es donde la
+10.ª y la 21.ª División Panzer enfrentaron a los Sherman de la 1.ª División Blindada estadounidense, así
+que el cruce es verosímil. En esa fecha el Panzer II ya era un vehículo de reconocimiento.
+
+## 3. Tecnología
+
+| Tema | Elección | Motivo |
+|---|---|---|
+| Motor | **Bevy 0.20.1** | Metal en Mac, Vulkan/DX12 en Windows. PBR, atmósfera, niebla volumétrica, TAA, SSAO y sombras de contacto incluidos |
+| Física de vehículos | **avian3d 0.8** | Nativo de ECS, soporta Bevy 0.20. Colisiones y consultas de rayos |
+| Balística y blindaje | **Crates propios, sin Bevy** | Es el corazón del juego: `f64`, determinista, testeable sin abrir una ventana |
+| Entrada | **bevy_enhanced_input 0.27** | Acciones abstractas: teclado, mouse y control comparten la misma lógica |
+| Partículas | **bevy_hanabi 0.20** | Polvo, humo, fogonazos y chispas en GPU |
+| Audio | `bevy_audio` (incluido) | Alcanza para la demo; `bevy_kira_audio` 0.27 si se queda corto |
+| Depuración | **bevy_egui 0.43**, solo en desarrollo | Paneles de trayectoria, blindaje y rendimiento |
+| Modelado | **Blender 5.3** con scripts Python | Modelos reproducibles y versionados, exportados a glTF |
+
+Alternativas descartadas: `wgpu` directo (habría que escribir un motor entero) y Fyrox (ecosistema más
+chico). `bevy_rapier3d` 0.37 es el plan B si Avian falla con las orugas.
+
+### Gráficos
+
+- **Base común, rasterizada:** cascadas de sombras, atmósfera física, exposición automática, SSAO, sombras
+  de contacto, TAA, bloom, niebla volumétrica para el polvo y calcomanías para impactos y huellas.
+- **Solari (path tracing) no es la base.** Bevy 0.20 lo corre en Mac, pero sin reductor de ruido incluido.
+  Queda como experimento posterior para la 3090.
+- **DLSS:** feature opcional `dlss`, solo Windows + NVIDIA. Requiere instalar el SDK.
+- Perfiles `medio`, `alto` y `ultra` en un archivo de configuración.
+
+Objetivos de rendimiento (a confirmar midiendo): Mac 60 fps en `alto` con escala de render ajustable;
+RTX 3090 a 1440p, 100 fps o más en `ultra`. **Desde la Mac no se puede probar la 3090:** el CI verifica
+que compile en Windows, pero rendimiento y aspecto los tiene que confirmar Emi en su PC.
+
+## 4. Estructura prevista
+
+```
+crates/ballistics/   Trayectorias, atmósfera, arrastre, tablas de tiro. Sin Bevy.
+crates/armor/        Perforación, rebote, esquirlas, módulos y tripulación. Sin Bevy.
+crates/game/         Bevy: vehículos, cámara, entrada, IA, terreno, efectos, HUD, audio.
+assets/data/         tanks/*.ron, ammo/*.ron, controls.ron, graphics.ron
+assets/              models/, textures/, audio/, shaders/, CREDITS.md
+tools/blender/       Scripts que generan los modelos y exportan .glb
+```
+
+En `game`, un plugin de Bevy por sistema. La simulación corre en `FixedUpdate`; cámara, efectos e interfaz
+en `Update`, con interpolación. Binarios pesados (`.glb`, texturas, audio) en Git LFS.
+
+Comandos (válidos a partir de la fase 0):
+
+```
+cargo run -p game --features dev        # desarrollo, con paneles de depuración
+cargo run -p game --release             # jugar
+cargo test --workspace                  # tests, incluye validación balística
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+## 5. Datos históricos
+
+### Panzer II Ausf. F (jugador)
+
+9,5 t · 4,81 × 2,28 × 2,15 m · Maybach HL62 de 140 CV · 40 km/h en ruta · 3 tripulantes (comandante-artillero,
+conductor, cargador-radioperador) · 5 ruedas por lado con ballestas · ruedas motrices adelante.
+
+| Blindaje (mm) | Frente | Costado | Atrás | Techo / piso |
+|---|---|---|---|---|
+| Torreta | 30 | 15 | 15 | 10 |
+| Superestructura | 30 | 15 | 15 | 15 |
+| Casco | 35 | 15 | 15 | 5 |
+| Mantelete | 35 | – | – | – |
+
+Hay fuentes que dan 20 mm de costado; usamos 15 mm. Los ángulos de cada placa se definen al modelar.
+
+- **Cañón 2 cm KwK 30 L/55:** automático, **cargadores de 10 tiros**, unos 280 tiros/min, 180 proyectiles.
+  Elevación de −9,5° a +20°.
+- **Ametralladora: sí tenía.** MG 34 de 7,92 mm **coaxial**: va en la torreta junto al cañón y apunta con él,
+  no en una torreta aparte. Unos 900 tiros/min, 2.250 cartuchos (otra fuente dice 2.550).
+- **Torreta manual, a manivela:** gira lento. Velocidad de juego: 12°/s `ESTIMADO`.
+- **Mira TZF 4/38:** monocular, **2,5 aumentos fijos**, campo de 25°, escala hasta 1.200 m.
+
+### Munición del jugador
+
+| Munición | Tipo | Masa | V₀ | Perforación a 30°, 100 / 500 m | Uso |
+|---|---|---|---|---|---|
+| Pzgr. 39 | Perforante maciza | 148 g | 780 m/s | 23 / 14 mm | General, blindaje liviano |
+| Pzgr. 40 | Perforante, núcleo de tungsteno | 100 g | 1.050 m/s | 40 / 20 mm | Sherman, de cerca. Escasa |
+| Sprgr. 39 | Explosiva trazadora | 115 g | 888 m/s | – (6,2 g de explosivo) | Ópticas, exteriores, blancos blandos |
+| 7,92 mm SmK | Bala con núcleo de acero | 11,5 g | 785 m/s | ~10 mm a 100 m | Ópticas, comandante expuesto |
+
+- La Sprgr. se autodestruye a los 5,5–6,5 s (unos 2.000 m).
+- La trazadora de la Pzgr. 40 se apaga cerca de los 600 m; la de las perforantes de 148 g, cerca de los 1.000 m.
+- La tabla de origen asigna trazadora a otras variantes de 148 g y no a la «Pzgr. 39». En el juego lleva
+  trazadora para que el tiro se vea.
+- Dotación propuesta: 9 cargadores de Pzgr. 39, 3 de Pzgr. 40 y 6 de Sprgr. `ESTIMADO`
+
+### Sherman M4A1, producción temprana (enemigo)
+
+30,3 t · 5,84 × 2,62 × 2,74 m · 350 CV netos · 34 km/h sostenidos · 5 tripulantes · torreta hidráulica, 24°/s.
+
+| Zona | Espesor | Ángulo desde la vertical |
+|---|---|---|
+| Frente superior del casco | 51 mm | 37° a 55° |
+| Frente inferior | 51 mm | 0° a 45° |
+| Costado del casco | 38 mm | 0° |
+| Parte trasera del casco | 38 mm | 0° a 10° |
+| Techo del casco | 13–19 mm | 83° a 90° |
+| Piso, adelante / atrás | 25 / 13 mm | 90° |
+| Torreta: frente / costado / atrás | 76 / 51 / 51 mm | 30° / 5° / 0° |
+| Mantelete / escudo del rotor | 76 / 51 mm | 0° |
+| Techo de la torreta | 25 mm | 90° |
+
+Cañón M3 de 75 mm, 90 proyectiles. M61 perforante: 6,79 kg, 619 m/s, unos 66 mm a 500 yardas y 30°.
+M48 explosiva: 6,3 kg, 463 m/s (las fuentes difieren). Coaxial de 7,62 mm.
+
+### Consecuencia de diseño: el combate es asimétrico
+
+Con estos datos, **la Pzgr. 39 no perfora el casco ni la torreta del Sherman por el frente, el costado o
+atrás, a ninguna distancia**. La Pzgr. 40 perfora los 38 mm del costado o de atrás solo hasta **unos 260 m**
+y con impacto casi perpendicular. El Sherman destruye al Panzer II de un tiro desde cualquier lado.
+
+No se falsean los números: ese es el juego. Se gana con movimiento, terreno y puntería:
+
+- Romper orugas y ruedas para inmovilizar.
+- Cegar ópticas y periscopios con Sprgr. y MG 34.
+- Dañar el cañón, trabar la torreta, pegarle a la rejilla del motor.
+- Flanquear a menos de 250 m y usar la Pzgr. 40 contra motor, munición o tripulación.
+
+**Un Sherman queda fuera de combate** si se incendia o explota, si pierde 3 de sus 5 tripulantes, o si no puede
+moverse ni disparar. **Victoria:** los 4 fuera de combate. **Derrota:** Panzer destruido o sin tripulación útil.
+
+Para que sea jugable se ajusta la **IA** (tiempo de detección, de reacción y dispersión), nunca la física. Si
+aun así resulta frustrante, se agrega un modo `asistido` separado del `histórico`.
+
+## 6. Balística
+
+Cada proyectil es un cuerpo con masa integrado paso a paso. **Nada de impacto instantáneo**, tampoco para la MG.
+
+```
+a = g + a_arrastre(v − viento) + a_coriolis
+a_arrastre = −½ · ρ · A · i · Cd(Mach) · |v_rel| · v_rel / m
+a_coriolis = −2 · Ω × v
+```
+
+- `Cd(Mach)`: curva estándar G1 con factor de forma `i` propio de cada munición.
+- `ρ` y la velocidad del sonido salen de temperatura, presión y altitud (`Environment`).
+- Integrador RK4 en `f64`, con subpasos dentro de `FixedUpdate`.
+- Colisión por barrido del segmento entre dos posiciones, para que un proyectil a 1.000 m/s no atraviese nada.
+- Cada fuerza es un término independiente. La demo sale con viento cero y Coriolis apagado, pero los dos
+  existen y tienen tests desde el principio.
+- Dispersión propia del arma y velocidad heredada del tanque en movimiento.
+
+### Valores de referencia para los tests
+
+Obtenidos con una simulación previa (aire a 1,225 kg/m³, 340 m/s). `i` se ajustó para reproducir la caída de
+perforación publicada entre 100 y 500 m con la ley de De Marre: **1,07 para la Pzgr. 39 y 1,10 para la Pzgr. 40**.
+
+| Pzgr. 39 | 100 m | 300 m | 500 m | 800 m | 1.200 m |
+|---|---|---|---|---|---|
+| Tiempo de vuelo | 0,13 s | 0,44 s | 0,79 s | 1,47 s | 2,67 s |
+| Velocidad | 720 m/s | 609 m/s | 509 m/s | 388 m/s | 300 m/s |
+| Caída desde el eje del cañón | 0,09 m | 0,86 m | 2,70 m | 8,54 m | 26 m |
+| Elevación necesaria | 0,05° | 0,16° | 0,31° | 0,61° | 1,24° |
+
+| Pzgr. 40 | 100 m | 300 m | 500 m | 800 m |
+|---|---|---|---|---|
+| Tiempo de vuelo | 0,10 s | 0,34 s | 0,64 s | 1,29 s |
+| Velocidad | 941 m/s | 747 m/s | 579 m/s | 384 m/s |
+| Caída desde el eje del cañón | 0,05 m | 0,51 m | 1,69 m | 5,97 m |
+
+- Validación independiente: con `i` = 1,07 la Sprgr. llega a 2.000 m en 6,1 s, dentro de los 5,5–6,5 s de su
+  autodestrucción histórica.
+- Viento cruzado de 5 m/s: 3,7 m de desvío a 1.000 m (Pzgr. 39). Se va a notar mucho.
+- Coriolis a 35° N: 1,7 cm a 500 m y 13 cm a 1.200 m. Casi imperceptible con este cañón; va a importar con
+  calibres y distancias mayores.
+
+## 7. Blindaje y daño
+
+1. Cada tanque tiene una **malla de blindaje** aparte de la visual: placas con espesor, material y nombre.
+2. El impacto da placa, punto y ángulo real, incluyendo la inclinación del terreno y del tanque.
+3. Perforación disponible: `P = P_ref · (v / v_ref)^1,43`, corregida por ángulo. Las tablas históricas son a
+   30°: convertir antes de comparar con otros ángulos.
+4. Resultado: rebote, impacto sin perforar, perforación parcial o perforación. Cerca del límite hay una
+   variación aleatoria chica, con semilla fija en los tests.
+5. Si perfora, el proyectil sigue con la energía restante y genera un cono de esquirlas. Se trazan rayos contra
+   **módulos** (motor, munición, combustible, transmisión, cañón, anillo de torreta, ópticas, radio) y **tripulantes**.
+6. Las orugas y las ruedas son piezas propias: absorben energía, se rompen y protegen lo que tienen detrás.
+7. La explosiva de 2 cm daña por esquirlas y casi nada por presión.
+
+**Sin barra de vida genérica.** El HUD muestra el estado de módulos y tripulación, y qué pasó con cada impacto
+(«Rebotó», «No perforó: costado del casco, 38 mm», «Oruga derecha rota»).
+
+## 8. Cámara, mira y controles
+
+**Tercera persona:** cámara orbital con brazo elástico que evita atravesar terreno y tanques. Mouse o stick
+derecho la giran libremente; si el tanque avanza y no se toca la cámara, vuelve de a poco detrás. La torreta
+sigue el punto apuntado a su velocidad real. Hay dos marcas: a dónde se quiere apuntar y a dónde apunta de
+verdad el cañón.
+
+**Mira TZF 4:** vista monocular circular con 2,5 aumentos y 25° de campo, retícula de triángulos y escala de
+distancia. El jugador **elige la distancia** (0 a 1.200 m) y la elevación sale de la tabla de tiro de la munición
+cargada, calculada con el mismo integrador. Medir la distancia y calcular la anticipación quedan a su cargo.
+La mira y el cañón no están en el mismo punto: se simula el paralaje. El dibujo exacto de la retícula y de su
+escala se verifica con fotos o manuales antes de la fase 5.
+
+2,5 aumentos es lo histórico, pero es poco zoom. Si no alcanza para apuntar lejos, se agrega un nivel extra
+opcional que no sea el predeterminado.
+
+**Cambiar de munición es cambiar el cargador:** tarda, y el cargador empezado se conserva.
+
+| Acción | Teclado y mouse | Xbox One |
+|---|---|---|
+| Avanzar, retroceder, girar | Flechas | Stick izquierdo |
+| Girar cámara / apuntar | Mouse, o W A S D | Stick derecho |
+| Disparar cañón | Clic izquierdo o Espacio | RT |
+| Disparar MG 34 | F | RB |
+| Mira con zoom | Clic derecho (mantener) o Q (alternar) | LT (mantener) |
+| Elegir munición | 1 Pzgr. 39 · 2 Pzgr. 40 · 3 Sprgr. | LB (siguiente) o cruceta ← → |
+| Recargar | R | X |
+| Distancia de la mira | Rueda, o Z / X | Cruceta ↑ ↓ |
+| Cámara atrás del tanque | C | R3 |
+| Pausa | Esc | Menú |
+
+Se puede jugar entero sin mouse. Hay una alternativa `wasd` en `controls.ron` que maneja con W A S D. No usar
+Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
+
+## 9. Mundo, enemigos y presentación
+
+- **Terreno:** 2 × 2 km con mapa de alturas, llanura, dunas bajas, wadis y un djebel rocoso. Las ondulaciones son
+  parte del juego: tienen que permitir acercarse a menos de 250 m sin ser visto. Arena, grava y roca se mezclan
+  según pendiente; matorral, piedras y chumberas instanciados.
+- **Suspensión:** un rayo por rueda con resorte y amortiguador; tracción por oruga según el suelo; giro
+  diferencial. Oruga animada, polvo y huellas.
+- **Sherman fijos (2):** en posición, giran la torreta, buscan y disparan.
+- **Sherman móviles (2):** patrullan, y al detectar al jugador maniobran para ofrecer el frente.
+- **IA:** detección por línea de visión real, distancia y polvo o disparos del jugador. Dispara con la misma
+  balística y corrige tiro a tiro. No hace trampa.
+- **Proyectil:** trazadora luminosa, estela tenue, impacto distinto en arena, roca y acero, rebotes visibles.
+- **Sonido:** motor según régimen, orugas, disparos con **retardo por distancia** (a 340 m/s) e impactos.
+
+### Assets
+
+Modelos propios hechos con scripts de Blender. Texturas y cielos CC0 (Poly Haven, ambientCG). Los sonidos,
+CC0 o CC-BY. Si un modelo generado no llega a la calidad buscada, se evalúa uno CC-BY, siempre separando
+casco, torreta, cañón, ruedas y orugas. Marcas: cruz alemana y palmera del DAK **sin la esvástica**; estrella
+estadounidense en los Sherman.
+
+## 10. Plan de trabajo
+
+Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con cajas grises, después lindo.
+
+- [ ] **Fase 0. Base y riesgos.** Workspace, CI en macOS y Windows, Git LFS, Blender. Escena mínima con cielo y
+      sombras. **Probar el control de Xbox One en la Mac y en Windows.**
+      *Listo cuando:* la misma escena abre en las dos máquinas y se leen los sticks y gatillos.
+- [ ] **Fase 1. Balística.** Crate `ballistics`, datos de munición y tablas de tiro.
+      *Listo cuando:* los tests reproducen la sección 6 con error menor al 3 %.
+- [ ] **Fase 2. Manejo y cámara.** Panzer de cajas con suspensión, orugas, torreta, cámara y controles.
+      *Listo cuando:* se maneja bien por terreno irregular con teclado y con control.
+- [ ] **Fase 3. Disparo.** Cañón, MG 34, cargadores, trazadoras e impactos.
+      *Listo cuando:* se ve la parábola del proyectil y pega donde predice la tabla de tiro.
+- [ ] **Fase 4. Blindaje y daño.** Crate `armor`, mallas de blindaje, módulos, tripulación y HUD.
+      *Listo cuando:* los tests cubren cada zona del Sherman con cada munición.
+- [ ] **Fase 5. Mira TZF 4.** Vista óptica, retícula, distancia, paralaje.
+      *Listo cuando:* con la distancia correcta se le pega a un Sherman quieto a 800 m.
+- [ ] **Fase 6. Enemigos.** Los 4 Sherman con IA, victoria, derrota y reinicio.
+      *Listo cuando:* se puede ganar y perder una partida completa. **Primera versión jugable.**
+- [ ] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos.
+- [ ] **Fase 8. Efectos, sonido y rendimiento.** Polvo, humo, fuego, audio, perfiles gráficos y DLSS opcional.
+      *Listo cuando:* cumple los objetivos de rendimiento en las dos máquinas.
+
+## 11. Riesgos
+
+| Riesgo | Qué hacemos |
+|---|---|
+| Control de Xbox en macOS: hay reportes de botones y gatillos mal mapeados | Se prueba en la fase 0. Plan B: el framework GameController de Apple |
+| Calidad visual de modelos generados por script: **es el mayor riesgo artístico** | Se evalúa con capturas al empezar la fase 7. Plan B: modelos CC-BY |
+| El combate histórico resulta frustrante | Se prueba en la fase 6 con ajustes de IA; después, modo `asistido` |
+| Diferencias entre Metal y Vulkan/DX12 | CI en las dos plataformas y prueba en la PC al cerrar cada fase |
+| Bevy y sus plugins cambian de API | Versiones fijas y `Cargo.lock` en el repo. No se actualiza en medio de una fase |
+
+## 12. Verificación
+
+- `ballistics` y `armor`: tests unitarios contra las tablas de este archivo.
+- `game`: tests de lógica sin ventana, y un modo que arma una escena fija y guarda una captura para revisar el
+  aspecto sin jugar.
+- Un cambio visual no está terminado hasta haber mirado una captura. Uno de manejo, hasta que Emi lo pruebe.
+
+## 13. Fuentes
+
+- Panzer II Ausf. F: <https://www.historyofwar.org/articles/weapons_panzer_II_ausf_F.html> y
+  <https://en.wikipedia.org/wiki/Panzer_II>
+- KwK 30, munición y perforación: <https://en.wikipedia.org/wiki/2_cm_KwK_30>
+- Miras alemanas (TM-E 30-451, 1945): <https://lonesentry.com/blog/german-tank-and-armored-car-sights.html>
+- Sherman M4A1: <https://afvdatabase.com/usa/m4sherman.html>
+- Cañón M3 de 75 mm: <https://www.theshermantank.com/wp-content/uploads/M3-gun-Data.pdf>
+- Bala SmK: <https://en.wikipedia.org/wiki/K_bullet>
+- Sidi Bou Zid: <https://en.wikipedia.org/wiki/Battle_of_Sidi_Bou_Zid>
+- Bevy 0.20: <https://bevy.org/news/bevy-0-20/>
+
+Son en su mayoría fuentes secundarias. Si aparece un manual o tabla de tiro original, reemplaza a estos valores.
