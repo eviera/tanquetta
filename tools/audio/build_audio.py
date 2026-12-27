@@ -170,12 +170,23 @@ def handling():
 def impacts():
     plate = [310, 540, 870, 1330, 1980, 2890, 4100]
     for i in range(4):
-        shock = fade(band(noise(0.25), 500, 9000), 0.012)
-        hit = onset(load("bangs/" + ["cannon_04", "bang_06", "cannon_01", "bang_02"][i] + ".ogg"))
-        ring = modes([f * [1, 0.88, 1.13, 1.27][i] for f in plate], 1.3, 0.26, 20 + i)
-        save(f"clang_{i + 1}", drive(mix((ring, 0.75, 0), (shock, 0.8, 0), (fade(hit, 0.05), 0.7, 0)), 1.5))
-        small = modes([f * [2.3, 2.0, 2.6, 2.9][i] for f in plate[:5]], 0.35, 0.06, 40 + i)
-        save(f"tick_{i + 1}", mix((small, 0.6, 0), (fade(band(noise(0.08), 1500), 0.006), 0.9, 0)))
+        # Golpe seco: 150 gramos no hacen campanear a 30 toneladas. Es ruido grave que se apaga enseguida, con apenas metal.
+        hit = pitch(onset(load("bangs/" + ["cannon_04", "bang_06", "cannon_01", "bang_02"][i] + ".ogg")), [0.62, 0.55, 0.6, 0.66][i])
+        tone = [1, 0.9, 1.08, 1.17][i]
+        layers = mix(
+            (fade(band(noise(0.4), 190 * tone, 950 * tone), 0.040), 1.0, 0),
+            (fade(band(hit, 150, 2200), 0.05), 0.7, 0),
+            (fade(band(noise(0.1), 700, 3200), 0.011), 0.9, 0),
+            (modes([f * 0.75 * tone for f in plate[:4]], 0.2, 0.022, 20 + i), 0.16, 0),
+            (thump(170 * tone, 75, 0.3, 0.045), 0.38, 0),
+        )
+        save(f"clang_{i + 1}", drive(layers, 1.6))
+        rap = mix(
+            (fade(band(noise(0.1), 350, 1900), 0.011), 1.0, 0),
+            (fade(band(noise(0.05), 1500, 4500), 0.003), 0.35, 0),
+            (modes([f * 1.6 * tone for f in plate[:3]], 0.1, 0.012, 40 + i), 0.15, 0),
+        )
+        save(f"tick_{i + 1}", rap)
         sand = mix(
             (fade(band(noise(0.5), 120, 1400), 0.05), 0.9, 0),
             (thump(120, 55, 0.3, 0.05), 0.8, 0),
@@ -191,10 +202,14 @@ def impacts():
         save(f"rock_{i + 1}", chip)
     for i in range(3):
         # Perforación: golpe seco, casi sin campaneo, y el retumbar adentro de la caja.
-        box = modes([92, 141, 203, 298], 0.9, 0.16, 60 + i)
+        box = fade(band(noise(0.8), 70, 260), 0.13)
         hit = onset(load("bangs/" + ["cannon_02", "bang_07", "bang_03"][i] + ".ogg"))
-        ring = modes([f * 0.8 for f in plate], 0.5, 0.07, 70 + i)
-        layers = mix((fade(hit, 0.12), 1.0, 0), (box, 0.75, 0.004), (ring, 0.5, 0), (fade(band(noise(0.2), 600), 0.01), 0.7, 0))
+        layers = mix(
+            (fade(pitch(hit, 0.8), 0.11), 1.0, 0),
+            (box, 0.7, 0.006),
+            (fade(band(noise(0.2), 500, 3000), 0.012), 0.6, 0),
+            (modes([f * 0.7 for f in plate[:4]], 0.2, 0.025, 70 + i), 0.15, 0),
+        )
         save(f"pierce_{i + 1}", drive(layers, 1.8))
         small = onset(load("bangs/" + ["bang_01", "bang_09", "bang_08"][i] + ".ogg"))
         save(f"burst_{i + 1}", drive(mix((fade(small, 0.16), 1.0, 0), (thump(170, 60, 0.4, 0.07), 0.7, 0)), 1.7))
@@ -210,12 +225,13 @@ def impacts():
 
 def track_break():
     for i in range(2):
-        layers = [(modes([190, 330, 560, 930, 1500], 1.0, 0.2, 80 + i), 1.0, 0), (fade(band(noise(0.2), 400, 6000), 0.02), 0.8, 0)]
+        layers = [(modes([190, 330, 560, 930], 0.4, 0.04, 80 + i), 0.5, 0), (fade(band(noise(0.4), 120, 1800), 0.05), 1.0, 0)]
         t = 0.12
         for k in range(8):
             # Los eslabones caen uno atrás del otro.
             f = rng.uniform(480, 900)
-            layers.append((modes([f, f * 1.7, f * 2.9, f * 4.4], 0.3, 0.05, 100 * i + k), rng.uniform(0.25, 0.55), t))
+            clack = unit(modes([f, f * 1.7, f * 2.9], 0.15, 0.018, 100 * i + k)) + unit(fade(band(noise(0.15), 400, 3000), 0.012))
+            layers.append((clack, rng.uniform(0.2, 0.45), t))
             t += rng.uniform(0.04, 0.13)
         save(f"track_break_{i + 1}", drive(mix(*layers), 1.4))
 
@@ -232,7 +248,7 @@ def explosions():
             (fade(pitch(onset(rumble), 0.75 * tone), 1.3), 0.6, 0.05),
             # Chapas que caen después.
             *[
-                (modes([f, f * 1.6, f * 2.8, f * 4.3], 0.5, 0.09, int(f)), rng.uniform(0.04, 0.12), rng.uniform(1.1, 3.2))
+                (modes([f, f * 1.6, f * 2.8], 0.3, 0.035, int(f)), rng.uniform(0.04, 0.12), rng.uniform(1.1, 3.2))
                 for f in rng.uniform(260, 700, 9)
             ],
         )

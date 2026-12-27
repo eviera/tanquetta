@@ -27,7 +27,7 @@ use crate::{
     world::{Restart, Restarting},
 };
 pub use mixer::Recorder;
-use mixer::{Desk, Knobs, Output, Tape};
+use mixer::{Desk, Hearing, Knobs, Output, Tape};
 
 /// Velocidad del sonido en el aire, en m/s.
 const SPEED_OF_SOUND: f32 = 340.0;
@@ -39,6 +39,8 @@ const VOICES: usize = 48;
 const SILENCE: f32 = 0.004;
 /// Cuánto se inclina hacia un parlante lo que viene justo de ese lado, de 0 a 1.
 const PAN: f32 = 0.8;
+/// Lo que tarda el sonido en dar la vuelta a la cabeza, en segundos.
+const HEAD: f32 = 0.00065;
 /// Calibre desde el que un tiro es de cañón, en metros.
 const CANNON: f32 = 0.015;
 
@@ -100,16 +102,16 @@ const RECORDINGS: [Recording; 25] = [
     recording(Clip::Case, "case", 4, 0.12, 6.0, false),
     recording(Clip::MagazineOut, "magazine_out", 1, 0.32, 10.0, false),
     recording(Clip::MagazineIn, "magazine_in", 1, 0.38, 10.0, false),
-    recording(Clip::Clang, "clang", 4, 0.75, 110.0, false),
-    recording(Clip::Ricochet, "ricochet", 4, 0.60, 110.0, false),
-    recording(Clip::Pierce, "pierce", 3, 0.90, 130.0, false),
-    recording(Clip::Tick, "tick", 4, 0.40, 70.0, false),
-    recording(Clip::Sand, "sand", 4, 0.45, 55.0, false),
-    recording(Clip::Rock, "rock", 4, 0.50, 70.0, false),
-    recording(Clip::Burst, "burst", 3, 0.75, 120.0, true),
-    recording(Clip::TrackBreak, "track_break", 2, 0.85, 110.0, false),
-    recording(Clip::Explosion, "explosion", 2, 1.00, 420.0, true),
-    recording(Clip::Pop, "pop", 3, 0.45, 90.0, false),
+    recording(Clip::Clang, "clang", 4, 0.85, 32.0, false),
+    recording(Clip::Ricochet, "ricochet", 4, 0.45, 30.0, false),
+    recording(Clip::Pierce, "pierce", 3, 1.00, 42.0, false),
+    recording(Clip::Tick, "tick", 4, 0.40, 18.0, false),
+    recording(Clip::Sand, "sand", 4, 0.45, 20.0, false),
+    recording(Clip::Rock, "rock", 4, 0.50, 24.0, false),
+    recording(Clip::Burst, "burst", 3, 0.85, 45.0, true),
+    recording(Clip::TrackBreak, "track_break", 2, 0.85, 36.0, false),
+    recording(Clip::Explosion, "explosion", 2, 1.00, 170.0, true),
+    recording(Clip::Pop, "pop", 3, 0.45, 38.0, false),
     recording(Clip::PanzerIdle, "panzer_idle", 1, 0.60, 16.0, false),
     recording(Clip::PanzerRun, "panzer_run", 1, 0.85, 18.0, false),
     recording(Clip::PanzerTracks, "panzer_tracks", 1, 0.60, 14.0, false),
@@ -242,16 +244,28 @@ fn decode(mut library: ResMut<Library>, sources: Res<Assets<AudioSource>>, mut d
     }
 }
 
-/// Volumen de cada parlante para algo que está en esa dirección, en los ejes del oyente. El total no cambia al girar.
-fn balance(direction: Vec3) -> [f32; 2] {
-    let side = direction.normalize_or_zero().x * PAN;
-    [(1.0 - side).sqrt() * 0.5, (1.0 + side).sqrt() * 0.5]
+/// Cómo llega algo que está en esa dirección y a esa distancia, en los ejes del oyente: +X derecha, +Z atrás.
+///
+/// Son las pistas con las que el oído ubica un sonido. De costado llega antes y más nítido a un oído, porque la cabeza tapa al
+/// otro. De atrás llega algo más apagado. De lejos el aire se lleva los agudos y el eco del terreno pesa más.
+fn hear(away: Vec3, gain: f32, pitch: f32) -> Hearing {
+    let distance = away.length();
+    let toward = away.normalize_or(Vec3::NEG_Z);
+    let side = toward.x * PAN;
+    let air = 18_000.0 / (1.0 + distance / 60.0) * (1.0 - 0.35 * toward.z.max(0.0));
+    let shadow = |hidden: f32| air * (1.0 - 0.65 * hidden.max(0.0));
+    Hearing {
+        volume: [(1.0 - side).sqrt() * 0.5 * gain, (1.0 + side).sqrt() * 0.5 * gain],
+        cutoff: [shadow(toward.x), shadow(-toward.x)],
+        lag: toward.x * HEAD,
+        echo: 0.45 * gain * distance / (distance + 150.0),
+        pitch,
+    }
 }
 
-/// Dirección y distancia de un punto visto desde la cámara.
-fn from_camera(camera: &Transform, at: Vec3) -> ([f32; 2], f32) {
-    let away = at - camera.translation;
-    (balance(camera.rotation.inverse() * away), away.length())
+/// Un punto del mapa visto desde la cámara.
+fn from_camera(camera: &Transform, at: Vec3) -> Vec3 {
+    camera.rotation.inverse() * (at - camera.translation)
 }
 
 /// Sonidos que ya se produjeron y todavía no llegaron, con el momento en que salieron.
@@ -288,7 +302,8 @@ fn arrive(
     echoes.0.extend(sounds.read().map(|sound| (now + sound.after, *sound)));
     let mut room = VOICES.saturating_sub(voices.iter().len());
     echoes.0.retain(|&(left, sound)| {
-        let (sides, distance) = from_camera(&camera, sound.at);
+        let away = from_camera(&camera, sound.at);
+        let distance = away.length();
         if !has_arrived(now, left, distance) {
             return true;
         }
@@ -304,7 +319,7 @@ fn arrive(
         debug!("suena {file} a {distance:.0} m, volumen {gain:.2}, {:.2} s después", now - left);
         // Apenas más grave o más agudo cada vez, para que no suene a repetición.
         let pitch = dice.range(0.95, 1.05);
-        let knobs = desk.play(tape, false, 0.0, sides.map(|side| side * gain), pitch);
+        let knobs = desk.play(tape, false, 0.0, hear(away, gain, pitch));
         commands.spawn(Voice { at: sound.at, gain, pitch, knobs });
         false
     });
@@ -317,8 +332,7 @@ fn steer_voices(mut commands: Commands, camera: Single<&Transform, With<Camera3d
             commands.entity(entity).despawn();
             continue;
         }
-        let (sides, _) = from_camera(&camera, voice.at);
-        voice.knobs.set(sides.map(|side| side * voice.gain), voice.pitch);
+        voice.knobs.set(hear(from_camera(&camera, voice.at), voice.gain, voice.pitch));
     }
 }
 
@@ -493,19 +507,20 @@ fn run_hums(
         hum.level += (level - hum.level) * (1.0 - (-dt * 6.0).exp());
         hum.pitch += (pitch.clamp(0.4, 2.0) - hum.pitch) * (1.0 - (-dt * 10.0).exp());
 
-        let (sides, distance) = from_camera(&camera, place.transform_point(Vec3::Y));
-        let gain = hum.clip.heard(distance) * hum.level;
+        let away = from_camera(&camera, place.transform_point(Vec3::Y));
+        let gain = hum.clip.heard(away.length()) * hum.level;
         if gain < SILENCE {
             // Lo que no se oye no gasta procesador.
             hum.knobs = None;
             continue;
         }
+        let hearing = hear(away, gain, hum.pitch);
         if hum.knobs.is_none() {
             let tape = library.tape(hum.clip, 0);
-            hum.knobs = tape.map(|tape| desk.play(tape, true, hum.start, [0.0; 2], hum.pitch));
+            hum.knobs = tape.map(|tape| desk.play(tape, true, hum.start, hearing));
         }
         if let Some(knobs) = &hum.knobs {
-            knobs.set(sides.map(|side| side * gain), hum.pitch);
+            knobs.set(hearing);
         }
     }
 }
@@ -518,10 +533,12 @@ mod tests {
     fn sound_comes_from_its_side_and_is_as_loud_from_every_direction() {
         for degrees in (0..360).step_by(15) {
             let direction = Quat::from_rotation_y((degrees as f32).to_radians()) * Vec3::NEG_Z;
-            let [left, right] = balance(direction * 120.0);
+            let Hearing { volume: [left, right], cutoff, lag, .. } = hear(direction * 120.0, 1.0, 1.0);
             assert!((left.hypot(right) - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3);
             if direction.x.abs() > 0.2 {
                 assert_eq!(right > left, direction.x > 0.0, "a {degrees}° suena del lado equivocado: {left} {right}");
+                assert_eq!(cutoff[1] > cutoff[0], direction.x > 0.0);
+                assert_eq!(lag > 0.0, direction.x > 0.0);
             }
         }
     }
@@ -530,9 +547,11 @@ mod tests {
     fn a_distant_sound_is_late_and_faint() {
         assert!(!has_arrived(12.4, 10.0, 850.0) && has_arrived(12.6, 10.0, 850.0));
         assert!(Clip::Clang.heard(200.0) < 0.5 * Clip::Clang.heard(10.0));
+        let [close, far] = [10.0, 400.0].map(|distance| hear(Vec3::NEG_Z * distance, 1.0, 1.0));
+        assert!(far.cutoff[0] < 0.2 * close.cutoff[0] && far.echo > 4.0 * close.echo);
         // Lo que importa para jugar se oye a la distancia del Sherman lejano.
         for clip in [Clip::Clang, Clip::Burst, Clip::Explosion] {
-            assert!(clip.heard(850.0) > 0.05, "{clip:?} no se oye de lejos");
+            assert!(clip.heard(850.0) > 3.0 * SILENCE, "{clip:?} no se oye de lejos");
         }
     }
 

@@ -4,6 +4,9 @@
 //! deja unos 85 chasquidos por segundo. Acá cada grabación se lee de corrido, el volumen y el tono cambian de a poco y, si
 //! suena todo junto, los picos se redondean en vez de recortarse.
 //!
+//! También ubica cada sonido en el espacio, que Bevy no lo hace: solo reparte entre izquierda y derecha. De un lado llega antes a
+//! ese oído y con más agudos; de lejos llega apagado y mezclado con su propio eco.
+//!
 //! Corre en el hilo de audio. El juego le manda grabaciones por un canal y después solo mueve sus perillas.
 
 use std::{
@@ -35,24 +38,45 @@ pub struct Tape {
     pub rate: f32,
 }
 
+/// Cómo llega un sonido a los oídos.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hearing {
+    /// Volumen en cada oído: izquierdo y derecho.
+    pub volume: [f32; 2],
+    /// Frecuencia desde la que se pierden los agudos en cada oído, en Hz.
+    pub cutoff: [f32; 2],
+    /// Segundos que el oído izquierdo escucha más tarde que el derecho. Negativo, al revés.
+    pub lag: f32,
+    /// Volumen del eco.
+    pub echo: f32,
+    pub pitch: f32,
+}
+
+const KNOBS: usize = 7;
+
+impl Hearing {
+    fn values(self) -> [f32; KNOBS] {
+        let Self { volume: [left, right], cutoff: [dull_left, dull_right], lag, echo, pitch } = self;
+        [left, right, dull_left, dull_right, lag, echo, pitch]
+    }
+}
+
 /// Lo que el juego puede cambiar mientras algo suena. Al soltarla, el sonido se apaga.
 #[derive(Default)]
 pub struct Knobs {
-    left: AtomicU32,
-    right: AtomicU32,
-    pitch: AtomicU32,
+    values: [AtomicU32; KNOBS],
     finished: AtomicBool,
 }
 
 impl Knobs {
-    pub fn set(&self, [left, right]: [f32; 2], pitch: f32) {
-        self.left.store(left.to_bits(), Relaxed);
-        self.right.store(right.to_bits(), Relaxed);
-        self.pitch.store(pitch.to_bits(), Relaxed);
+    pub fn set(&self, hearing: Hearing) {
+        for (knob, value) in self.values.iter().zip(hearing.values()) {
+            knob.store(value.to_bits(), Relaxed);
+        }
     }
 
-    fn get(&self) -> [f32; 3] {
-        [&self.left, &self.right, &self.pitch].map(|knob| f32::from_bits(knob.load(Relaxed)))
+    fn get(&self) -> [f32; KNOBS] {
+        self.values.each_ref().map(|knob| f32::from_bits(knob.load(Relaxed)))
     }
 
     pub fn finished(&self) -> bool {
@@ -66,19 +90,23 @@ struct Voice {
     looped: bool,
     /// Muestra por la que va, con fracción.
     position: f64,
-    /// Volúmenes y tono actuales, que persiguen a los de las perillas.
-    now: [f32; 3],
+    /// Valores actuales, que persiguen a los de las perillas.
+    now: [f32; KNOBS],
+    /// Memoria de los dos filtros de agudos de cada oído.
+    dull: [[f32; 2]; 2],
 }
 
 impl Voice {
-    /// Suma su parte a un bloque estéreo. Devuelve si sigue sonando.
-    fn play(&mut self, out: &mut [f32], rate: f32) -> bool {
+    /// Suma su parte a un bloque estéreo, y lo que va al eco. Devuelve si sigue sonando.
+    fn play(&mut self, out: &mut [[f32; 2]], send: &mut [f32], rate: f32) -> bool {
         let samples = &*self.tape.samples;
         let count = samples.len();
         // Si el juego soltó la perilla, se apaga.
         let dropped = Arc::strong_count(&self.knobs) == 1;
-        let [left, right, pitch] = self.knobs.get();
-        let target = if dropped { [0.0, 0.0, pitch] } else { [left, right, pitch] };
+        let mut target = self.knobs.get();
+        if dropped {
+            [target[0], target[1], target[5]] = [0.0; 3];
+        }
         let glide = 1.0 - (-1.0 / (GLIDE * rate)).exp();
         let step = (self.tape.rate / rate) as f64;
         let at = |i: isize| match (self.looped, usize::try_from(i)) {
@@ -86,24 +114,74 @@ impl Voice {
             (false, Ok(i)) => samples.get(i).copied().unwrap_or(0.0),
             (false, Err(_)) => 0.0,
         };
-        for frame in out.as_chunks_mut::<2>().0 {
+        // Curva suave por los cuatro puntos vecinos (Catmull-Rom).
+        let read = |position: f64| {
+            let i = position.floor();
+            let t = (position - i) as f32;
+            let [a, b, c, d] = [-1, 0, 1, 2].map(|k| at(i as isize + k));
+            b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+        };
+        let passes = [self.now[2], self.now[3]].map(|cutoff| 1.0 - (-std::f32::consts::TAU * cutoff / rate).exp());
+        for (frame, send) in out.iter_mut().zip(send) {
             for (now, target) in self.now.iter_mut().zip(target) {
                 *now += (target - *now) * glide;
             }
-            // Curva suave por los cuatro puntos vecinos (Catmull-Rom).
-            let i = self.position.floor();
-            let t = (self.position - i) as f32;
-            let [a, b, c, d] = [-1, 0, 1, 2].map(|k| at(i as isize + k));
-            let value = b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)));
-            frame[0] += value * self.now[0];
-            frame[1] += value * self.now[1];
-            self.position += step * self.now[2] as f64;
+            let [left, right, _, _, lag, echo, pitch] = self.now;
+            let mut both = 0.0;
+            for (ear, (volume, late)) in [(left, lag.max(0.0)), (right, (-lag).max(0.0))].into_iter().enumerate() {
+                let mut value = read(self.position - (late * self.tape.rate) as f64);
+                for memory in &mut self.dull[ear] {
+                    *memory += (value - *memory) * passes[ear];
+                    value = *memory;
+                }
+                frame[ear] += value * volume;
+                both += value * 0.5;
+            }
+            *send += both * echo;
+            self.position += step * pitch as f64;
             if self.looped && self.position >= count as f64 {
                 self.position -= count as f64;
             }
         }
         let faded = dropped && self.now[0].max(self.now[1]) < 1e-4;
-        !faded && (self.looped || self.position < count as f64)
+        // Los últimos milisegundos que le faltan al oído más lejano.
+        let tail = 0.001 * self.tape.rate as f64;
+        !faded && (self.looped || self.position < count as f64 + tail)
+    }
+}
+
+/// Eco del campo abierto: cuatro repeticiones que se alimentan entre sí y se van apagando, cada vez con menos agudos.
+struct Echo {
+    lines: [Vec<f32>; 4],
+    cursors: [usize; 4],
+    dull: [f32; 4],
+    pass: f32,
+}
+
+impl Echo {
+    /// Demora de cada repetición, en segundos. Desparejas, para que no se note un ritmo.
+    const DELAYS: [f32; 4] = [0.0481, 0.0689, 0.0957, 0.1229];
+    const FEEDBACK: f32 = 0.5;
+
+    fn new(rate: f32) -> Self {
+        let lines = Self::DELAYS.map(|delay| vec![0.0; (delay * rate) as usize]);
+        Self { lines, cursors: [0; 4], dull: [0.0; 4], pass: 1.0 - (-std::f32::consts::TAU * 1400.0 / rate).exp() }
+    }
+
+    fn next(&mut self, input: f32) -> [f32; 2] {
+        let mut heard = [0.0; 4];
+        for (i, heard) in heard.iter_mut().enumerate() {
+            self.dull[i] += (self.lines[i][self.cursors[i]] - self.dull[i]) * self.pass;
+            *heard = self.dull[i];
+        }
+        let [a, b, c, d] = heard;
+        // Cada línea recibe una mezcla de las cuatro que conserva la energía.
+        let fed = [a + b + c + d, a - b + c - d, a + b - c - d, a - b - c + d];
+        for (i, fed) in fed.into_iter().enumerate() {
+            self.lines[i][self.cursors[i]] = input + fed * 0.5 * Self::FEEDBACK;
+            self.cursors[i] = (self.cursors[i] + 1) % self.lines[i].len();
+        }
+        [a + c, b + d]
     }
 }
 
@@ -120,7 +198,8 @@ pub struct Mixer {
     incoming: Receiver<Voice>,
     voices: Vec<Voice>,
     rate: u32,
-    block: [f32; BLOCK * 2],
+    echo: Echo,
+    block: [[f32; 2]; BLOCK],
     cursor: usize,
     master: f32,
     recorder: Option<Recorder>,
@@ -129,20 +208,23 @@ pub struct Mixer {
 impl Mixer {
     fn mix(&mut self) {
         self.voices.extend(self.incoming.try_iter());
-        self.block.fill(0.0);
-        let (block, rate) = (&mut self.block, self.rate as f32);
+        self.block.fill([0.0; 2]);
+        let (block, mut send, rate) = (&mut self.block, [0.0; BLOCK], self.rate as f32);
         self.voices.retain_mut(|voice| {
-            let playing = voice.play(block, rate);
+            let playing = voice.play(block, &mut send, rate);
             voice.knobs.finished.store(!playing, Relaxed);
             playing
         });
-        self.block.iter_mut().for_each(|x| *x = soften(*x));
+        for (frame, send) in self.block.iter_mut().zip(send) {
+            let echo = self.echo.next(send);
+            *frame = [soften(frame[0] + echo[0]), soften(frame[1] + echo[1])];
+        }
         if let Some(recorder) = &self.recorder
             && let Ok(mut recorded) = recorder.lock()
         {
-            recorded.extend(self.block);
+            recorded.extend(self.block.as_flattened());
         }
-        self.block.iter_mut().for_each(|x| *x *= self.master);
+        self.block.as_flattened_mut().iter_mut().for_each(|x| *x *= self.master);
     }
 }
 
@@ -150,12 +232,12 @@ impl Iterator for Mixer {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        if self.cursor == self.block.len() {
+        if self.cursor == BLOCK * 2 {
             self.mix();
             self.cursor = 0;
         }
         self.cursor += 1;
-        Some(self.block[self.cursor - 1])
+        Some(self.block.as_flattened()[self.cursor - 1])
     }
 }
 
@@ -203,14 +285,15 @@ pub struct Desk(Mutex<Sender<Voice>>);
 
 impl Desk {
     /// Pone una grabación. Los sonidos sueltos arrancan con todo su volumen; los continuos, desde el silencio.
-    pub fn play(&self, tape: Tape, looped: bool, start: f64, volume: [f32; 2], pitch: f32) -> Arc<Knobs> {
+    pub fn play(&self, tape: Tape, looped: bool, start: f64, hearing: Hearing) -> Arc<Knobs> {
         let knobs = Arc::new(Knobs::default());
-        knobs.set(volume, pitch);
-        let now = if looped { [0.0, 0.0, pitch] } else { [volume[0], volume[1], pitch] };
+        knobs.set(hearing);
+        let silent = Hearing { volume: [0.0; 2], echo: 0.0, ..hearing };
+        let now = if looped { silent } else { hearing }.values();
         let position = start * tape.samples.len() as f64;
         if let Ok(sender) = self.0.lock() {
             // Sin salida de audio no hay quien escuche, y no importa.
-            _ = sender.send(Voice { tape, knobs: knobs.clone(), looped, position, now });
+            _ = sender.send(Voice { tape, knobs: knobs.clone(), looped, position, now, dull: [[0.0; 2]; 2] });
         }
         knobs
     }
@@ -219,8 +302,8 @@ impl Desk {
 /// `rate` tiene que ser la frecuencia de la placa: si no coinciden, `rodio` convierte y vuelven los chasquidos.
 pub fn new(rate: u32, master: f32, recorder: Option<Recorder>) -> (Desk, Mixer) {
     let (sender, incoming) = channel();
-    let block = [0.0; BLOCK * 2];
-    let mixer = Mixer { incoming, voices: Vec::new(), rate, block, cursor: BLOCK * 2, master, recorder };
+    let (echo, block) = (Echo::new(rate as f32), [[0.0; 2]; BLOCK]);
+    let mixer = Mixer { incoming, voices: Vec::new(), rate, echo, block, cursor: BLOCK * 2, master, recorder };
     (Desk(Mutex::new(sender)), mixer)
 }
 
@@ -233,16 +316,22 @@ mod tests {
         Tape { samples, rate: 44_100.0 }
     }
 
+    fn near(volume: [f32; 2], pitch: f32) -> Hearing {
+        Hearing { volume, cutoff: [20_000.0; 2], lag: 0.0, echo: 0.0, pitch }
+    }
+
     /// Un tono que cambia de altura y de volumen, y que da varias vueltas, sale liso: sin un solo salto.
     #[test]
     fn a_tone_that_changes_stays_smooth() {
         let (desk, mut mixer) = new(48_000, 1.0, None);
-        let knobs = desk.play(tone(200.0), true, 0.3, [0.8, 0.4], 1.0);
+        let knobs = desk.play(tone(200.0), true, 0.3, near([0.8, 0.4], 1.0));
         let mut left = Vec::new();
         for i in 0..400 {
             // Como el juego, cambia todo de golpe 60 veces por segundo.
             let wave = (i as f32 * 0.1).sin();
-            knobs.set([0.6 + 0.2 * wave, 0.3], 0.8 + 0.4 * wave);
+            // Incluso pasando de un lado al otro.
+            let hearing = near([0.6 + 0.2 * wave, 0.3], 0.8 + 0.4 * wave);
+            knobs.set(Hearing { lag: 0.0006 * wave, cutoff: [9000.0 + 8000.0 * wave; 2], ..hearing });
             left.extend((0..1600).map(|_| mixer.next().unwrap()).step_by(2));
         }
         // La segunda diferencia de una onda es chica; un chasquido la dispara.
@@ -255,17 +344,31 @@ mod tests {
     #[test]
     fn everything_at_once_does_not_clip() {
         let (desk, mut mixer) = new(48_000, 1.0, None);
-        let _knobs: Vec<_> = (0..12).map(|i| desk.play(tone(90.0 + i as f32), true, 0.0, [0.9; 2], 1.0)).collect();
+        let _knobs: Vec<_> = (0..12).map(|i| desk.play(tone(90.0 + i as f32), true, 0.0, near([0.9; 2], 1.0))).collect();
         let loudest = (0..96_000).map(|_| mixer.next().unwrap().abs()).fold(0.0, f32::max);
         assert!(loudest > 0.9 && loudest <= 1.0);
         assert_eq!(soften(0.5), 0.5);
     }
 
+    /// Lo que viene de la derecha llega antes a ese oído, y el eco sigue cuando el sonido terminó y después se apaga.
+    #[test]
+    fn one_ear_hears_first_and_the_echo_dies_out() {
+        let (desk, mut mixer) = new(48_000, 1.0, None);
+        let click = Tape { samples: [vec![0.0; 20], vec![1.0; 20]].concat().into(), rate: 48_000.0 };
+        let _knobs = desk.play(click, false, 0.0, Hearing { lag: 0.0005, echo: 0.5, ..near([0.5; 2], 1.0) });
+        let heard: Vec<[f32; 2]> = (0..192_000).map(|_| [mixer.next().unwrap(), mixer.next().unwrap()]).collect();
+        let first = |ear: usize| heard.iter().position(|frame| frame[ear].abs() > 0.1).unwrap();
+        assert!((20..=26).contains(&(first(0) - first(1))), "{} y {}", first(0), first(1));
+        let loudest = |from: usize, to: usize| heard[from..to].iter().flatten().fold(0.0, |a: f32, b| a.max(b.abs()));
+        assert!(loudest(2000, 8000) > 0.01);
+        assert!(loudest(150_000, 192_000) < 1e-4);
+    }
+
     #[test]
     fn a_sound_ends_and_a_dropped_one_fades() {
         let (desk, mut mixer) = new(48_000, 1.0, None);
-        let once = desk.play(tone(200.0), false, 0.0, [0.5; 2], 1.0);
-        let forever = desk.play(tone(200.0), true, 0.0, [0.5; 2], 1.0);
+        let once = desk.play(tone(200.0), false, 0.0, near([0.5; 2], 1.0));
+        let forever = desk.play(tone(200.0), true, 0.0, near([0.5; 2], 1.0));
         (0..110_000).for_each(|_| _ = mixer.next());
         assert!(once.finished() && !forever.finished());
         assert_eq!(mixer.voices.len(), 1);

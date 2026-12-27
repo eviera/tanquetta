@@ -365,6 +365,9 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   salen de grabaciones de un T-26 y de un M4 reales.
   **Todo pasa por la mezcladora propia** (`audio/mixer.rs`): los reproductores de Bevy meten unos 85 chasquidos por segundo si la
   grabación no está a la frecuencia de la placa o cambia de tono. No usar `AudioPlayer` ni `PlaybackSettings` para los sonidos.
+  También hace el espacio 3D, porque Bevy solo reparte entre izquierda y derecha (`hear`): de un lado llega antes y más nítido a
+  un oído; de lejos llega más bajo, sin agudos y con más eco. Los golpes contra la chapa son secos y graves: nada de campanadas
+  (pedido de Emi). Emi aprobó el sonido del motor: no tocarlo sin que lo pida.
 
 ### Assets
 
