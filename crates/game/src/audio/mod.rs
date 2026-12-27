@@ -6,13 +6,16 @@
 //! Los archivos salen de `tools/audio/build_audio.py`. Los niveles son `ESTIMADOS`: buscan que se entienda qué pasa, no
 //! reproducir decibeles.
 
-use std::collections::HashMap;
+mod mixer;
+
+use std::{collections::HashMap, sync::Arc};
 
 use armor::{Kind, Verdict};
 use bevy::{
-    audio::{AudioPlugin as BevyAudio, SpatialAudioSink, Volume},
+    audio::{AddAudioSource, Source},
     prelude::*,
 };
+use cpal::traits::{DeviceTrait, HostTrait};
 
 use crate::{
     camera,
@@ -23,6 +26,8 @@ use crate::{
     weapons::{Armament, Dice, Fired, Impact, Surface, gun::Gun},
     world::{Restart, Restarting},
 };
+pub use mixer::Recorder;
+use mixer::{Desk, Knobs, Output, Tape};
 
 /// Velocidad del sonido en el aire, en m/s.
 const SPEED_OF_SOUND: f32 = 340.0;
@@ -32,8 +37,8 @@ const FAR: f32 = 130.0;
 const VOICES: usize = 48;
 /// Por debajo de este volumen no se oye.
 const SILENCE: f32 = 0.004;
-/// Separación de los oídos en las cuentas de Bevy. No es una medida real: ver `placement`.
-const EARS: f32 = 2.0;
+/// Cuánto se inclina hacia un parlante lo que viene justo de ese lado, de 0 a 1.
+const PAN: f32 = 0.8;
 /// Calibre desde el que un tiro es de cañón, en metros.
 const CANNON: f32 = 0.015;
 
@@ -151,13 +156,16 @@ impl Sound {
     }
 }
 
-/// Volumen general. En las capturas es 0, para no hacer ruido.
-#[derive(Resource)]
-pub struct Master(pub f32);
+/// Volumen general, y dónde se guarda lo que sale. Las capturas son mudas, para no hacer ruido.
+#[derive(Resource, Clone)]
+pub struct Speakers {
+    pub volume: f32,
+    pub recorder: Option<Recorder>,
+}
 
-impl Default for Master {
+impl Default for Speakers {
     fn default() -> Self {
-        Self(1.0)
+        Self { volume: 1.0, recorder: None }
     }
 }
 
@@ -165,11 +173,12 @@ pub struct AudioPlugin;
 
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
-        debug_assert!(app.is_plugin_added::<BevyAudio>());
-        app.init_resource::<Master>()
+        app.add_audio_source::<Output>()
+            .init_resource::<Speakers>()
             .init_resource::<Echoes>()
             .add_message::<Sound>()
-            .add_systems(Startup, load)
+            .add_systems(Startup, (load, switch_on))
+            .add_systems(Update, decode)
             .add_systems(
                 Update,
                 (
@@ -181,43 +190,68 @@ impl Plugin for AudioPlugin {
                 )
                     .chain()
                     .after(camera::CameraSet),
-            )
-            .add_systems(PostStartup, add_ears);
+            );
     }
 }
 
+/// Una grabación: el archivo y, cuando ya se cargó, sus muestras.
+type Slot = (Handle<AudioSource>, Option<Tape>);
+
 #[derive(Resource)]
-struct Library(HashMap<&'static str, Vec<Handle<AudioSource>>>);
+struct Library(HashMap<&'static str, Vec<Slot>>);
+
+impl Library {
+    fn tape(&self, clip: Clip, variant: usize) -> Option<Tape> {
+        self.0[clip.recording().file][variant].1.clone()
+    }
+}
 
 fn load(mut commands: Commands, assets: Res<AssetServer>) {
     let library = RECORDINGS.iter().map(|recording| {
         let near = (1..=recording.variants).map(|i| format!("audio/{}_{i}.ogg", recording.file));
         let far = recording.far.then(|| format!("audio/{}_far.ogg", recording.file));
-        (recording.file, near.chain(far).map(|path| assets.load(path)).collect())
+        (recording.file, near.chain(far).map(|path| (assets.load(path), None)).collect())
     });
     commands.insert_resource(Library(library.collect()));
 }
 
-fn add_ears(mut commands: Commands, camera: Single<Entity, With<Camera3d>>) {
-    commands.entity(*camera).insert(SpatialListener::new(EARS));
+/// Frecuencia de la salida de audio del sistema.
+fn output_rate() -> u32 {
+    let device = cpal::default_host().default_output_device();
+    device.and_then(|device| device.default_output_config().ok()).map_or(48_000, |config| config.sample_rate())
 }
 
-/// Dónde poner una fuente, en los ejes del oyente, y por cuánto corregir su volumen.
-///
-/// Bevy reparte el sonido entre los dos parlantes según la distancia a cada oído, y pegado al oyente lo hace **al revés**.
-/// Con la fuente a 1 de distancia y los oídos separados 2 queda bien: hasta el doble de volumen del lado de donde viene.
-/// La corrección empareja el volumen total de todas las direcciones; la distancia real se tiene en cuenta aparte.
-fn placement(direction: Vec3) -> (Vec3, f32) {
-    let spot = direction.normalize_or(Vec3::NEG_Z);
-    let [left, right] = speakers(spot);
-    (spot, (left * left + right * right).sqrt().recip() * std::f32::consts::FRAC_1_SQRT_2)
+fn switch_on(mut commands: Commands, speakers: Res<Speakers>, mut outputs: ResMut<Assets<Output>>) {
+    let (desk, mixer) = mixer::new(output_rate(), speakers.volume, speakers.recorder.clone());
+    commands.insert_resource(desk);
+    commands.spawn(AudioPlayer(outputs.add(Output::new(mixer))));
 }
 
-/// Volumen de cada parlante: la misma cuenta que hace `rodio`.
-fn speakers(spot: Vec3) -> [f32; 2] {
-    let [left, right] = [-1.0, 1.0].map(|side| spot.distance(Vec3::X * side * EARS / 2.0));
-    [(left, right), (right, left)]
-        .map(|(near, other)| (((near - other) / EARS + 1.0) / 4.0 + 0.5).min(1.0) * (1.0 / (near * near).max(1e-6)).min(1.0))
+/// Descomprime una grabación por cuadro, para que el arranque no se trabe.
+fn decode(mut library: ResMut<Library>, sources: Res<Assets<AudioSource>>, mut done: Local<bool>) {
+    if *done {
+        return;
+    }
+    let mut waiting = library.0.values_mut().flatten().filter(|(_, tape)| tape.is_none()).peekable();
+    *done = waiting.peek().is_none();
+    let ready = waiting.find_map(|(handle, tape)| sources.get(&*handle).map(|source| (source, tape)));
+    if let Some((source, tape)) = ready {
+        let decoder = source.decoder();
+        let rate = decoder.sample_rate().get() as f32;
+        *tape = Some(Tape { samples: decoder.collect(), rate });
+    }
+}
+
+/// Volumen de cada parlante para algo que está en esa dirección, en los ejes del oyente. El total no cambia al girar.
+fn balance(direction: Vec3) -> [f32; 2] {
+    let side = direction.normalize_or_zero().x * PAN;
+    [(1.0 - side).sqrt() * 0.5, (1.0 + side).sqrt() * 0.5]
+}
+
+/// Dirección y distancia de un punto visto desde la cámara.
+fn from_camera(camera: &Transform, at: Vec3) -> ([f32; 2], f32) {
+    let away = at - camera.translation;
+    (balance(camera.rotation.inverse() * away), away.length())
 }
 
 /// Sonidos que ya se produjeron y todavía no llegaron, con el momento en que salieron.
@@ -226,7 +260,12 @@ struct Echoes(Vec<(f32, Sound)>);
 
 /// Un sonido suelto que se está oyendo.
 #[derive(Component)]
-struct Voice(Vec3);
+struct Voice {
+    at: Vec3,
+    gain: f32,
+    pitch: f32,
+    knobs: Arc<Knobs>,
+}
 
 /// Si lo que salió en `left` ya llegó hasta `distance`.
 fn has_arrived(now: f32, left: f32, distance: f32) -> bool {
@@ -237,7 +276,7 @@ fn has_arrived(now: f32, left: f32, distance: f32) -> bool {
 fn arrive(
     mut commands: Commands,
     time: Res<Time>,
-    master: Res<Master>,
+    desk: Res<Desk>,
     library: Res<Library>,
     mut dice: Local<Dice>,
     mut sounds: MessageReader<Sound>,
@@ -249,7 +288,7 @@ fn arrive(
     echoes.0.extend(sounds.read().map(|sound| (now + sound.after, *sound)));
     let mut room = VOICES.saturating_sub(voices.iter().len());
     echoes.0.retain(|&(left, sound)| {
-        let distance = camera.translation.distance(sound.at);
+        let (sides, distance) = from_camera(&camera, sound.at);
         if !has_arrived(now, left, distance) {
             return true;
         }
@@ -261,27 +300,25 @@ fn arrive(
         let Recording { file, variants, far, .. } = sound.clip.recording();
         let pick =
             if *far && distance > FAR { *variants } else { (dice.range(0.0, *variants as f32) as usize).min(variants - 1) };
-        let (spot, even) = placement(camera.rotation.inverse() * (sound.at - camera.translation));
+        let Some(tape) = library.tape(sound.clip, pick) else { return false };
         debug!("suena {file} a {distance:.0} m, volumen {gain:.2}, {:.2} s después", now - left);
-        commands.spawn((
-            Voice(sound.at),
-            AudioPlayer(library.0[file][pick].clone()),
-            // Apenas más grave o más agudo cada vez, para que no suene a repetición.
-            PlaybackSettings::DESPAWN
-                .with_spatial(true)
-                .with_speed(dice.range(0.95, 1.05))
-                .with_volume(Volume::Linear(gain * even * master.0)),
-            Transform::from_translation(camera.transform_point(spot)),
-        ));
+        // Apenas más grave o más agudo cada vez, para que no suene a repetición.
+        let pitch = dice.range(0.95, 1.05);
+        let knobs = desk.play(tape, false, 0.0, sides.map(|side| side * gain), pitch);
+        commands.spawn(Voice { at: sound.at, gain, pitch, knobs });
         false
     });
 }
 
-/// Mantiene cada sonido en su dirección aunque la cámara gire.
-fn steer_voices(camera: Single<&Transform, With<Camera3d>>, mut voices: Query<(&Voice, &mut Transform), Without<Camera3d>>) {
-    for (voice, mut place) in &mut voices {
-        let (spot, _) = placement(camera.rotation.inverse() * (voice.0 - camera.translation));
-        place.translation = camera.transform_point(spot);
+/// Mantiene cada sonido en su dirección aunque la cámara gire, y retira los que terminaron.
+fn steer_voices(mut commands: Commands, camera: Single<&Transform, With<Camera3d>>, voices: Query<(Entity, &Voice)>) {
+    for (entity, voice) in &voices {
+        if voice.knobs.finished() {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let (sides, _) = from_camera(&camera, voice.at);
+        voice.knobs.set(sides.map(|side| side * voice.gain), voice.pitch);
     }
 }
 
@@ -382,6 +419,10 @@ struct Hum {
     clip: Clip,
     level: f32,
     pitch: f32,
+    /// En qué punto de la grabación arranca, de 0 a 1.
+    start: f64,
+    /// Falta hasta que la grabación está lista.
+    knobs: Option<Arc<Knobs>>,
 }
 
 /// Régimen del motor en cada grabación: el que da la misma cantidad de explosiones por segundo.
@@ -391,7 +432,7 @@ const SHERMAN_RPM: (f32, f32) = (600.0, 1750.0);
 const TRACKS_SPEED: f32 = 4.5;
 
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
-fn start_hums(mut commands: Commands, library: Res<Library>, tanks: Query<(Entity, &TankModel), (Added<TankModel>, With<Tank>)>) {
+fn start_hums(mut commands: Commands, tanks: Query<(Entity, &TankModel), (Added<TankModel>, With<Tank>)>) {
     for (tank, model) in &tanks {
         let own = match model {
             TankModel::PanzerII => [Clip::PanzerIdle, Clip::PanzerRun, Clip::PanzerTracks],
@@ -399,21 +440,11 @@ fn start_hums(mut commands: Commands, library: Res<Library>, tanks: Query<(Entit
         };
         for (i, clip) in own.into_iter().chain([Clip::Fire, Clip::Jet]).enumerate() {
             // Cada tanque arranca en otro punto de la grabación: si no, dos motores iguales suenan a uno solo con eco.
-            let start = std::time::Duration::from_millis((tank.index_u32() as u64 * 373 + i as u64 * 191) % 1500);
-            commands.spawn((
-                Hum { tank, clip, level: 0.0, pitch: 1.0 },
-                AudioPlayer(library.0[clip.recording().file][0].clone()),
-                PlaybackSettings::LOOP.with_spatial(true).with_volume(Volume::SILENT),
-                Transform::default(),
-                Offset(start),
-            ));
+            let start = (tank.index_u32() as f64 * 0.373 + i as f64 * 0.191).fract();
+            commands.spawn(Hum { tank, clip, level: 0.0, pitch: 1.0, start, knobs: None });
         }
     }
 }
-
-/// Punto de la grabación en el que arranca un sonido continuo.
-#[derive(Component)]
-struct Offset(std::time::Duration);
 
 /// Cuánto suena cada grabación del motor: en ralentí, una; acelerado, la otra.
 fn engine_blend(rpm: f32, (idle, run): (f32, f32)) -> (f32, f32) {
@@ -425,16 +456,14 @@ fn engine_blend(rpm: f32, (idle, run): (f32, f32)) -> (f32, f32) {
 fn run_hums(
     mut commands: Commands,
     time: Res<Time>,
-    master: Res<Master>,
+    desk: Res<Desk>,
+    library: Res<Library>,
     camera: Single<&Transform, With<Camera3d>>,
     tanks: Query<(&Transform, &VehicleState, &Driver, &TankModel, Option<&Damage>, Option<&Dying>), Without<Camera3d>>,
-    mut hums: Query<
-        (Entity, &mut Hum, &mut Transform, Option<&mut SpatialAudioSink>, Option<&Offset>),
-        (Without<Camera3d>, Without<VehicleState>),
-    >,
+    mut hums: Query<(Entity, &mut Hum)>,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut hum, mut spot, sink, offset) in &mut hums {
+    for (entity, mut hum) in &mut hums {
         let Ok((place, state, driver, model, damage, dying)) = tanks.get(hum.tank) else {
             commands.entity(entity).despawn();
             continue;
@@ -464,23 +493,19 @@ fn run_hums(
         hum.level += (level - hum.level) * (1.0 - (-dt * 6.0).exp());
         hum.pitch += (pitch.clamp(0.4, 2.0) - hum.pitch) * (1.0 - (-dt * 10.0).exp());
 
-        let source = place.transform_point(Vec3::Y);
-        let (direction, even) = placement(camera.rotation.inverse() * (source - camera.translation));
-        spot.translation = camera.transform_point(direction);
-        let Some(mut sink) = sink else { continue };
-        if let Some(offset) = offset {
-            // Si no se puede adelantar, arranca desde el principio y no pasa nada.
-            _ = sink.try_seek(offset.0);
-            commands.entity(entity).remove::<Offset>();
+        let (sides, distance) = from_camera(&camera, place.transform_point(Vec3::Y));
+        let gain = hum.clip.heard(distance) * hum.level;
+        if gain < SILENCE {
+            // Lo que no se oye no gasta procesador.
+            hum.knobs = None;
+            continue;
         }
-        let gain = hum.clip.heard(camera.translation.distance(source)) * hum.level;
-        sink.set_volume(Volume::Linear(gain * even * master.0));
-        sink.set_speed(hum.pitch);
-        // Lo que no se oye no gasta procesador.
-        if gain < SILENCE && !sink.is_paused() {
-            sink.pause();
-        } else if gain >= SILENCE && sink.is_paused() {
-            sink.play();
+        if hum.knobs.is_none() {
+            let tape = library.tape(hum.clip, 0);
+            hum.knobs = tape.map(|tape| desk.play(tape, true, hum.start, [0.0; 2], hum.pitch));
+        }
+        if let Some(knobs) = &hum.knobs {
+            knobs.set(sides.map(|side| side * gain), hum.pitch);
         }
     }
 }
@@ -493,8 +518,7 @@ mod tests {
     fn sound_comes_from_its_side_and_is_as_loud_from_every_direction() {
         for degrees in (0..360).step_by(15) {
             let direction = Quat::from_rotation_y((degrees as f32).to_radians()) * Vec3::NEG_Z;
-            let (spot, even) = placement(direction * 120.0);
-            let [left, right] = speakers(spot).map(|volume| volume * even);
+            let [left, right] = balance(direction * 120.0);
             assert!((left.hypot(right) - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3);
             if direction.x.abs() > 0.2 {
                 assert_eq!(right > left, direction.x > 0.0, "a {degrees}° suena del lado equivocado: {left} {right}");

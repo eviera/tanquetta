@@ -3073,6 +3073,7 @@ dependencies = [
  "avian3d",
  "ballistics",
  "bevy",
+ "cpal",
  "ron",
  "serde",
 ]

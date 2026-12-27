@@ -7,7 +7,8 @@ DESCARGAS tiene:
   bangs/                       25 CC0 bang / firework SFX
   fs/NÚMERO.mp3                sonidos de Freesound, por número
 
-Los autores y enlaces están en assets/CREDITS.md. Necesita numpy, scipy y soundfile. El resultado es siempre el mismo.
+Los autores y enlaces están en assets/CREDITS.md. Necesita numpy, scipy y soundfile. Al regenerar suena siempre igual, aunque cada
+archivo cambie un número de serie interno: subir solo los que cambiaron de verdad.
 """
 
 import sys
@@ -247,9 +248,11 @@ def idle(run, slow, beats, seed):
     t = seconds(x)
     strength = local.uniform(0.55, 1.0, 9)
     count = np.floor(t * beats).astype(int)
-    pulse = np.exp(-((t * beats) % 1) * 4.0) * strength[count % len(strength)]
+    phase = (t * beats) % 1
+    # Cada golpe sube y baja sin saltos: uno brusco se oye como un chasquido.
+    pulse = (1 - np.exp(-phase * 14)) * np.exp(-phase * 4) * (1 - phase**6) * 1.6 * strength[count % len(strength)]
     puff = band(np.random.default_rng(seed + 1).standard_normal(len(x)), 50, 420) * pulse
-    return unit(x) * (0.5 + 0.8 * pulse) + 0.8 * unit(puff)
+    return band(unit(x) * (0.5 + 0.8 * pulse) + 0.8 * unit(puff), high=1800)
 
 
 def engines():
@@ -267,7 +270,7 @@ def engines():
 
 def fires():
     flames = load("fs/674901.mp3", 6.0, 14.0)
-    save_loop("fire_1", band(flames, 40))
+    save_loop("fire_1", band(flames, 40, 3000))
     roar = noise(6.0)
     hiss = band(roar, 700, 5000)
     save_loop("jet_1", unit(band(roar, 60, 600)) + 0.4 * unit(hiss) + 0.4 * unit(pitch(flames, 1.5)[: len(roar)]), 0.22)

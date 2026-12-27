@@ -13,7 +13,8 @@
 //! `--seed número` cambia el azar, que en las capturas es fijo. `--sight distancia` mira por la TZF 4, con 0 para la
 //! distancia estimada. `--place x,z,orientación` lo coloca en otro punto del mapa.
 //! `--doom 9,final` condena a los cuatro que hay que destruir y `--restart cuadros` empieza de nuevo después de la carga.
-//! Las capturas son mudas; `--sound` las deja sonar.
+//! Las capturas son mudas; `--sound` las deja sonar y `--record archivo` guarda lo que saldría por los
+//! parlantes: muestras `f32` sueltas, en estéreo.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
 use std::path::PathBuf;
@@ -28,7 +29,7 @@ use bevy::{
 };
 
 use crate::{
-    audio::Master,
+    audio::{Recorder, Speakers},
     camera::{self, FixedView, Orbit},
     controls::{self, CameraInput, Player},
     damage::{Damage, Dying},
@@ -77,6 +78,8 @@ pub struct CapturePlugin {
     restart: Option<u32>,
     /// Se oye. Sin esto, las capturas son mudas.
     sound: bool,
+    /// Archivo donde se guarda lo que habría salido por los parlantes, aunque sea muda.
+    record: Option<(PathBuf, Recorder)>,
     /// Entra a la mira con esta distancia; 0 deja la estimada.
     sight: Option<f32>,
     pub colliders: bool,
@@ -103,6 +106,7 @@ impl CapturePlugin {
             restart: values("--restart").find_map(|text| text.parse().ok()),
             seed: values("--seed").find_map(|text| text.parse().ok()),
             fire: values("--fire").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1])),
+            record: values("--record").next().map(|path| (path.into(), Recorder::default())),
             sound: args.iter().any(|arg| arg == "--sound"),
             colliders: args.iter().any(|arg| arg == "--colliders"),
         })
@@ -135,7 +139,11 @@ impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FrameTimeDiagnosticsPlugin::new(HISTORY))
             .insert_resource(self.clone())
-            .insert_resource(Master(self.sound as u32 as f32))
+            .insert_resource(Speakers {
+                volume: self.sound as u32 as f32,
+                recorder: self.record.as_ref().map(|(_, tape)| tape.clone()),
+            })
+            .add_systems(Last, save_recording.run_if(on_message::<AppExit>))
             .add_systems(Update, run_captures)
             .add_systems(PreUpdate, scripted_drive.after(controls::drive))
             .add_systems(PreUpdate, scripted_fire.after(controls::shoot))
@@ -145,6 +153,15 @@ impl Plugin for CapturePlugin {
         if let Some(seed) = self.seed {
             app.insert_resource(Dice(seed));
         }
+    }
+}
+
+fn save_recording(capture: Res<CapturePlugin>) {
+    let Some((path, tape)) = &capture.record else { return };
+    let Ok(samples) = tape.lock() else { return };
+    let bytes: Vec<u8> = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+    if let Err(error) = std::fs::write(path, bytes) {
+        error!("no se pudo guardar {}: {error}", path.display());
     }
 }
 

@@ -61,7 +61,7 @@ que el cruce es verosímil. En esa fecha el Panzer II ya era un vehículo de rec
 | Balística y blindaje | **Crates propios, sin Bevy** | Es el corazón del juego: `f64`, determinista, testeable sin abrir una ventana |
 | Entrada | La de Bevy | Toda la asignación de botones está en `controls.rs`; con tan pocas acciones no hace falta otro plugin |
 | Partículas | Propias, en `effects.rs` | Alcanzan para tiros e impactos. `bevy_hanabi` 0.20 si en la fase 8 hacen falta muchas más |
-| Audio | `bevy_audio` (incluido) | Alcanza para la demo; `bevy_kira_audio` 0.27 si se queda corto |
+| Audio | `bevy_audio` solo como salida, con mezcladora propia | Sus reproductores dejan chasquidos al cambiar el tono |
 | Depuración | **bevy_egui 0.43**, solo en desarrollo | Paneles de trayectoria, blindaje y rendimiento |
 | Modelado | **Blender 5.3** con scripts Python | Adapta modelos CC-BY y los exporta a glTF de forma reproducible |
 
@@ -107,6 +107,7 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # --sight distancia mira por la TZF 4 (0 = distancia estimada)
     # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación; objetivo 9 = los cuatro)
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
+    # --record archivo guarda lo que saldría por los parlantes (f32 estéreo), para buscar chasquidos sin escuchar
     # RUST_LOG=warn,tanquetta=debug lista cada sonido con su distancia, volumen y retardo
 cargo test --workspace                  # tests, incluye validación balística
 cargo clippy --workspace --all-targets -- -D warnings
@@ -357,11 +358,13 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Victoria y reinicio** (`mission.rs`): cuentan los cuatro con `Objective`; el del djebel es un extra. Al caer el último, a los
   4 s sale el cartel con tiempo, tiros y aciertos. `Restart` repone tanques, munición y cámara sin volver a cargar nada.
 - **Proyectil:** trazadora luminosa, estela tenue, impacto distinto en arena, roca y acero, rebotes visibles.
-- **Sonido** (`audio.rs`, prioridad alta): cada tanque es una fuente espacial con motor según régimen y chirrido de orugas según
+- **Sonido** (`audio/`, prioridad alta): cada tanque es una fuente espacial con motor según régimen y chirrido de orugas según
   velocidad; Panzer y Sherman suenan distinto. Disparos propios para cada munición de 2 cm y para la MG 34, vainas,
   cambio de cargador, impactos según material y explosión. **Retardo por distancia** a la velocidad del sonido.
   Para que algo suene se escribe un mensaje `Sound`. Volúmenes y alcances están en `RECORDINGS` y son `ESTIMADOS`. Los motores
-  salen de grabaciones de un T-26 y de un M4 reales. Bevy invierte izquierda y derecha con fuentes muy cercanas: ver `placement`.
+  salen de grabaciones de un T-26 y de un M4 reales.
+  **Todo pasa por la mezcladora propia** (`audio/mixer.rs`): los reproductores de Bevy meten unos 85 chasquidos por segundo si la
+  grabación no está a la frecuencia de la placa o cambia de tono. No usar `AudioPlayer` ni `PlaybackSettings` para los sonidos.
 
 ### Assets
 
