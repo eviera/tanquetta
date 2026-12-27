@@ -46,7 +46,7 @@ Mira: L2 o clic derecho o Q (entrar y salir)     Distancia: cruceta ↑ ↓, rue
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
-Ver las formas de choque: F3";
+Nivel gráfico: G     Ver las formas de choque: F3";
 
 /// Imagen, nombre e icono de lo que hace de cada recuadro, en el orden de `Armament`.
 const SLOTS: [(&str, &str, Option<&str>); 4] = [
@@ -163,7 +163,7 @@ fn place_markers(
     mut scene: Scene,
     weather: Res<Weather>,
     player: Query<(Entity, &Tank, &Turret, &Armament, &Transform, &LinearVelocity), With<Player>>,
-    camera: Single<(&Camera, &Transform)>,
+    camera: Single<(&Camera, &Transform), With<Camera3d>>,
     mut markers: Query<(&mut Node, &mut Visibility, Has<GunMarker>), Or<(With<GunMarker>, With<Crosshair>)>>,
 ) {
     if sight.active {

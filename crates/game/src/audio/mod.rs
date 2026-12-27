@@ -10,7 +10,7 @@ mod mixer;
 
 use std::{collections::HashMap, sync::Arc};
 
-use armor::{Kind, Verdict};
+use armor::Verdict;
 use bevy::{
     audio::{AddAudioSource, Source},
     prelude::*,
@@ -482,11 +482,7 @@ fn run_hums(
             commands.entity(entity).despawn();
             continue;
         };
-        let running = dying.is_none()
-            && damage.is_none_or(|damage| {
-                let mut parts = damage.armor.components.iter().zip(&damage.condition.health);
-                parts.all(|(part, &health)| part.kind != Kind::Engine || part.exposed || health > 0.0)
-            });
+        let running = dying.is_none() && damage.is_none_or(Damage::engine_runs);
         let engine = if *model == TankModel::PanzerII { PANZER_RPM } else { SHERMAN_RPM };
         let rpm = state.drivetrain.rpm;
         let (idle, run) = engine_blend(rpm, engine);

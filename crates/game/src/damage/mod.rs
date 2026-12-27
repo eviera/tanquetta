@@ -35,6 +35,12 @@ impl Damage {
     pub fn new(armor: Arc<Armor>) -> Self {
         Self { condition: Condition::new(&armor), armor }
     }
+
+    /// El motor todavía anda. La rejilla y lo demás que va por fuera no lo detiene.
+    pub fn engine_runs(&self) -> bool {
+        let mut parts = self.armor.components.iter().zip(&self.condition.health);
+        parts.all(|(part, &health)| part.kind != Kind::Engine || part.exposed || health > 0.0)
+    }
 }
 
 /// Un tanque recibió un impacto.

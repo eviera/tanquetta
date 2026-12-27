@@ -15,6 +15,7 @@
 //! `--doom 9,final` condena a los cuatro que hay que destruir y `--restart cuadros` empieza de nuevo después de la carga.
 //! Las capturas son mudas; `--sound` las deja sonar y `--record archivo` guarda lo que saldría por los
 //! parlantes: muestras `f32` sueltas, en estéreo.
+//! `--graphics nivel` usa ese nivel gráfico (medio, alto o ultra) y `--switch veces` lo cambia en plena partida.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
 use std::path::PathBuf;
@@ -23,6 +24,7 @@ use armor::Fate;
 use ballistics::Shot;
 use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
+    input::InputSystems,
     math::DVec3,
     prelude::*,
     render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
@@ -33,6 +35,7 @@ use crate::{
     camera::{self, FixedView, Orbit},
     controls::{self, CameraInput, Player},
     damage::{Damage, Dying},
+    graphics::ApplyGraphics,
     sight::Sight,
     terrain::Terrain,
     vehicle::{Driver, Turret, VehicleState},
@@ -83,6 +86,10 @@ pub struct CapturePlugin {
     /// Entra a la mira con esta distancia; 0 deja la estimada.
     sight: Option<f32>,
     pub colliders: bool,
+    /// Nivel gráfico; sin esto, el normal.
+    pub graphics: Option<String>,
+    /// Veces que se aprieta la tecla que cambia el nivel gráfico, una por segundo.
+    switch: u32,
 }
 
 impl CapturePlugin {
@@ -108,6 +115,8 @@ impl CapturePlugin {
             fire: values("--fire").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1])),
             record: values("--record").next().map(|path| (path.into(), Recorder::default())),
             sound: args.iter().any(|arg| arg == "--sound"),
+            graphics: values("--graphics").next().map(Into::into),
+            switch: values("--switch").find_map(|text| text.parse().ok()).unwrap_or_default(),
             colliders: args.iter().any(|arg| arg == "--colliders"),
         })
     }
@@ -149,6 +158,7 @@ impl Plugin for CapturePlugin {
             .add_systems(PreUpdate, scripted_fire.after(controls::shoot))
             .add_systems(Update, (aim_at_target.after(camera::aim), report_impacts, doom, incoming, scripted_restart))
             .add_systems(PreUpdate, scripted_sight.after(controls::shoot))
+            .add_systems(PreUpdate, scripted_switch.after(InputSystems).before(ApplyGraphics))
             .add_systems(PostStartup, place_player);
         if let Some(seed) = self.seed {
             app.insert_resource(Dice(seed));
@@ -279,6 +289,17 @@ fn doom(
             damage.condition.doom(fate);
             commands.entity(tank).insert(Dying::new(fate));
         }
+    }
+}
+
+/// Cambia de nivel gráfico durante la carga, para que en la primera captura ya esté asentado.
+fn scripted_switch(capture: Res<CapturePlugin>, mut frame: Local<u32>, mut keys: ResMut<ButtonInput<KeyCode>>) {
+    *frame += 1;
+    let due = frame.checked_sub(150).is_some_and(|f| f.is_multiple_of(60) && f / 60 < capture.switch);
+    if due {
+        keys.press(KeyCode::KeyG);
+    } else if capture.switch > 0 {
+        keys.release(KeyCode::KeyG);
     }
 }
 

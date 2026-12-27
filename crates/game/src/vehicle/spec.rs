@@ -55,6 +55,16 @@ pub struct EngineSpec {
     pub torque: Vec<(f32, f32)>,
     pub idle_rpm: f32,
     pub max_rpm: f32,
+    pub exhaust: Vec<ExhaustSpec>,
+}
+
+/// Boca de un caño de escape.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ExhaustSpec {
+    pub at: (f32, f32, f32),
+    /// Hacia dónde sopla.
+    pub toward: (f32, f32, f32),
 }
 
 #[derive(Deserialize, Debug)]

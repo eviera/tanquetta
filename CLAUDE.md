@@ -4,8 +4,8 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 7 hechas (la 7, a la espera de que Emi la pruebe).** Se juega de principio a fin: dos Sherman pasean y dos
-están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Sigue la fase 8. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+**Estado: fases 0 a 8 hechas (la 8, a la espera de que Emi la pruebe).** Se juega de principio a fin: dos Sherman pasean y dos
+están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -59,7 +59,7 @@ que el cruce es verosímil. En esa fecha el Panzer II ya era un vehículo de rec
 | Física de vehículos | **avian3d 0.8** | Nativo de ECS, soporta Bevy 0.20. Colisiones y consultas de rayos |
 | Balística y blindaje | **Crates propios, sin Bevy** | Es el corazón del juego: `f64`, determinista, testeable sin abrir una ventana |
 | Entrada | La de Bevy | Toda la asignación de botones está en `controls.rs`; con tan pocas acciones no hace falta otro plugin |
-| Partículas | Propias, en `effects.rs` | Alcanzan para tiros e impactos. `bevy_hanabi` 0.20 si en la fase 8 hacen falta muchas más |
+| Partículas | Propias, en `particles.rs` | Con luz del sol y sombra propia. Cuatro tanques ardiendo no cuestan nada medible |
 | Audio | `bevy_audio` solo como salida, con mezcladora propia | Sus reproductores dejan chasquidos al cambiar el tono |
 | Depuración | **bevy_egui 0.43**, solo en desarrollo | Paneles de trayectoria, blindaje y rendimiento |
 | Modelado | **Blender 5.3** con scripts Python | Adapta modelos CC-BY y los exporta a glTF de forma reproducible |
@@ -70,15 +70,16 @@ chico). `bevy_rapier3d` 0.37 es el plan B si Avian falla con las orugas.
 ### Gráficos
 
 - **Base común, rasterizada:** cascadas de sombras, atmósfera física, exposición automática, SSAO, sombras
-  de contacto, TAA, bloom, niebla volumétrica para el polvo y calcomanías para impactos y huellas.
+  de contacto (solo en `ultra`), TAA, bloom, polvo y humo iluminados por el sol, y mallas propias para impactos y huellas.
 - **Solari (path tracing) no es la base.** Bevy 0.20 lo corre en Mac, pero sin reductor de ruido incluido.
   Queda como experimento posterior para la 3090.
 - **DLSS:** feature opcional `dlss`, solo Windows + NVIDIA. Requiere instalar el SDK.
-- Perfiles `medio`, `alto` y `ultra` en un archivo de configuración.
+- **Niveles `medio`, `alto` y `ultra`** (`graphics.rs`, `assets/data/graphics.ron`): se cambian con G y se recuerdan en la carpeta de
+  preferencias del sistema. `medio` dibuja la escena al 70 % de la resolución y la agranda; los indicadores van siempre nítidos.
 
 Objetivos de rendimiento (a confirmar midiendo): Mac 60 fps en `alto` con escala de render ajustable;
 RTX 3090 a 1440p, 100 fps o más en `ultra`. Medido en la Mac con la escena
-actual, en ventana a 2704 × 1634: entre 66 y 90 fps según la vista. **Desde la Mac no se puede probar la 3090:** cuando
+actual, en ventana a 2704 × 1634: unos 100 fps en `medio`, 60 a 70 en `alto` y 50 en `ultra`. **Desde la Mac no se puede probar la 3090:** cuando
 se retome Windows, el CI verifica que compile, pero rendimiento y aspecto los tiene que confirmar Emi en su PC.
 
 ## 4. Estructura prevista
@@ -103,6 +104,7 @@ cargo run -p game --release             # jugar
 cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
     # sin --view muestra lo que ve el jugador; repetible: --view objetivo,giro,inclinación,distancia (grados y metros; 0 = Panzer)
     # --drive acelerador,dirección,segundos maneja solo; --aim, --look y --fire apuntan y disparan; más opciones en capture.rs
+    # --graphics nivel elige medio, alto o ultra; --switch veces aprieta la tecla G durante la carga
     # --sight distancia mira por la TZF 4 (0 = distancia estimada)
     # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación; objetivo 9 = los cuatro)
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
@@ -322,7 +324,7 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Cámara a su posición original | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
 | Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
-| Ayuda / formas de choque | H / F3 | – |
+| Ayuda / formas de choque / nivel gráfico | H / F3 / G | – |
 | Liberar el mouse | Esc | – |
 
 La cámara en tercera persona **no tiene zoom**: el zoom es entrar a la mira, donde se ven solo los aparatos de puntería.
@@ -348,7 +350,12 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   Los tiros muy rasantes rebotan en arena y roca (ángulos `ESTIMADOS`); en los tanques lo decide el blindaje.
 - **Huellas** (`trails.rs`, `trail.wesl`): cintas detrás de la última rueda de cada oruga, con el largo de eslabón y el dibujo de
   cada tanque (`width`, `link_pitch`, `chevron` en la ficha). Multiplican la luz del suelo en vez de taparlo. Se borran a los
-  5 minutos (`ESTIMADO`) y al reiniciar. Lo que va pegado al suelo usa `Terrain::surface`, no `height`. Falta el polvo.
+  5 minutos (`ESTIMADO`) y al reiniciar. Lo que va pegado al suelo usa `Terrain::surface`, no `height`.
+- **Polvo y escape** (`dust.rs`): el polvo sale según la velocidad de cada oruga y lo que raspa al doblar; de lejos delata a los Sherman
+  que patrullan. El escape sale por los caños de cada modelo (`exhaust` en la ficha), más oscuro al acelerar de golpe.
+- **Humo, fuego y polvo** (`particles.rs`, `puff.wesl`): bocanadas con relieve que reciben el sol, se tapan la luz entre ellas (grilla en
+  `shade`), se alumbran con el fuego cercano y se funden con lo que tocan. `heat` es la temperatura: la llama se enfría y termina en humo.
+  La brisa (`BREEZE`, `ESTIMADA`) mueve solo lo que se ve: el viento de los proyectiles sigue en cero.
 - **Chumberas** (`scatter.rs`): en manchones, como las que rodeaban las chacras de Sidi Bou Zid. Tapan la vista, pero no frenan
   tanques ni proyectiles, y se aplastan.
 - **Detalle según la distancia** (`tank.rs`): cada pieza pasa a una versión liviana a los 60 m y a otra a los 180 m. Los tiros se
@@ -428,7 +435,8 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       Aprobada por Emi.
 - [x] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos, huellas, chumberas y versiones livianas de los
       tanques lejanos. Falta que Emi la pruebe.
-- [ ] **Fase 8. Efectos, sonido y rendimiento.** Polvo, humo, fuego, audio, perfiles gráficos y DLSS opcional.
+- [x] **Fase 8. Efectos, sonido y rendimiento.** Polvo, escapes, humo, fuego y niveles gráficos. Falta que Emi la pruebe. DLSS y la
+      medición en la 3090 quedan para cuando se retome Windows.
       *Listo cuando:* cumple los objetivos de rendimiento en las dos máquinas.
 
 ## 11. Riesgos

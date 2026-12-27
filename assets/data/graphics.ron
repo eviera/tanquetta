@@ -1,0 +1,34 @@
+// Niveles gráficos, del más liviano al más lindo. En el juego se cambian con la tecla G.
+[
+    (
+        name: "medio",
+        hint: "para que vaya más rápido",
+        // Fracción de la resolución de la pantalla con la que se dibuja la escena. Los textos van siempre a resolución completa.
+        render_scale: 0.7,
+        sharpening: 0.5, // de 0 a 1; compensa lo que se empasta al agrandar la imagen
+        shadow_map: 2048, // píxeles de lado de cada mapa de sombras
+        ambient_occlusion: Low, // Off, Low, Medium, High o Ultra: oscurece los rincones
+        contact_shadows: false, // sombras finas donde las cosas tocan el suelo; en la Mac cuestan unos 8 cuadros por segundo
+        particles: 0.6, // cantidad de humo y polvo
+    ),
+    (
+        name: "alto",
+        hint: "el normal",
+        render_scale: 1.0,
+        sharpening: 0.0,
+        shadow_map: 4096,
+        ambient_occlusion: High,
+        contact_shadows: false,
+        particles: 1.0,
+    ),
+    (
+        name: "ultra",
+        hint: "lo más lindo, para una placa potente",
+        render_scale: 1.0,
+        sharpening: 0.0,
+        shadow_map: 8192,
+        ambient_occlusion: Ultra,
+        contact_shadows: true,
+        particles: 1.6,
+    ),
+]

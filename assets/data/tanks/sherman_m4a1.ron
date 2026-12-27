@@ -25,6 +25,8 @@
         torque: [(500, 900), (1000, 1080), (1800, 1140), (2400, 1024)],
         idle_rpm: 500,
         max_rpm: 2400,
+        // Dos caños bajo la cola, a los lados de la rejilla. Posición tomada del modelo.
+        exhaust: [(at: (-0.52, 1.05, 2.62), toward: (0.0, -0.35, 1.0)), (at: (0.52, 1.05, 2.62), toward: (0.0, -0.35, 1.0))],
     ),
     gearbox: (
         forward: [4.5, 11.0, 18.0, 27.0, 38.0], // ESTIMADO

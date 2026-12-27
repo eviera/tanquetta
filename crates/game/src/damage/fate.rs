@@ -11,12 +11,10 @@ use crate::{
     audio::{Clip, Sound},
     camera::{self, Shake},
     noise,
+    particles::{Particle, Particles},
     tank::TankModel,
     vehicle::{Tank, Turret, spec::TankSpec, turret::gun_pose},
-    weapons::{
-        Dice,
-        effects::{Particle, Particles, flash},
-    },
+    weapons::{Dice, effects::flash},
 };
 
 /// Segundos de humo antes de que la munición arda, y cuánto duran los chorros de fuego.
@@ -28,7 +26,7 @@ const COVER: f32 = 0.14;
 const BURN_OUT: f32 = 55.0;
 
 const FIRE: Vec3 = Vec3::new(7.0, 3.0, 0.65);
-const BLACK_SMOKE: Vec3 = Vec3::new(0.062, 0.050, 0.042);
+const BLACK_SMOKE: Vec3 = Vec3::new(0.088, 0.076, 0.068);
 const GREY_SMOKE: Vec3 = Vec3::new(0.42, 0.37, 0.32);
 const DUST: Vec3 = Vec3::new(0.95, 0.62, 0.32);
 
@@ -103,14 +101,14 @@ fn flame(particles: &mut Particles, dice: &mut Dice, at: Vec3, push: Vec3, size:
     particles.smoke.push(Particle {
         position: at + dice.ball() * 0.18 * size,
         velocity: push * dice.range(0.7, 1.15) + dice.ball() * spread,
-        life: dice.range(0.35, 0.85),
-        size: (0.28 * size, dice.range(0.7, 1.2) * size),
-        color: FIRE * dice.range(0.7, 1.1),
-        alpha: 0.75,
+        life: dice.range(0.45, 1.05),
+        size: (0.28 * size, dice.range(0.75, 1.3) * size),
+        color: BLACK_SMOKE * 1.4,
+        alpha: 0.8,
         drag: 1.9,
         weight: -0.35,
         spin: dice.range(-3.1, 3.1),
-        cooling: true,
+        heat: dice.range(0.85, 1.1),
         ..default()
     });
 }
@@ -118,10 +116,9 @@ fn flame(particles: &mut Particles, dice: &mut Dice, at: Vec3, push: Vec3, size:
 fn smoke(particles: &mut Particles, dice: &mut Dice, at: Vec3, push: Vec3, size: f32, color: Vec3, alpha: f32) {
     particles.smoke.push(Particle {
         position: at + dice.ball() * 0.25 * size,
-        // Una brisa apenas perceptible inclina la columna.
-        velocity: push * dice.range(0.7, 1.2) + dice.ball() * 0.7 + Vec3::new(0.9, 0.0, 0.5),
-        life: dice.range(4.0, 8.0),
-        size: (0.35 * size, dice.range(1.6, 2.8) * size),
+        velocity: push * dice.range(0.7, 1.2) + dice.ball() * 0.7,
+        life: dice.range(6.0, 13.0),
+        size: (0.35 * size, dice.range(2.2, 4.2) * size),
         color: color * dice.range(0.8, 1.3),
         alpha,
         drag: 0.55,
@@ -280,7 +277,7 @@ fn perish(
                 }
             }
             let smoky = grow * (1.0 - since / (BURN_OUT * 2.0)).max(0.12);
-            for _ in 0..portion(13.0 * smoky, dt, dice) {
+            for _ in 0..portion(19.0 * smoky * particles.density, dt, dice) {
                 let source = if dice.range(0.0, 1.0) < 0.5 { deck } else { openings[0] };
                 smoke(
                     &mut particles,
@@ -289,7 +286,7 @@ fn perish(
                     Vec3::Y * 3.4,
                     0.8 + 0.7 * smoky,
                     BLACK_SMOKE,
-                    0.72 * smoky.max(0.4),
+                    0.95 * smoky.max(0.45),
                 );
             }
         }
@@ -367,23 +364,24 @@ fn blast(commands: &mut Commands, particles: &mut Particles, dice: &mut Dice, at
         particles.smoke.push(Particle {
             position: at + dice.ball() * 0.9,
             velocity: push * (1.0 - 0.5 * lift) + Vec3::Y * (3.0 + 13.0 * lift),
-            life: dice.range(0.7, 1.7),
-            size: (0.8, dice.range(1.6, 3.2)),
-            color: FIRE * dice.range(0.8, 1.4),
-            alpha: 0.85,
+            life: dice.range(1.2, 2.8),
+            size: (0.8, dice.range(1.8, 3.6)),
+            color: BLACK_SMOKE * dice.range(1.0, 1.8),
+            alpha: 0.9,
             drag: 2.4,
-            weight: -0.35,
+            weight: -0.28,
             spin: dice.range(-3.1, 3.1),
-            cooling: true,
+            heat: dice.range(0.95, 1.35),
             ..default()
         });
     }
-    for i in 0..75 {
-        let lift = i as f32 / 75.0;
+    let clouds = (75.0 * particles.density) as u32;
+    for i in 0..clouds {
+        let lift = i as f32 / clouds as f32;
         particles.smoke.push(Particle {
             position: at + dice.ball() * 1.2,
-            velocity: dice.ball() * 7.0 * (1.2 - lift) + Vec3::Y * (2.0 + 15.0 * lift) + Vec3::new(0.9, 0.0, 0.5),
-            life: dice.range(4.0, 9.5),
+            velocity: dice.ball() * 7.0 * (1.2 - lift) + Vec3::Y * (2.0 + 15.0 * lift),
+            life: dice.range(6.0, 14.0),
             size: (0.9, dice.range(2.6, 5.2)),
             color: BLACK_SMOKE * dice.range(0.8, 1.9),
             alpha: 0.78,
@@ -394,13 +392,14 @@ fn blast(commands: &mut Commands, particles: &mut Particles, dice: &mut Dice, at
         });
     }
     let ground = at - Vec3::Y * 1.0;
-    for i in 0..56 {
-        let around = Quat::from_rotation_y(i as f32 / 56.0 * std::f32::consts::TAU) * Vec3::X;
+    let ring = (56.0 * particles.density) as u32;
+    for i in 0..ring {
+        let around = Quat::from_rotation_y(i as f32 / ring as f32 * std::f32::consts::TAU) * Vec3::X;
         particles.smoke.push(Particle {
             position: ground + around * 1.6 + Vec3::Y * dice.range(0.0, 0.4),
             velocity: around * dice.range(9.0, 21.0) + Vec3::Y * dice.range(0.3, 2.6),
-            life: dice.range(1.8, 4.2),
-            size: (0.6, dice.range(1.4, 2.7)),
+            life: dice.range(2.6, 6.5),
+            size: (0.6, dice.range(1.8, 3.4)),
             color: DUST * dice.range(0.8, 1.05),
             alpha: 0.5,
             drag: 2.6,
@@ -425,6 +424,7 @@ fn blast(commands: &mut Commands, particles: &mut Particles, dice: &mut Dice, at
             drag: 0.25,
             weight: 1.0,
             streak: 0.012,
+            solid: true,
             ..default()
         });
     }

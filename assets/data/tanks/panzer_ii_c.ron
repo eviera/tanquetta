@@ -36,6 +36,8 @@
         torque: [(500, 300), (1000, 380), (1600, 415), (2100, 405), (2600, 378)],
         idle_rpm: 600,
         max_rpm: 2600,
+        // Boca del escape y hacia dónde sopla. Tomada del modelo: asoma a la izquierda del silenciador.
+        exhaust: [(at: (-0.36, 0.93, 2.33), toward: (-1.0, 0.1, 0.35))],
     ),
     gearbox: (
         // Velocidad de cada marcha a máximas rpm, en km/h. Seis adelante y una atrás; 40 km/h es la máxima [2].

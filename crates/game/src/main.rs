@@ -6,9 +6,12 @@ mod camera;
 mod capture;
 mod controls;
 mod damage;
+mod dust;
+mod graphics;
 mod hud;
 mod mission;
 mod noise;
+mod particles;
 mod physics;
 mod scatter;
 mod sight;
@@ -65,7 +68,7 @@ fn main() {
         scatter::ScatterPlugin,
         vehicle::VehiclePlugin,
         weapons::WeaponsPlugin,
-        weapons::effects::EffectsPlugin,
+        (particles::ParticlesPlugin, weapons::effects::EffectsPlugin, dust::DustPlugin),
         (damage::DamagePlugin, damage::fate::FatePlugin, damage::marks::MarksPlugin),
         vehicle::visuals::VehicleVisualsPlugin,
         (tank::TankPlugin, trails::TrailsPlugin),
@@ -92,6 +95,10 @@ fn main() {
     if capture.as_ref().is_none_or(|capture| capture.shows_game()) {
         app.add_plugins((hud::HudPlugin, mission::MissionHudPlugin, sight::SightHudPlugin, damage::bar::BarPlugin));
     }
+    app.add_plugins(graphics::GraphicsPlugin {
+        forced: capture.as_ref().and_then(|capture| capture.graphics.clone()),
+        remember: capture.is_none(),
+    });
     if let Some(capture) = capture {
         app.add_plugins(capture);
     } else {

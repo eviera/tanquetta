@@ -5,10 +5,10 @@ use bevy::{
     camera::Exposure,
     core_pipeline::tonemapping::Tonemapping,
     light::{
-        Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap,
-        SunDisk, atmosphere::ScatteringMedium, light_consts::lux,
+        Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder, SunDisk,
+        atmosphere::ScatteringMedium, light_consts::lux,
     },
-    pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion},
+    pbr::AtmosphereSettings,
     post_process::bloom::Bloom,
     prelude::*,
 };
@@ -18,12 +18,13 @@ use crate::{
     camera::{Follow, Orbit, REST_DISTANCE, REST_PITCH, Shake, yaw_behind},
     controls::Player,
     mission::Objective,
+    particles::Particles,
     scatter::Clearings,
     sight::Sight,
     tank::{self, TankModel, TankSpecs},
     terrain::{SUMMIT, Terrain},
     trails::Trail,
-    weapons::{Projectile, effects::Particles},
+    weapons::Projectile,
 };
 
 /// (modelo, x, z, orientación del casco y de la torreta en grados)
@@ -62,7 +63,6 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Cast>()
             .insert_resource(GlobalAmbientLight::NONE)
-            .insert_resource(DirectionalLightShadowMap { size: 4096 })
             .add_systems(Startup, (spawn_sky_and_camera, spawn_tanks))
             .add_systems(Update, (clear_field, spawn_tanks).chain().in_set(Restarting).run_if(on_message::<Restart>));
     }
@@ -88,7 +88,7 @@ fn clear_field(
     for entity in cast.0.drain(..).chain(&shots).chain(&trails) {
         commands.entity(entity).despawn();
     }
-    *particles = Particles::default();
+    particles.clear();
     *shake = Shake::default();
     let (mut orbit, mut follow, mut projection) = camera.into_inner();
     (*orbit, *follow) = (first_view(), Follow::default());
@@ -122,7 +122,6 @@ fn spawn_sky_and_camera(mut commands: Commands, mut mediums: ResMut<Assets<Scatt
         Bloom::NATURAL,
         Msaa::Off,
         TemporalAntiAliasing::default(),
-        ScreenSpaceAmbientOcclusion::default(),
     ));
 }
 
