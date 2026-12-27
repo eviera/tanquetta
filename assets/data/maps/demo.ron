@@ -1,0 +1,24 @@
+// El mapa de la demo: llanura inspirada en Sidi Bou Zid, con un djebel al noreste. Es el que se juega si no se pide otro.
+// Posiciones en metros desde el centro: (este, sur). Rumbos en grados desde el norte, hacia el este.
+(
+    version: 1,
+    name: "Sidi Bou Zid",
+    land: (
+        seed: 0,
+        ranges: [(bearing: 0, distance: 560, height: 390)],
+        djebels: [(at: (643, -661), radius: 370, height: 140, turn: 0)],
+        // Cima a 113 m, a 850 m del punto de partida.
+        summits: [(at: (551, -647), lift: -14.14579)],
+    ),
+    player: (model: PanzerII, at: (0, 0), heading: 346, turret: 22),
+    enemies: [
+        (model: Sherman, at: (26, -62), heading: 210, turret: -18),
+        (model: Sherman, at: (-34, -95), heading: 290, turret: -48, motion: Patrol(48)),
+        (model: Sherman, at: (78, -170), heading: 110, turret: 35, motion: Patrol(70)),
+        (model: Sherman, at: (-70, -230), heading: 195),
+        // Muestra cómo queda un Sherman destruido.
+        (model: Sherman, at: (58, -40), heading: 145, damage: 100),
+        // En la cima del djebel: un blanco para el tiro lejano (pedido de Emi). No hace falta destruirlo para ganar.
+        (model: Sherman, at: (551, -647), heading: 290, turret: -35, objective: false),
+    ],
+)

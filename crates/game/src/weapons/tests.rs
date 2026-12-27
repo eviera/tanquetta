@@ -407,3 +407,22 @@ fn the_sight_follows_the_stick_and_stops() {
     assert!((20.0..24.1).contains(&turned), "giró {turned}°");
     assert!(coasted.abs() < 1.6, "siguió {coasted}°");
 }
+
+/// La dotación que muestra el editor es la de los datos de cada arma, y la del mapa llega al tanque.
+#[test]
+fn the_map_decides_the_ammunition() {
+    use map::{Map, Model};
+    let mut unit = Map::demo().player;
+    let usual = Armament::panzer_ii();
+    let same = Armament::of(&unit);
+    assert_eq!([0, 1, 2, 3].map(|slot| same.remaining(slot)), [0, 1, 2, 3].map(|slot| usual.remaining(slot)));
+    let stowage = &Model::PanzerII.sheet().stowage;
+    assert_eq!([stowage[0].step, stowage[1].step], [usual.cannon.weapon.magazine, usual.coaxial.weapon.magazine]);
+
+    unit.set_rounds(&stowage[0], "Pzgr. 39", 0);
+    unit.set_rounds(&stowage[0], "Pzgr. 40", 120);
+    unit.set_rounds(&stowage[1], "SmK", 300);
+    let armament = Armament::of(&unit);
+    assert_eq!([0, 1, 2, 3].map(|slot| armament.remaining(slot)), [0, 120, 60, 300]);
+    assert_eq!(armament.slot(), 1);
+}

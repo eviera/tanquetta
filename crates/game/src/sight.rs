@@ -8,10 +8,11 @@ use std::f32::consts::FRAC_PI_4;
 
 use bevy::{anti_alias::taa::TemporalAntiAliasing, light::CascadeShadowConfig, prelude::*};
 
+use map::noise::fbm;
+
 use crate::{
     camera::{self, FixedView, Follow, Orbit, Shake, hull_slope, orbit_towards},
     controls::{CameraInput, Player},
-    noise::fbm,
     vehicle::{
         Tank, Turret,
         spec::SightSpec,

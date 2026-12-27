@@ -12,7 +12,7 @@
 //! y `--incoming munición,cantidad` le tira al jugador desde adelante a la derecha. `--warmup cuadros` cambia la espera inicial.
 //! `--seed número` cambia el azar, que en las capturas es fijo. `--sight distancia` mira por la TZF 4, con 0 para la
 //! distancia estimada. `--place x,z,orientación` lo coloca en otro punto del mapa.
-//! `--doom 9,final` condena a los cuatro que hay que destruir y `--restart cuadros` empieza de nuevo después de la carga.
+//! `--doom 9,final` condena a todos los que hay que destruir y `--restart cuadros` empieza de nuevo después de la carga.
 //! Las capturas son mudas; `--sound` las deja sonar y `--record archivo` guarda lo que saldría por los
 //! parlantes: muestras `f32` sueltas, en estéreo.
 //! `--graphics nivel` usa ese nivel gráfico (medio, alto o ultra) y `--switch veces` lo cambia en plena partida.
@@ -36,6 +36,7 @@ use crate::{
     controls::{self, CameraInput, Player},
     damage::{Damage, Dying},
     graphics::ApplyGraphics,
+    mission::Objective,
     sight::Sight,
     terrain::Terrain,
     vehicle::{Driver, Turret, VehicleState},
@@ -48,7 +49,7 @@ const WARMUP_FRAMES: u32 = 420;
 /// Cuadros entre vistas, para que converja el TAA.
 const SETTLE_FRAMES: u32 = 90;
 
-/// En `--doom`, los cuatro Sherman que hay que destruir para ganar.
+/// En `--doom`, todos los que hay que destruir para ganar.
 const ALL: usize = 9;
 /// Cuadros que se promedian para informar el rendimiento.
 const HISTORY: usize = 200;
@@ -278,13 +279,15 @@ fn doom(
     capture: Res<CapturePlugin>,
     cast: Res<Cast>,
     mut frame: Local<u32>,
+    objectives: Query<Entity, With<Objective>>,
     mut tanks: Query<&mut Damage>,
 ) {
     *frame += 1;
     let Some((target, fate)) = capture.doom.filter(|_| *frame == capture.warmup) else { return };
     let fate = [Fate::Explosion, Fate::CookOff, Fate::Burn, Fate::KnockedOut][fate];
-    let doomed = if target == ALL { 1..5 } else { target..target + 1 };
-    for &tank in cast.0.get(doomed).unwrap_or_default() {
+    let doomed =
+        if target == ALL { objectives.iter().collect() } else { cast.0.get(target).copied().into_iter().collect::<Vec<_>>() };
+    for tank in doomed {
         if let Ok(mut damage) = tanks.get_mut(tank) {
             damage.condition.doom(fate);
             commands.entity(tank).insert(Dying::new(fate));
@@ -331,7 +334,14 @@ fn incoming(
     let muzzle = place.transform_point(Vec3::new(45.0, 4.0, -38.0));
     let ammunition = &gun.weapon.rounds[index];
     let shot = Shot::fire(ammunition, muzzle.as_dvec3(), (spot - muzzle).as_dvec3(), DVec3::ZERO);
-    commands.spawn(Projectile::new(cast.0[1], ammunition, gun.penetrator(index), shot, true, 0.5));
+    commands.spawn(Projectile::new(
+        cast.0.get(1).copied().unwrap_or(cast.0[0]),
+        ammunition,
+        gun.penetrator(index),
+        shot,
+        true,
+        0.5,
+    ));
 }
 
 fn report_impacts(mut impacts: MessageReader<Impact>) {

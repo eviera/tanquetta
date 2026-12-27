@@ -9,6 +9,7 @@ mod tests;
 use avian3d::prelude::*;
 use ballistics::{Environment, Shot, Weapon, scatter};
 use bevy::prelude::*;
+use map::Unit;
 
 use crate::vehicle::{
     Tank, Turret,
@@ -98,10 +99,26 @@ pub struct Armament {
 }
 
 impl Armament {
+    #[cfg(test)]
     pub fn panzer_ii() -> Self {
+        Self::carrying(Weapon::kwk_30(), Weapon::mg_34())
+    }
+
+    /// Con los tiros que lleva ese tanque en el mapa.
+    pub fn of(unit: &Unit) -> Self {
+        let [cannon, coaxial] = [Weapon::kwk_30(), Weapon::mg_34()].map(|mut weapon| {
+            for round in &mut weapon.rounds {
+                round.magazines = unit.rounds(&round.name) / weapon.magazine;
+            }
+            weapon
+        });
+        Self::carrying(cannon, coaxial)
+    }
+
+    fn carrying(cannon: Weapon, coaxial: Weapon) -> Self {
         let environment = Environment::default();
-        let cannon = Gun::new(Weapon::kwk_30(), &environment);
-        Self { cannon, coaxial: Gun::new(Weapon::mg_34(), &environment), slot: 0, settle: 0.0, sight: None }
+        let (cannon, coaxial) = (Gun::new(cannon, &environment), Gun::new(coaxial, &environment));
+        Self { slot: cannon.selected(), cannon, coaxial, settle: 0.0, sight: None }
     }
 
     pub fn slot(&self) -> usize {

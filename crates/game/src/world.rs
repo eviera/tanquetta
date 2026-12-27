@@ -13,37 +13,25 @@ use bevy::{
     prelude::*,
 };
 
+use map::{Map, Model, Motion, Who};
+
 use crate::{
     ai::Patrol,
     camera::{Follow, Orbit, REST_DISTANCE, REST_PITCH, Shake, yaw_behind},
     controls::Player,
+    damage::Damage,
     mission::Objective,
     particles::Particles,
-    scatter::Clearings,
     sight::Sight,
     tank::{self, TankModel, TankSpecs},
-    terrain::{SUMMIT, Terrain},
+    terrain::Terrain,
     trails::Trail,
-    weapons::Projectile,
+    weapons::{Armament, Projectile},
 };
 
-/// (modelo, x, z, orientación del casco y de la torreta en grados)
-pub const TANKS: [(TankModel, f32, f32, f32, f32); 7] = [
-    (TankModel::PanzerII, 0.0, 0.0, 14.0, -22.0),
-    (TankModel::Sherman, 26.0, -62.0, 150.0, 18.0),
-    (TankModel::Sherman, -34.0, -95.0, 70.0, 48.0),
-    (TankModel::Sherman, 78.0, -170.0, -110.0, -35.0),
-    (TankModel::Sherman, -70.0, -230.0, 165.0, 0.0),
-    // Provisorio: muestra cómo queda un Sherman destruido.
-    (TankModel::ShermanWreck, 58.0, -40.0, 215.0, 0.0),
-    // En la cima del djebel, a 850 m del punto de partida: un blanco para el tiro lejano (pedido de Emi).
-    (TankModel::Sherman, SUMMIT.x, SUMMIT.y, 70.0, 35.0),
-];
-
-/// Los que hay que dejar fuera de combate para ganar. El de la montaña es un extra.
-const OBJECTIVES: std::ops::RangeInclusive<usize> = 1..=4;
-/// Los que se mueven, y el radio de la zona que recorren, en metros.
-pub const PATROLS: [(usize, f32); 2] = [(2, 48.0), (3, 70.0)];
+/// El mapa que se juega.
+#[derive(Resource)]
+pub struct Scenario(pub Map);
 
 /// Vuelve a empezar la partida.
 #[derive(Message)]
@@ -53,7 +41,7 @@ pub struct Restart;
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Restarting;
 
-/// Los tanques de la escena, en el orden de `TANKS`: el primero es el del jugador.
+/// Los tanques de la escena, en el orden del mapa: el primero es el del jugador.
 #[derive(Resource, Default)]
 pub struct Cast(pub Vec<Entity>);
 
@@ -69,14 +57,15 @@ impl Plugin for WorldPlugin {
 }
 
 /// Vista con la que empieza la partida: detrás del jugador.
-fn first_view() -> Orbit {
-    Orbit { yaw: yaw_behind(Quat::from_rotation_y(TANKS[0].3.to_radians())), pitch: REST_PITCH, distance: REST_DISTANCE }
+fn first_view(map: &Map) -> Orbit {
+    Orbit { yaw: yaw_behind(Quat::from_rotation_y(-map.player.heading.to_radians())), pitch: REST_PITCH, distance: REST_DISTANCE }
 }
 
 /// Saca los tanques y lo que quedó de la partida anterior, y devuelve la cámara a su lugar.
 #[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
 fn clear_field(
     mut commands: Commands,
+    scenario: Res<Scenario>,
     mut cast: ResMut<Cast>,
     shots: Query<Entity, With<Projectile>>,
     trails: Query<Entity, With<Trail>>,
@@ -91,11 +80,11 @@ fn clear_field(
     particles.clear();
     *shake = Shake::default();
     let (mut orbit, mut follow, mut projection) = camera.into_inner();
-    (*orbit, *follow) = (first_view(), Follow::default());
+    (*orbit, *follow) = (first_view(&scenario.0), Follow::default());
     sight.leave(&mut projection);
 }
 
-fn spawn_sky_and_camera(mut commands: Commands, mut mediums: ResMut<Assets<ScatteringMedium>>) {
+fn spawn_sky_and_camera(mut commands: Commands, scenario: Res<Scenario>, mut mediums: ResMut<Assets<ScatteringMedium>>) {
     commands.spawn(Atmosphere::earth(mediums.add(ScatteringMedium::earth(256, 256))));
 
     commands.spawn((
@@ -113,7 +102,7 @@ fn spawn_sky_and_camera(mut commands: Commands, mut mediums: ResMut<Assets<Scatt
 
     commands.spawn((
         Camera3d::default(),
-        first_view(),
+        first_view(&scenario.0),
         Follow::default(),
         AtmosphereSettings::default(),
         AtmosphereEnvironmentMapLight::default(),
@@ -135,25 +124,38 @@ fn spawn_tanks(
     mut commands: Commands,
     assets: Res<AssetServer>,
     terrain: Res<Terrain>,
-    mut clearings: ResMut<Clearings>,
+    scenario: Res<Scenario>,
     specs: Res<TankSpecs>,
     mut cast: ResMut<Cast>,
 ) {
-    for (index, (model, x, z, yaw, turret)) in TANKS.into_iter().enumerate() {
-        let mut place = terrain.resting_transform(x, z, yaw.to_radians(), model.footprint());
+    for (who, unit) in scenario.0.units() {
+        let model = match unit.model {
+            Model::PanzerII => TankModel::PanzerII,
+            Model::Sherman if unit.wrecked() => TankModel::ShermanWreck,
+            Model::Sherman => TankModel::Sherman,
+        };
+        // En Bevy los giros crecen hacia el oeste.
+        let (yaw, turret) = (-unit.heading.to_radians(), -unit.turret.to_radians());
+        let mut place = terrain.resting_transform(unit.at.0, unit.at.1, yaw, model.footprint());
         place.translation.y -= model.sinkage();
-        let tank = tank::spawn(&mut commands, &assets, &specs, model, place, turret.to_radians());
-        if index == 0 {
-            commands.entity(tank).insert(Player);
+        let tank = tank::spawn(&mut commands, &assets, &specs, model, place, turret);
+        let mut tank = commands.entity(tank);
+        cast.0.push(tank.id());
+        if model == TankModel::ShermanWreck {
+            continue;
         }
-        if OBJECTIVES.contains(&index) {
-            commands.entity(tank).insert(Objective);
+        tank.insert(Damage::of(unit));
+        if unit.model == Model::PanzerII {
+            tank.insert(Armament::of(unit));
         }
-        if let Some((_, radius)) = PATROLS.iter().find(|patrol| patrol.0 == index) {
-            commands.entity(tank).insert(Patrol::new(Vec2::new(x, z), *radius));
+        if who == Who::Player {
+            tank.insert(Player);
+        } else if unit.counts() {
+            tank.insert(Objective);
         }
-        clearings.0.push((Vec2::new(x, z), 5.5));
-        cast.0.push(tank);
+        if let (Who::Enemy(_), Motion::Patrol(radius)) = (who, unit.motion) {
+            tank.insert(Patrol::new(unit.position(), radius));
+        }
     }
 }
 
@@ -164,8 +166,8 @@ mod tests {
     /// El Sherman de la montaña se ve entero desde el arranque y se recorta contra el cielo.
     #[test]
     fn the_far_sherman_stands_out_on_its_summit() {
-        let terrain = Terrain::generate();
-        let (_, x, z, ..) = TANKS[6];
+        let terrain = Terrain::default();
+        let (x, z) = Map::demo().enemies[5].at;
         let distance = x.hypot(z);
         assert!((840.0..860.0).contains(&distance), "{distance} m");
         let eye = terrain.height(0.0, 0.0) + 1.9;

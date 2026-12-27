@@ -7,10 +7,11 @@ use avian3d::prelude::*;
 use bevy::{prelude::*, world_serialization::WorldAssetRoot};
 
 use super::{Damage, marks::Mark};
+use map::noise;
+
 use crate::{
     audio::{Clip, Sound},
     camera::{self, Orbit, Shake},
-    noise,
     particles::{Particle, Particles},
     tank::TankModel,
     vehicle::{Tank, Turret, spec::TankSpec, turret::gun_pose},

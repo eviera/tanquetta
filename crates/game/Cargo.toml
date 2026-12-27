@@ -20,5 +20,6 @@ ballistics = { path = "../ballistics" }
 bevy.workspace = true
 # Solo para preguntar la frecuencia de la placa. Es la versión que ya usa Bevy.
 cpal = "0.17.3"
+map = { path = "../map" }
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }

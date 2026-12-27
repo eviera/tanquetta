@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use armor::Armor;
 use avian3d::prelude::*;
 use bevy::{
     camera::visibility::VisibilityRange,
@@ -16,11 +15,10 @@ use bevy::{
 };
 
 use crate::{
-    damage::{Damage, marks::Mark},
+    damage::marks::Mark,
     physics::ground_layers,
     terrain::load_linear,
     vehicle::{spawn_body, spec::TankSpec},
-    weapons::Armament,
 };
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
@@ -150,7 +148,7 @@ pub struct TankSpecs {
 #[derive(Resource, Default)]
 struct TankMaterials(HashMap<String, Handle<StandardMaterial>>);
 
-/// Coloca un tanque entero: cuerpo físico y modelo.
+/// Coloca un tanque: cuerpo físico y modelo. Las armas y el blindaje los pone `world`, según el mapa.
 pub fn spawn(
     commands: &mut Commands,
     assets: &AssetServer,
@@ -181,12 +179,6 @@ pub fn spawn(
         }
     };
     commands.entity(entity).insert((model, scene));
-    if model == TankModel::PanzerII {
-        commands.entity(entity).insert((Armament::panzer_ii(), Damage::new(Arc::new(Armor::panzer_ii()))));
-    }
-    if model == TankModel::Sherman {
-        commands.entity(entity).insert(Damage::new(Arc::new(Armor::sherman())));
-    }
     entity
 }
 

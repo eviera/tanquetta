@@ -284,7 +284,7 @@ fn the_gun_barrel_is_solid() {
 fn survives_the_real_map() {
     use crate::terrain::Terrain;
     let mut app = headless();
-    let terrain = Terrain::generate();
+    let terrain = Terrain::default();
     app.insert_resource(terrain).add_plugins(crate::physics::GroundPlugin);
     app.finish();
     app.cleanup();
@@ -444,7 +444,7 @@ fn stick_ride_on_flat_ground() {
 fn stick_ride_on_the_real_map() {
     use crate::terrain::Terrain;
     let mut app = headless();
-    app.insert_resource(Terrain::generate()).add_plugins(crate::physics::GroundPlugin);
+    app.insert_resource(Terrain::default()).add_plugins(crate::physics::GroundPlugin);
     app.finish();
     app.cleanup();
     app.update();

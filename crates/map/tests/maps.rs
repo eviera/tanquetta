@@ -1,0 +1,135 @@
+//! El mapa de la demo tiene que seguir siendo el de siempre, y los generados tienen que poder jugarse.
+
+use glam::Vec2;
+use map::*;
+
+/// Alturas medidas antes de que el terreno se pudiera cambiar.
+#[test]
+fn the_demo_ground_is_the_original_one() {
+    let start = std::time::Instant::now();
+    let ground = Ground::new(&Map::demo().land);
+    println!("terreno listo en {:?}", start.elapsed());
+    for (x, z, expected) in [
+        (0.0, 0.0, 0.0),
+        (125.0, -250.0, 2.4184074),
+        (-600.0, 437.5, -2.3506851),
+        (551.0, -647.0, 113.0),
+        (570.0, -640.0, 107.99961),
+        (640.0, -700.0, 89.62804),
+        (500.0, -500.0, 28.14819),
+        (-800.0, -950.0, 19.514986),
+        (900.0, 900.0, 2.6046598),
+        (26.0, -62.0, 1.2403952),
+        (1500.0, -1800.0, 183.99788),
+        (-3000.0, 4000.0, 133.79214),
+    ] {
+        let height = ground.shape().at(x, z);
+        println!("{x} {z}: {height}, diferencia {}", height - expected);
+        assert!((height - expected).abs() < 0.01, "{x} {z}: {height} en vez de {expected}");
+    }
+    let clearings = Map::demo().clearings();
+    let counts: Vec<_> = (0..KINDS.len()).map(|kind| sow(&ground, kind, &clearings).len()).collect();
+    assert_eq!(counts, [276, 1035, 6907, 67237, 33456, 2891]);
+}
+
+/// Cualquier semilla da un mapa con llanura para pelear, arranque manejable y cimas donde entra un tanque.
+#[test]
+fn random_maps_are_playable() {
+    let mut djebels = [0; 7];
+    for seed in 1..=24 {
+        let map = Map::new(seed * 7919);
+        let ground = Ground::new(&map.land);
+        let places = (-48..=48).flat_map(|i| (-48..=48).map(move |j| (i as f32 * 20.0, j as f32 * 20.0)));
+        let slopes: Vec<f32> = places.map(|(x, z)| ground.slope(x, z, 2.5)).collect();
+        let share = |limit: f32| slopes.iter().filter(|&&slope| slope < limit).count() as f32 / slopes.len() as f32;
+        let start = ground.slope(0.0, 0.0, 2.5);
+        println!(
+            "{seed}: {:.0} % suave, {:.0} % transitable, arranque {start:.0}°, {} cerros, {} cordilleras",
+            100.0 * share(13.0),
+            100.0 * share(28.0),
+            map.land.djebels.len(),
+            map.land.ranges.len()
+        );
+        assert!(share(13.0) > 0.45 && share(28.0) > 0.75 && start < 20.0);
+        for summit in &map.land.summits {
+            assert!(ground.slope(summit.at.0, summit.at.1, 3.0) < 12.0, "cima despareja en {summit:?}");
+        }
+        djebels[map.land.djebels.len()] += 1;
+    }
+    assert!(djebels.iter().filter(|&&count| count > 0).count() >= 3, "siempre salen iguales: {djebels:?}");
+}
+
+#[test]
+fn adding_a_djebel_keeps_the_others() {
+    let mut land = Map::new(5).land;
+    land.set_djebels(3);
+    let before = land.djebels.clone();
+    land.set_djebels(4);
+    assert_eq!((land.djebels.len(), &land.djebels[..3]), (4, &before[..]));
+}
+
+#[test]
+fn a_map_survives_being_saved() {
+    let mut map = Map::new(1943);
+    map.name = "Paso de «Kasserine»".into();
+    let mut sherman = Unit::new(Model::Sherman, Vec2::new(120.5, -340.0), 75.0);
+    sherman.motion = Motion::Patrol(80.0);
+    sherman.damage = 40.0;
+    sherman.objective = false;
+    sherman.set_rounds(&Model::Sherman.sheet().stowage[0], "M61", 12);
+    map.enemies = vec![sherman, Unit::new(Model::Sherman, Vec2::new(-50.0, 60.0), 0.0)];
+    let folder = std::env::temp_dir().join(format!("tanquetta-{}", std::process::id()));
+    let path = folder.join("kasserine.ron");
+    map.save(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    println!("{text}");
+    assert_eq!(Map::load(&path).unwrap(), map);
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "quedó algún archivo a medias");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(&folder).unwrap();
+    assert!(Map::load(&path).unwrap_err().contains("kasserine.ron"));
+    assert!(Map::parse("(version: 1, name: 3)").is_err());
+}
+
+/// Un archivo escrito a mano con disparates se acomoda a lo posible.
+#[test]
+fn nonsense_is_brought_back_within_limits() {
+    let text = r#"(version: 1, name: "x", land: (seed: 3, waves: 90), enemies: [
+        (model: Sherman, at: (90000, NaN), heading: -90, damage: 300, motion: Patrol(9999), ammo: {"M61": 500, "piedras": 3})],
+        player: (model: PanzerII, at: (0, 0), heading: 0, damage: 100, motion: Patrol(50), ammo: {"Pzgr. 40": 180}))"#;
+    let map = Map::parse(text).unwrap();
+    let enemy = &map.enemies[0];
+    assert_eq!((enemy.at, enemy.heading, enemy.damage), ((EDGE, -EDGE), 270.0, 100.0));
+    assert_eq!((enemy.motion, enemy.shells(), enemy.ammo.get("piedras")), (Motion::Patrol(400.0), 90, None));
+    assert_eq!((map.land.waves, map.player.damage, map.player.motion), (3.0, 90.0, Motion::Fixed));
+    // Entran 180 en total: los de Pzgr. 39 ocupan su lugar primero.
+    assert_eq!((map.player.rounds("Pzgr. 39"), map.player.shells()), (90, 180));
+}
+
+#[test]
+fn ammunition_never_exceeds_what_fits() {
+    let mut panzer = Unit::new(Model::PanzerII, Vec2::ZERO, 0.0);
+    let cannon = &Model::PanzerII.sheet().stowage[0];
+    assert_eq!(panzer.shells(), 180);
+    panzer.set_rounds(cannon, "Pzgr. 40", 100);
+    assert_eq!(panzer.rounds("Pzgr. 40"), 30, "estaba lleno");
+    panzer.set_rounds(cannon, "Pzgr. 39", 45);
+    panzer.set_rounds(cannon, "Pzgr. 40", 100);
+    // De a cargadores enteros.
+    assert_eq!((panzer.rounds("Pzgr. 39"), panzer.rounds("Pzgr. 40"), panzer.shells()), (40, 80, 180));
+    panzer.set_rounds(cannon, "Pzgr. 40", 30);
+    panzer.set_rounds(cannon, "Pzgr. 39", 90);
+    assert!(panzer.ammo.is_empty(), "la dotación normal no se guarda");
+}
+
+#[test]
+fn problems_are_pointed_out() {
+    let demo = Map::demo();
+    assert_eq!(demo.problems(&Ground::new(&demo.land)), []);
+    let mut map = Map::demo();
+    map.enemies.retain(|unit| !unit.counts());
+    map.enemies[0].at = (2.0, 1.0);
+    let problems = map.problems(&Ground::new(&map.land));
+    assert!(problems.iter().any(|problem| problem.who.is_none() && problem.text.contains("ningún enemigo")));
+    assert!(problems.iter().any(|problem| problem.who == Some(Who::Player) && problem.text.contains("encima")));
+}

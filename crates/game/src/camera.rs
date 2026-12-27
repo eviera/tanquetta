@@ -3,9 +3,10 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
+use map::noise::fbm;
+
 use crate::{
     controls::{CameraInput, Player},
-    noise::fbm,
     physics::Layer,
     sight::{self, Sight, angles},
     terrain::Terrain,
@@ -245,7 +246,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin))
             .add_plugins((PhysicsCorePlugin, VehiclePlugin, CameraPlugin, GroundPlugin))
-            .insert_resource(Terrain::generate())
+            .insert_resource(Terrain::default())
             .insert_resource(CameraInput::default())
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
         app.finish();

@@ -147,6 +147,12 @@ impl Armor {
         parse("panzer_ii_c.ron", include_str!("../../../assets/data/armor/panzer_ii_c.ron"))
     }
 
+    /// El mismo tanque sin munición para el cañón: los estantes vacíos no arden ni explotan.
+    pub fn without_ammunition(mut self) -> Self {
+        self.components.retain(|component| component.kind != Kind::Ammo);
+        self
+    }
+
     /// Placa que corresponde a un punto. `point` y `normal` van en los ejes de la pieza: casco o torreta.
     pub fn plate(&self, part: Part, point: DVec3, normal: DVec3) -> Option<&Plate> {
         let face = Face::of(normal);

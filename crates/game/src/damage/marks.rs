@@ -14,10 +14,9 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
-use crate::{
-    noise,
-    weapons::{Dice, Impact, Surface},
-};
+use map::noise;
+
+use crate::weapons::{Dice, Impact, Surface};
 
 const MAX_MARKS: usize = 350;
 /// Separación de la chapa, en metros.

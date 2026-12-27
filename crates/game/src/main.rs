@@ -10,7 +10,6 @@ mod dust;
 mod graphics;
 mod hud;
 mod mission;
-mod noise;
 mod particles;
 mod physics;
 mod scatter;
@@ -31,15 +30,32 @@ use bevy::{
     time::common_conditions::on_timer,
     window::{PresentMode, WindowResolution},
 };
+use map::Map;
+
+/// Mapa pedido al abrir el juego: `--map nombre`, o el nombre solo. Sin nada, el de la demo.
+fn chosen_map() -> Result<Map, String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let flagged = args.iter().position(|arg| arg == "--map").map(|i| args.get(i + 1).ok_or("falta el nombre del mapa"));
+    let bare = args.first().filter(|arg| !arg.starts_with('-'));
+    match flagged.transpose()?.or(bare) {
+        Some(name) => Map::find(name),
+        None => Ok(Map::demo()),
+    }
+}
 
 fn main() {
+    let map = chosen_map().unwrap_or_else(|error| {
+        eprintln!("No se puede jugar ese mapa: {error}");
+        std::process::exit(1);
+    });
+    let title = format!("Tanquetta: {}", map.name);
     let capture = capture::CapturePlugin::from_args();
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "Tanquetta".into(),
+                    title,
                     resolution: WindowResolution::new(1600, 900),
                     // Sin sincronización vertical, las capturas miden el rendimiento real.
                     present_mode: if capture.is_some() { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
@@ -60,6 +76,8 @@ fn main() {
                 },
             }),
     )
+    .insert_resource(terrain::Terrain::new(&map.land))
+    .insert_resource(world::Scenario(map))
     .add_plugins((
         physics::PhysicsCorePlugin,
         PhysicsDebugPlugin,

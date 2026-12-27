@@ -33,8 +33,10 @@ impl Gun {
         let penetrators = weapon.rounds.iter().map(Penetrator::new).collect();
         let mut stock: Vec<Vec<u32>> =
             weapon.rounds.iter().map(|round| vec![weapon.magazine; round.magazines as usize]).collect();
-        let loaded = stock.first_mut().and_then(Vec::pop);
-        Self { weapon, tables, penetrators, stock, loaded, selected: 0, cooldown: 0.0, reload: None, fired: 0 }
+        // Empieza cargado con la primera munición que haya.
+        let selected = stock.iter().position(|magazines| !magazines.is_empty()).unwrap_or(0);
+        let loaded = stock.get_mut(selected).and_then(Vec::pop);
+        Self { weapon, tables, penetrators, stock, loaded, selected, cooldown: 0.0, reload: None, fired: 0 }
     }
 
     pub fn selected(&self) -> usize {
@@ -172,6 +174,18 @@ mod tests {
         assert_eq!(hold(&mut gun, 90.0), 60);
         let mut machine_gun = Gun::new(Weapon::mg_34(), &Environment::default());
         assert_eq!(hold(&mut machine_gun, 600.0), 2250);
+    }
+
+    #[test]
+    fn it_starts_with_whatever_there_is() {
+        let mut weapon = Weapon::kwk_30();
+        weapon.rounds[0].magazines = 0;
+        let gun = Gun::new(weapon, &Environment::default());
+        assert_eq!((gun.selected(), gun.loaded(), gun.stored(0), gun.stored(1)), (1, 10, 0, 20));
+        let mut weapon = Weapon::kwk_30();
+        weapon.rounds.iter_mut().for_each(|round| round.magazines = 0);
+        let mut gun = Gun::new(weapon, &Environment::default());
+        assert_eq!((gun.loaded(), hold(&mut gun, 5.0)), (0, 0));
     }
 
     #[test]

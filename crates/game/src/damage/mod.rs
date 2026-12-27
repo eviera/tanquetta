@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use armor::{Armor, Condition, Event, Fate, Hit, Kind, Part, Penetrator, Report, Side, Verdict, strike};
 use bevy::prelude::*;
+use map::{Model, Unit};
 
 use crate::{
     controls::Player,
@@ -35,8 +36,21 @@ pub struct Damage {
 }
 
 impl Damage {
+    #[cfg(test)]
     pub fn new(armor: Arc<Armor>) -> Self {
         Self { condition: Condition::new(&armor), armor }
+    }
+
+    /// Con el daño y la munición que ese tanque trae en el mapa.
+    pub fn of(unit: &Unit) -> Self {
+        let armor = match unit.model {
+            Model::PanzerII => Armor::panzer_ii(),
+            Model::Sherman => Armor::sherman(),
+        };
+        let armor = if unit.shells() == 0 { armor.without_ammunition() } else { armor };
+        // Los que ya son una carcasa no pasan por acá.
+        let damage = unit.damage.min(95.0) as f64 / 100.0;
+        Self { condition: Condition::worn(&armor, damage), armor: Arc::new(armor) }
     }
 
     /// El motor todavía anda. La rejilla y lo demás que va por fuera no lo detiene.

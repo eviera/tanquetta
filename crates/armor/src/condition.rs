@@ -36,12 +36,23 @@ pub struct Condition {
     pub integrity: f64,
     /// Segundos hasta que el extintor apaga el incendio, si puede.
     fire: Option<f64>,
+    /// Lleva munición adentro que puede arder o explotar.
+    loaded: bool,
     pub fate: Option<Fate>,
 }
 
 impl Condition {
     pub fn new(armor: &Armor) -> Self {
-        Self { health: vec![1.0; armor.components.len()], integrity: 100.0, fire: None, fate: None }
+        let loaded = armor.components.iter().any(|component| component.kind == Kind::Ammo);
+        Self { health: vec![1.0; armor.components.len()], integrity: 100.0, fire: None, loaded, fate: None }
+    }
+
+    /// Un tanque que ya viene golpeado: `damage` va de 0 a 1. Todo está gastado, pero nada deja de funcionar. ESTIMADO.
+    pub fn worn(armor: &Armor, damage: f64) -> Self {
+        let mut condition = Self::new(armor);
+        condition.integrity *= 1.0 - damage;
+        condition.health.fill(1.0 - 0.7 * damage);
+        condition
     }
 
     pub fn on_fire(&self) -> bool {
@@ -92,6 +103,7 @@ impl Condition {
         }
         if ending.is_none() && self.integrity <= 0.0 {
             ending = Some(match roll() {
+                _ if !self.loaded => Fate::Burn,
                 chance if chance < 0.25 => Fate::Explosion,
                 chance if chance < 0.75 => Fate::CookOff,
                 _ => Fate::Burn,
@@ -121,7 +133,7 @@ impl Condition {
         }
         self.integrity -= FIRE * dt;
         // Cuando el fuego llega a la munición, el tanque se cocina por dentro.
-        (self.integrity <= 0.0).then(|| self.doom(if roll() < 0.55 { Fate::CookOff } else { Fate::Burn }))
+        (self.integrity <= 0.0).then(|| self.doom(if roll() < 0.55 && self.loaded { Fate::CookOff } else { Fate::Burn }))
     }
 
     /// Si puede moverse: le hacen falta el motor, la transmisión, las dos orugas y el conductor.

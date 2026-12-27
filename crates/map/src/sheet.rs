@@ -1,0 +1,51 @@
+use std::{collections::BTreeMap, sync::OnceLock};
+
+use serde::{Deserialize, Serialize};
+
+/// Tanques que se pueden poner en un mapa.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Model {
+    PanzerII,
+    Sherman,
+}
+
+/// Datos de un tanque para el editor, leídos de `assets/data/units.ron`.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Sheet {
+    pub name: String,
+    pub short: String,
+    /// Largo y ancho, en metros.
+    pub size: (f32, f32),
+    pub stowage: Vec<Stowage>,
+}
+
+/// Un arma y la munición que se guarda para ella.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Stowage {
+    pub weapon: String,
+    /// Tiros que entran en total, y de a cuántos vienen: el cargador.
+    pub capacity: u32,
+    pub step: u32,
+    pub loads: Vec<Load>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Load {
+    pub name: String,
+    pub about: String,
+    /// Dotación normal.
+    pub count: u32,
+}
+
+impl Model {
+    pub fn sheet(self) -> &'static Sheet {
+        static SHEETS: OnceLock<BTreeMap<Model, Sheet>> = OnceLock::new();
+        let sheets = SHEETS.get_or_init(|| {
+            ron::from_str(include_str!("../../../assets/data/units.ron")).unwrap_or_else(|error| panic!("units.ron: {error}"))
+        });
+        &sheets[&self]
+    }
+}

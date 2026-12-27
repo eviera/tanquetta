@@ -1,4 +1,4 @@
-//! Objetivo de la partida: dejar fuera de combate a los cuatro Sherman. Lleva la cuenta, anuncia la victoria y permite
+//! Objetivo de la partida: dejar fuera de combate a los tanques que el mapa marca. Lleva la cuenta, anuncia la victoria y permite
 //! empezar de nuevo.
 
 use bevy::prelude::*;
@@ -43,9 +43,9 @@ impl Mission {
         let hits = self.hits.min(self.shots);
         let share = 100.0 * hits as f32 / self.shots.max(1) as f32;
         format!(
-            "Los {} Sherman quedaron fuera de combate en {}:{:02}\nTiros de cañón: {}     Aciertos: {hits} ({share:.0} %)\n\n\
+            "{} fuera de combate en {}:{:02}\nTiros de cañón: {}     Aciertos: {hits} ({share:.0} %)\n\n\
              Enter o Menú: jugar de nuevo",
-            self.total,
+            if self.total == 1 { "El Sherman quedó".into() } else { format!("Los {} Sherman quedaron", self.total) },
             seconds / 60,
             seconds % 60,
             self.shots,
@@ -175,7 +175,11 @@ fn update_signs(
     mut summary: Single<&mut Text, (With<Summary>, Without<Tally>)>,
 ) {
     let dry = player.iter().any(|armament| (0..armament.slots() - 1).all(|slot| armament.remaining(slot) == 0));
-    let mut line = format!("Sherman fuera de combate: {} de {}", mission.destroyed, mission.total);
+    // Un mapa puede no tener enemigos: es para recorrerlo.
+    let mut line = match mission.total {
+        0 => "Sin enemigos: recorrido libre".into(),
+        total => format!("Sherman fuera de combate: {} de {total}", mission.destroyed),
+    };
     if dry && mission.since.is_none() {
         line += "\nCañón sin munición. F5: empezar de nuevo";
     }

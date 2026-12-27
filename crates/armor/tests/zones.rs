@@ -244,3 +244,25 @@ fn paths_inside_the_tank_match_the_result() {
     let report = strike(&armor, &Penetrator::new(&round("Pzgr. 39")), &Hit { speed: 700.0, ..hit }, &mut || rng.roll());
     assert!(report.core.is_none() && report.verdict != Verdict::Penetrated);
 }
+
+/// Un tanque que viene golpeado dura menos, pero todavía funciona; uno sin munición nunca explota.
+#[test]
+fn worn_and_empty_tanks() {
+    let armor = Armor::sherman();
+    let condition = Condition::worn(&armor, 0.6);
+    assert!((condition.integrity - 40.0).abs() < 1e-9 && condition.can_drive(&armor) && condition.fate.is_none());
+
+    let empty = Armor::sherman().without_ammunition();
+    assert!(empty.components.iter().all(|component| component.kind != Kind::Ammo));
+    let side = hit(Part::Hull, DVec3::new(1.3, 1.4, -0.3), DVec3::X, 0.0, 1000.0);
+    let penetrator = Penetrator::new(&round("Pzgr. 40"));
+    for seed in 1..200 {
+        let (mut rng, mut condition) = (Rng(seed * 7919), Condition::new(&empty));
+        while condition.fate.is_none() {
+            let report = strike(&empty, &penetrator, &side, &mut || rng.roll());
+            condition.take(&empty, &report, &mut || rng.roll());
+            condition.burn(0.5, &mut || rng.roll());
+        }
+        assert!(matches!(condition.fate, Some(Fate::Burn | Fate::KnockedOut)), "{:?}", condition.fate);
+    }
+}

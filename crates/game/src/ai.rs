@@ -203,12 +203,12 @@ mod tests {
 
     use armor::Armor;
     use bevy::time::TimeUpdateStrategy;
+    use map::{Map, Motion};
 
     use super::*;
     use crate::{
         physics::{GroundPlugin, PhysicsCorePlugin, TICK_RATE},
         vehicle::{VehiclePlugin, spawn_body, spec::TankSpec},
-        world::PATROLS,
     };
 
     fn field() -> App {
@@ -223,7 +223,7 @@ mod tests {
             VehiclePlugin,
             AiPlugin,
         ))
-        .insert_resource(Terrain::generate())
+        .insert_resource(Terrain::default())
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / TICK_RATE)));
         app.finish();
         app.cleanup();
@@ -244,13 +244,15 @@ mod tests {
     #[test]
     fn patrols_its_zone_until_a_track_breaks() {
         let mut app = field();
-        let tanks: Vec<_> = PATROLS
+        let tanks: Vec<_> = Map::demo()
+            .enemies
             .iter()
-            .map(|&(index, radius)| {
-                let (_, x, z, ..) = crate::world::TANKS[index];
-                (add_sherman(&mut app, Vec2::new(x, z), radius), Vec2::new(x, z), radius)
+            .filter_map(|unit| {
+                let Motion::Patrol(radius) = unit.motion else { return None };
+                Some((add_sherman(&mut app, unit.position(), radius), unit.position(), radius))
             })
             .collect();
+        assert_eq!(tanks.len(), 2);
         let place = |app: &App, tank: Entity| app.world().get::<Position>(tank).unwrap().0.xz();
         let mut travelled = vec![0.0; tanks.len()];
         let mut last: Vec<Vec2> = tanks.iter().map(|&(tank, ..)| place(&app, tank)).collect();
@@ -283,7 +285,7 @@ mod tests {
 
     #[test]
     fn it_does_not_choose_a_way_through_an_obstacle() {
-        let terrain = Terrain::generate();
+        let terrain = Terrain::default();
         let (from, to) = (Vec2::new(-34.0, -95.0), Vec2::new(-34.0, -60.0));
         assert!(clear_way(&terrain, from, to, &[]));
         assert!(!clear_way(&terrain, from, to, &[(Vec2::new(-33.0, -80.0), 3.0)]));

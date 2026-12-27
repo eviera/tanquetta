@@ -14,13 +14,8 @@ use bevy::{
     tasks::ComputeTaskPool,
 };
 
-use crate::noise::{fbm, ridged, value};
+use map::{Ground, Land, Map, SAMPLES, SIZE, STEP, Shape};
 
-/// Lado del terreno jugable, en metros.
-pub const SIZE: f32 = 2000.0;
-/// Separación entre muestras del mapa de alturas.
-const STEP: f32 = 1.25;
-const SAMPLES: usize = (SIZE / STEP) as usize + 1;
 const CHUNKS: usize = 16;
 /// Muestras por lado de cada parcela.
 const CHUNK_CELLS: usize = (SAMPLES - 1) / CHUNKS;
@@ -50,58 +45,25 @@ impl MaterialExtension for TerrainLayers {
     }
 }
 
-/// Alturas precalculadas. Es la única fuente de verdad sobre el suelo.
-#[derive(Resource)]
-pub struct Terrain {
-    heights: Vec<f32>,
+/// El suelo del mapa que se juega, con lo que le hace falta al motor.
+#[derive(Resource, Deref)]
+pub struct Terrain(Ground);
+
+impl Default for Terrain {
+    /// El de la demo.
+    fn default() -> Self {
+        Self::new(&Map::demo().land)
+    }
 }
 
 impl Terrain {
-    pub fn generate() -> Self {
-        let rows = ComputeTaskPool::get_or_init(Default::default).scope(|scope| {
-            for band in (0..SAMPLES).step_by(64) {
-                scope.spawn(async move {
-                    let mut out = Vec::with_capacity(64 * SAMPLES);
-                    for row in band..(band + 64).min(SAMPLES) {
-                        for col in 0..SAMPLES {
-                            out.push(shape(col as f32 * STEP - SIZE / 2.0, row as f32 * STEP - SIZE / 2.0));
-                        }
-                    }
-                    out
-                });
-            }
-        });
-        Self { heights: rows.concat() }
+    pub fn new(land: &Land) -> Self {
+        Self(Ground::new(land))
     }
 
-    fn sample(&self, col: usize, row: usize) -> f32 {
-        self.heights[row.min(SAMPLES - 1) * SAMPLES + col.min(SAMPLES - 1)]
-    }
-
-    /// Altura del suelo en metros, interpolada entre muestras. Fuera del mapa es la del horizonte.
+    /// Altura del suelo en metros. Fuera del mapa es la del horizonte.
     pub fn height(&self, x: f32, z: f32) -> f32 {
-        if x.abs().max(z.abs()) > SIZE / 2.0 {
-            return horizon_height(x, z);
-        }
-        let to_grid = |v: f32| ((v + SIZE / 2.0) / STEP).clamp(0.0, (SAMPLES - 1) as f32 - 0.001);
-        let (gx, gz) = (to_grid(x), to_grid(z));
-        let (col, row) = (gx as usize, gz as usize);
-        let (u, v) = (gx.fract(), gz.fract());
-        let near = self.sample(col, row).lerp(self.sample(col + 1, row), u);
-        let far = self.sample(col, row + 1).lerp(self.sample(col + 1, row + 1), u);
-        near.lerp(far, v)
-    }
-
-    /// Altura de la malla que se ve de cerca, que une las muestras con triángulos. Es para lo que va pegado al suelo.
-    pub fn surface(&self, x: f32, z: f32) -> f32 {
-        let to_grid = |v: f32| ((v + SIZE / 2.0) / STEP).clamp(0.0, (SAMPLES - 1) as f32 - 0.001);
-        let (gx, gz) = (to_grid(x), to_grid(z));
-        let (col, row, u, v) = (gx as usize, gz as usize, gx.fract(), gz.fract());
-        let (right, far) = (self.sample(col + 1, row), self.sample(col, row + 1));
-        // La diagonal va de la esquina derecha a la lejana.
-        let (corner, u, v) =
-            if u + v < 1.0 { (self.sample(col, row), u, v) } else { (self.sample(col + 1, row + 1), 1.0 - v, 1.0 - u) };
-        corner + u * (right - corner) + v * (far - corner)
+        if x.abs().max(z.abs()) > SIZE / 2.0 { horizon_height(self.shape(), x, z) } else { self.0.height(x, z) }
     }
 
     pub fn normal(&self, x: f32, z: f32, reach: f32) -> Vec3 {
@@ -149,50 +111,6 @@ impl Terrain {
     }
 }
 
-/// Cima del djebel, aplanada para que entre un tanque: (x, z) y altura, en metros.
-pub const SUMMIT: Vec2 = Vec2::new(551.0, -647.0);
-const SUMMIT_HEIGHT: f32 = 113.0;
-
-/// Forma del desierto, inspirada en la llanura de Sidi Bou Zid y sus djebels.
-fn shape(x: f32, z: f32) -> f32 {
-    let warp = |x: f32, z: f32| (x + 60.0 * fbm(x / 210.0, z / 210.0, 2, 900), z + 60.0 * fbm(x / 210.0, z / 210.0, 2, 950));
-    let (wx, wz) = warp(x, z);
-    let plain = 11.0 * fbm(wx / 480.0, wz / 480.0, 3, 10);
-    let hummocks = 1.7 * fbm(wx / 62.0, wz / 62.0, 3, 20);
-    // Relieve fino, apenas insinuado: el tanque copia cada ondulación y con más altura cabecea sin parar.
-    let bumps = 0.10 * fbm(x / 13.0, z / 13.0, 2, 30);
-
-    // Lechos secos: siguen la línea media de un ruido amplio.
-    let line = (value(wx / 430.0 + 3.7, wz / 430.0, 40) - 0.5).abs();
-    let wadi = -3.2 * (1.0 - smoothstep(0.004, 0.050, line));
-
-    // Cordillera al norte y un djebel aislado al noreste.
-    let north = smoothstep(560.0, 2400.0, -z + 260.0 * fbm(x / 700.0, 0.3, 2, 50));
-    let range = north * (30.0 + 360.0 * ridged(wx / 1500.0, wz / 1500.0, 7, 60));
-    // Está corrido para que la cima quede a 850 m del punto de partida.
-    let (dx, dz) = (x - 43.0, z + 51.0);
-    let lone = 1.0 - smoothstep(50.0, 370.0, Vec2::new(dx - 600.0, (dz + 610.0) * 1.3).length());
-    let (rx, rz) = warp(dx, dz);
-    let djebel = lone * (45.0 + 95.0 * ridged(rx / 330.0, rz / 330.0, 5, 70));
-    // Lomas lejanas en el resto del horizonte.
-    let away = smoothstep(1300.0, 5200.0, Vec2::new(x, z).length());
-    let hills = away * 260.0 * ridged(x / 2900.0, z / 2900.0, 6, 80);
-
-    let mountain = range.max(hills) + djebel;
-    let flatness = 1.0 - smoothstep(4.0, 40.0, mountain) * 0.7;
-    let ground = plain + (hummocks + wadi) * flatness + bumps + mountain;
-
-    // La cima se inclina un poco hacia el centro del mapa: si fuera horizontal, desde abajo el borde taparía al tanque.
-    let from_summit = Vec2::new(x, z) - SUMMIT;
-    let level = SUMMIT_HEIGHT + 0.15 * from_summit.dot(SUMMIT.normalize());
-    ground.lerp(level, 1.0 - smoothstep(13.0, 34.0, from_summit.length()))
-}
-
-pub fn smoothstep(from: f32, to: f32, value: f32) -> f32 {
-    let t = ((value - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// Malla de una grilla cuadrada de `side` × `side` vértices.
 fn grid_mesh(positions: Vec<[f32; 3]>, normals: Vec<[f32; 3]>, side: usize) -> Mesh {
     let mut indices = Vec::with_capacity((side - 1) * (side - 1) * 6);
@@ -216,10 +134,10 @@ const CELL: f32 = 40.0;
 const SOLID: f32 = 2400.0;
 
 /// Altura de los triángulos del horizonte, tal como se ven.
-fn horizon_height(x: f32, z: f32) -> f32 {
+fn horizon_height(shape: &Shape, x: f32, z: f32) -> f32 {
     let (col, row) = ((x / CELL).floor(), (z / CELL).floor());
     let (u, v) = (x / CELL - col, z / CELL - row);
-    let corner = |i: f32, j: f32| shape((col + i) * CELL, (row + j) * CELL);
+    let corner = |i: f32, j: f32| shape.at((col + i) * CELL, (row + j) * CELL);
     let (right, below) = (corner(1.0, 0.0), corner(0.0, 1.0));
     if u + v <= 1.0 {
         let a = corner(0.0, 0.0);
@@ -231,7 +149,7 @@ fn horizon_height(x: f32, z: f32) -> f32 {
 }
 
 /// Las montañas que rodean el mapa, sólidas y con la misma forma que se ve: frenan los tiros y sostienen tanques.
-pub fn horizon_collider() -> Collider {
+pub fn horizon_collider(shape: &Shape) -> Collider {
     let (half, map) = ((SOLID / CELL) as i32, (SIZE / 2.0 / CELL) as i32);
     let side = (half * 2 + 1) as u32;
     let mut vertices = Vec::new();
@@ -240,7 +158,7 @@ pub fn horizon_collider() -> Collider {
         for col in -half..=half {
             let (x, z) = (col as f32 * CELL, row as f32 * CELL);
             let a = vertices.len() as u32;
-            vertices.push(Vec3::new(x, shape(x, z), z));
+            vertices.push(Vec3::new(x, shape.at(x, z), z));
             let inside = (-map..map).contains(&row) && (-map..map).contains(&col);
             if row < half && col < half && !inside {
                 triangles.extend([[a, a + side, a + 1], [a + 1, a + side, a + side + 1]]);
@@ -251,7 +169,7 @@ pub fn horizon_collider() -> Collider {
 }
 
 /// Horizonte: grilla gruesa de 20 km que queda por debajo del terreno jugable.
-fn horizon_mesh() -> Mesh {
+fn horizon_mesh(shape: &Shape) -> Mesh {
     const SIDE: usize = 501;
     let half = CELL * (SIDE - 1) as f32 / 2.0;
     let (mut positions, mut normals) = (Vec::new(), Vec::new());
@@ -259,9 +177,9 @@ fn horizon_mesh() -> Mesh {
         for col in 0..SIDE {
             let (x, z) = (col as f32 * CELL - half, row as f32 * CELL - half);
             let inside = x.abs().max(z.abs()) < SIZE / 2.0 - 1.0;
-            positions.push([x, shape(x, z) - if inside { 40.0 } else { 0.0 }, z]);
+            positions.push([x, shape.at(x, z) - if inside { 40.0 } else { 0.0 }, z]);
             let d = CELL * 0.5;
-            let normal = Vec3::new(shape(x - d, z) - shape(x + d, z), 2.0 * d, shape(x, z - d) - shape(x, z + d));
+            let normal = Vec3::new(shape.at(x - d, z) - shape.at(x + d, z), 2.0 * d, shape.at(x, z - d) - shape.at(x, z + d));
             normals.push(normal.normalize().to_array());
         }
     }
@@ -270,11 +188,10 @@ fn horizon_mesh() -> Mesh {
 
 pub struct TerrainPlugin;
 
+/// Dibuja el suelo. El recurso `Terrain` se arma antes, a partir del mapa.
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<TerrainMaterial>::default())
-            .insert_resource(Terrain::generate())
-            .add_systems(Startup, spawn_terrain);
+        app.add_plugins(MaterialPlugin::<TerrainMaterial>::default()).add_systems(Startup, spawn_terrain);
     }
 }
 
@@ -327,7 +244,12 @@ fn spawn_terrain(
             ));
         }
     }
-    commands.spawn((Name::new("Horizonte"), Mesh3d(meshes.add(horizon_mesh())), MeshMaterial3d(material), NotShadowCaster));
+    commands.spawn((
+        Name::new("Horizonte"),
+        Mesh3d(meshes.add(horizon_mesh(terrain.shape()))),
+        MeshMaterial3d(material),
+        NotShadowCaster,
+    ));
 }
 
 /// Carga una textura de datos (normales, rugosidad), que no está en sRGB.
@@ -348,7 +270,7 @@ mod tests {
     /// Lo que va pegado al suelo tiene que coincidir con los triángulos que se dibujan.
     #[test]
     fn surface_lies_on_the_triangles() {
-        let terrain = Terrain::generate();
+        let terrain = Terrain::default();
         let corner = |i: usize, j: usize| terrain.sample(700 + i, 640 + j);
         let at = |u: f32, v: f32| terrain.surface((700.0 + u) * STEP - SIZE / 2.0, (640.0 + v) * STEP - SIZE / 2.0);
         for (u, v, expected) in [
@@ -364,15 +286,15 @@ mod tests {
 
     #[test]
     fn height_matches_shape_at_samples() {
-        let terrain = Terrain::generate();
+        let terrain = Terrain::default();
         for (x, z) in [(0.0, 0.0), (125.0, -250.0), (-600.0, 437.5)] {
-            assert!((terrain.height(x, z) - shape(x, z)).abs() < 0.01);
+            assert!((terrain.height(x, z) - terrain.shape().at(x, z)).abs() < 0.01);
         }
     }
 
     #[test]
     fn central_plain_is_drivable() {
-        let terrain = Terrain::generate();
+        let terrain = Terrain::default();
         for i in -40..=40 {
             for j in -40..=40 {
                 let normal = terrain.normal(i as f32 * 10.0, j as f32 * 10.0, 2.5);
