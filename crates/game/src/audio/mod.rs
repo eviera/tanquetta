@@ -18,7 +18,7 @@ use bevy::{
 use cpal::traits::{DeviceTrait, HostTrait};
 
 use crate::{
-    camera,
+    camera::{self, Orbit},
     controls::Player,
     damage::{Damage, Dying, TankHit},
     tank::TankModel,
@@ -295,7 +295,7 @@ fn arrive(
     mut dice: Local<Dice>,
     mut sounds: MessageReader<Sound>,
     mut echoes: ResMut<Echoes>,
-    camera: Single<&Transform, With<Camera3d>>,
+    camera: Single<&Transform, With<Orbit>>,
     voices: Query<(), With<Voice>>,
 ) {
     let now = time.elapsed_secs();
@@ -326,7 +326,7 @@ fn arrive(
 }
 
 /// Mantiene cada sonido en su dirección aunque la cámara gire, y retira los que terminaron.
-fn steer_voices(mut commands: Commands, camera: Single<&Transform, With<Camera3d>>, voices: Query<(Entity, &Voice)>) {
+fn steer_voices(mut commands: Commands, camera: Single<&Transform, With<Orbit>>, voices: Query<(Entity, &Voice)>) {
     for (entity, voice) in &voices {
         if voice.knobs.finished() {
             commands.entity(entity).despawn();
@@ -472,8 +472,8 @@ fn run_hums(
     time: Res<Time>,
     desk: Res<Desk>,
     library: Res<Library>,
-    camera: Single<&Transform, With<Camera3d>>,
-    tanks: Query<(&Transform, &VehicleState, &Driver, &TankModel, Option<&Damage>, Option<&Dying>), Without<Camera3d>>,
+    camera: Single<&Transform, With<Orbit>>,
+    tanks: Query<(&Transform, &VehicleState, &Driver, &TankModel, Option<&Damage>, Option<&Dying>), Without<Orbit>>,
     mut hums: Query<(Entity, &mut Hum)>,
 ) {
     let dt = time.delta_secs();

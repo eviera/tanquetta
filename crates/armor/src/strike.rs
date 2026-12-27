@@ -59,6 +59,10 @@ pub struct Report {
     pub running_gear: bool,
     /// (pieza, joules recibidos)
     pub damage: Vec<(usize, f64)>,
+    /// Lo que recorrió el proyectil adentro del tanque, desde la chapa hasta donde se frenó. En los ejes del tanque.
+    pub core: Option<(DVec3, DVec3)>,
+    /// Lo mismo, para cada esquirla.
+    pub splinters: Vec<(DVec3, DVec3)>,
 }
 
 impl Report {
@@ -122,6 +126,8 @@ pub fn strike(armor: &Armor, penetrator: &Penetrator, hit: &Hit, roll: &mut dyn 
         energy,
         running_gear: matches!(hit.part, Part::Track | Part::Wheel),
         damage: Vec::new(),
+        core: None,
+        splinters: Vec::new(),
     };
 
     outside(armor, hit, &mut report, on_turret, explosive);
@@ -193,21 +199,31 @@ fn spall(
     if projectile {
         // El proyectil deja la mitad de lo que le queda en cada cosa que atraviesa.
         let mut left = energy * 0.65;
-        for (_, i) in crossed(axis) {
+        // Para dibujarlo: llega hasta la última pieza a la que le quedaba con qué dañar.
+        let mut reach = None;
+        for (distance, i) in crossed(axis) {
+            if left > 0.1 * energy {
+                reach = Some(distance + 0.15);
+            }
             report.hurt(i, left / 2.0);
             left /= 2.0;
         }
+        report.core = Some((hit.point, origin + axis * reach.unwrap_or(1.5)));
     }
     let count = 5 + (energy / 2000.0).min(9.0) as usize;
     let share = energy * if projectile { 0.35 } else { 1.0 } / count as f64;
     let (side, up) = axis.any_orthonormal_pair();
-    for _ in 0..count {
+    for k in 0..count {
         let spread = 0.45 * roll().sqrt();
         let (sin, cos) = (std::f64::consts::TAU * roll()).sin_cos();
         let direction = (axis + (side * cos + up * sin) * spread).normalize();
-        if let Some(&(_, i)) = crossed(direction).first() {
+        // Las que no encuentran nada se pierden de vista, unas antes que otras.
+        let mut reach = 0.7 + 0.6 * (k as f64 * 0.618).fract();
+        if let Some(&(distance, i)) = crossed(direction).first() {
             report.hurt(i, share);
+            reach = distance;
         }
+        report.splinters.push((hit.point, origin + direction * reach));
     }
 }
 

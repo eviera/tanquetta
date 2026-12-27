@@ -226,3 +226,21 @@ fn what_leaves_it_unable_to_drive() {
         assert_eq!(condition.can_drive(&armor), !vital, "{}", component.name);
     }
 }
+
+/// Los recorridos que se dibujan salen de la chapa, van para adentro y solo existen si algo pasó.
+#[test]
+fn paths_inside_the_tank_match_the_result() {
+    let armor = Armor::sherman();
+    let point = DVec3::new(1.3, 1.4, 1.5);
+    let hit = hit(Part::Hull, point, DVec3::X, 0.0, 1000.0);
+    let mut rng = Rng(11);
+    let report = strike(&armor, &Penetrator::new(&round("Pzgr. 40")), &hit, &mut || rng.roll());
+    assert_eq!(report.verdict, Verdict::Penetrated);
+    let (from, to) = report.core.expect("perforó");
+    assert!(from == point && to.x < 1.0 && (to - from).normalize().dot(hit.direction) > 0.999);
+    assert!((5..=14).contains(&report.splinters.len()));
+    assert!(report.splinters.iter().all(|&(from, to)| from == point && to.x < from.x && from.distance(to) < 4.1));
+
+    let report = strike(&armor, &Penetrator::new(&round("Pzgr. 39")), &Hit { speed: 700.0, ..hit }, &mut || rng.roll());
+    assert!(report.core.is_none() && report.verdict != Verdict::Penetrated);
+}

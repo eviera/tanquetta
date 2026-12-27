@@ -15,7 +15,10 @@ use bevy::{
 };
 use serde::Deserialize;
 
-use crate::{camera::CameraSet, particles::Particles};
+use crate::{
+    camera::{CameraSet, Orbit},
+    particles::Particles,
+};
 
 /// Nivel con el que se juega por primera vez.
 const DEFAULT: &str = "alto";
@@ -191,7 +194,7 @@ fn fade_notice(time: Res<Time>, notice: Single<(&mut Notice, &mut Visibility)>) 
 fn apply(
     mut commands: Commands,
     graphics: Res<Graphics>,
-    camera: Single<Entity, With<Camera3d>>,
+    camera: Single<Entity, With<Orbit>>,
     mut shadows: ResMut<DirectionalLightShadowMap>,
     mut particles: ResMut<Particles>,
 ) {
@@ -219,7 +222,7 @@ fn fit_canvas(
     graphics: Res<Graphics>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut images: ResMut<Assets<Image>>,
-    scene: Single<(Entity, &mut RenderTarget, &mut Projection), With<Camera3d>>,
+    scene: Single<(Entity, &mut RenderTarget, &mut Projection), With<Orbit>>,
     enlarger: Single<(Entity, &mut Camera), With<Enlarger>>,
     picture: Single<(&mut ImageNode, &mut Visibility), With<Picture>>,
     mut fitted: Local<Option<(UVec2, f32)>>,

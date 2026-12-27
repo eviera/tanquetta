@@ -2,6 +2,7 @@
 
 pub mod bar;
 pub mod fate;
+pub mod hitcam;
 pub mod marks;
 
 use std::sync::Arc;
@@ -20,7 +21,9 @@ pub struct DamagePlugin;
 
 impl Plugin for DamagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<TankHit>().add_systems(FixedUpdate, (apply, burn).chain().after(projectile::fly));
+        app.add_message::<TankHit>()
+            .add_message::<Pierced>()
+            .add_systems(FixedUpdate, (apply, burn).chain().after(projectile::fly));
     }
 }
 
@@ -51,6 +54,23 @@ pub struct TankHit {
     pub text: String,
     /// Oruga que se cortó y dónde, en los ejes del tanque.
     pub broken_track: Option<(Side, Vec3)>,
+}
+
+/// Un tiro del jugador pasó el blindaje de un enemigo.
+#[derive(Message)]
+pub struct Pierced {
+    pub tank: Entity,
+    pub report: Report,
+    /// Dónde pegó y hacia dónde iba, en los ejes del tanque.
+    pub point: Vec3,
+    pub direction: Vec3,
+    /// Metros que recorrió el proyectil.
+    pub travelled: f32,
+    /// Estado de cada pieza, de 0 a 1, antes y después.
+    pub before: Vec<f32>,
+    pub after: Vec<f32>,
+    /// Cómo terminó el tanque, si fue el tiro final.
+    pub ending: Option<&'static str>,
 }
 
 /// Lee el nombre de una pieza del modelo: `Hull`, `Turret`, `Gun`, `Wheel_L3`, `Track_R`…
@@ -104,6 +124,7 @@ fn apply(
     mut commands: Commands,
     mut impacts: MessageReader<Impact>,
     mut hits: MessageWriter<TankHit>,
+    mut pierced: MessageWriter<Pierced>,
     mut dice: ResMut<Dice>,
     mut tanks: Query<(&mut Damage, &GlobalTransform, Has<Player>)>,
 ) {
@@ -114,6 +135,9 @@ fn apply(
             continue;
         }
         let armor = damage.armor.clone();
+        let state = |damage: &Damage| damage.condition.health.iter().map(|&health| health as f32).collect::<Vec<_>>();
+        let before = state(&damage);
+        let mut ending = None;
         let events = damage.condition.take(&armor, report, &mut || dice.roll());
         let mut text = describe(report);
         let mut broken_track = None;
@@ -126,17 +150,35 @@ fn apply(
                         broken_track = Some((side, place.affine().inverse().transform_point3(impact.point)));
                     }
                 }
-                Event::Fire => text = "Se incendió".into(),
+                Event::Fire => {
+                    text = "Se incendió".into();
+                    ending = Some("Se incendió");
+                }
                 // En esta versión el jugador no pierde: queda en las últimas.
                 Event::Doomed(_) if player => damage.condition.spare(),
                 Event::Doomed(fate) => {
                     text = fate_label(fate).into();
+                    ending = Some(fate_label(fate));
                     commands.entity(tank).insert(Dying::new(fate));
                 }
                 Event::Extinguished => {}
             }
         }
         hits.write(TankHit { tank, text, broken_track });
+        // Atravesar una oruga no es entrar al tanque.
+        if !player && report.verdict == Verdict::Penetrated && !report.running_gear {
+            let inverse = place.affine().inverse();
+            pierced.write(Pierced {
+                tank,
+                report: report.clone(),
+                point: inverse.transform_point3(impact.point),
+                direction: inverse.transform_vector3(impact.velocity).normalize_or(Vec3::NEG_Z),
+                travelled: impact.travelled,
+                before,
+                after: state(&damage),
+                ending,
+            });
+        }
     }
 }
 

@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::{Dice, Fired, Impact, Projectile, Surface};
 use crate::{
-    camera,
+    camera::{self, Orbit},
     particles::{DrawParticles, Particle, Particles, Streaks},
 };
 
@@ -192,7 +192,7 @@ fn trace_shots(
     fixed: Res<Time<Fixed>>,
     mut streaks: ResMut<Streaks>,
     projectiles: Query<&Projectile>,
-    view: Single<&Transform, With<Camera3d>>,
+    view: Single<&Transform, With<Orbit>>,
 ) {
     let glow = &mut streaks.0;
     let late = fixed.overstep_fraction();

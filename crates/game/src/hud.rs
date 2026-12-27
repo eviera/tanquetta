@@ -5,7 +5,7 @@ use ballistics::Shot;
 use bevy::prelude::*;
 
 use crate::{
-    camera::{CameraSet, aim_direction},
+    camera::{CameraSet, Orbit, aim_direction},
     controls::Player,
     mission::Mission,
     sight::Sight,
@@ -163,7 +163,7 @@ fn place_markers(
     mut scene: Scene,
     weather: Res<Weather>,
     player: Query<(Entity, &Tank, &Turret, &Armament, &Transform, &LinearVelocity), With<Player>>,
-    camera: Single<(&Camera, &Transform), With<Camera3d>>,
+    camera: Single<(&Camera, &Transform), With<Orbit>>,
     mut markers: Query<(&mut Node, &mut Visibility, Has<GunMarker>), Or<(With<GunMarker>, With<Crosshair>)>>,
 ) {
     if sight.active {

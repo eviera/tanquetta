@@ -275,8 +275,12 @@ recortes de la malla golpeada, así que siguen la curva de la chapa. El negro es
 
 Sobre la barra, una línea breve dice qué pasó («Rebotó», «No perforó: costado, 38 mm», «Oruga cortada: oruga derecha»).
 
-**Para más adelante (pedido de Emi):** un recuadro arriba a la derecha, al estilo de War Thunder, que muestre el tanque golpeado,
-dónde pegó el tiro y si penetró o no. Los datos ya están: cada `Impact` lleva su `Report` con placa, ángulo y piezas dañadas.
+**Recuadro de impactos** (`hitcam.rs`, `xray.wesl`; pedido de Emi, al estilo de War Thunder): arriba a la derecha, el tanque golpeado
+en rayos X, visto desde el lado del que vino el tiro, con el recorrido del proyectil y de cada esquirla (`Report::core` y
+`Report::splinters`) y las piezas alcanzadas: de amarillo a naranja si están dañadas, rojas si quedaron inutilizadas. **Sale solo
+con los tiros que perforan el blindaje**: ni rebotes, ni abolladuras, ni orugas. Los tiros de una ráfaga se suman en el mismo
+recuadro, que se va a los 5 s del último. Las formas de las piezas salen de sus cajas en los datos (`shape`). Es una escena aparte, con
+su cámara y su capa, que solo trabaja mientras se ve; por eso la cámara del jugador se busca con `With<Orbit>` y no con `With<Camera3d>`.
 
 ## 8. Cámara, mira y controles
 

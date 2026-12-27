@@ -15,7 +15,8 @@ use crate::{
     },
 };
 
-/// Giro y elevación en radianes (en el mundo) y distancia al tanque en metros.
+/// Giro y elevación en radianes (en el mundo) y distancia al tanque en metros. Solo la tiene la cámara del jugador: sirve para
+/// distinguirla de la del recuadro de impactos.
 #[derive(Component, Clone, Copy)]
 pub struct Orbit {
     pub yaw: f32,

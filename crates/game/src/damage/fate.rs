@@ -9,7 +9,7 @@ use bevy::{prelude::*, world_serialization::WorldAssetRoot};
 use super::{Damage, marks::Mark};
 use crate::{
     audio::{Clip, Sound},
-    camera::{self, Shake},
+    camera::{self, Orbit, Shake},
     noise,
     particles::{Particle, Particles},
     tank::TankModel,
@@ -166,7 +166,7 @@ fn perish(
     mut shake: ResMut<Shake>,
     mut sounds: MessageWriter<Sound>,
     wreck: Res<WreckModel>,
-    camera: Single<&Transform, (With<Camera3d>, Without<Dying>)>,
+    camera: Single<&Transform, (With<Orbit>, Without<Dying>)>,
     mut lights: Query<&mut PointLight>,
     mut tanks: Query<(Entity, &mut Dying, &Damage, Option<&Tank>, &Turret, &mut Transform, &TankModel, Option<&BlazeLight>)>,
 ) {

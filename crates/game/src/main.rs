@@ -93,7 +93,13 @@ fn main() {
     )
     .add_systems(Update, (toggle_colliders, limit_colliders.run_if(on_timer(Duration::from_millis(500))), reset_tank));
     if capture.as_ref().is_none_or(|capture| capture.shows_game()) {
-        app.add_plugins((hud::HudPlugin, mission::MissionHudPlugin, sight::SightHudPlugin, damage::bar::BarPlugin));
+        app.add_plugins((
+            hud::HudPlugin,
+            mission::MissionHudPlugin,
+            sight::SightHudPlugin,
+            damage::bar::BarPlugin,
+            damage::hitcam::HitcamPlugin,
+        ));
     }
     app.add_plugins(graphics::GraphicsPlugin {
         forced: capture.as_ref().and_then(|capture| capture.graphics.clone()),

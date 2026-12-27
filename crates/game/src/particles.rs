@@ -19,7 +19,10 @@ use bevy::{
     shader::ShaderRef,
 };
 
-use crate::{camera::CameraSet, noise};
+use crate::{
+    camera::{CameraSet, Orbit},
+    noise,
+};
 
 /// Las que pasan de acá se pierden, empezando por las más viejas.
 const MAX_PARTICLES: usize = 6000;
@@ -459,7 +462,7 @@ pub struct Streaks(pub Brush);
 fn draw(
     mut particles: ResMut<Particles>,
     mut streaks: ResMut<Streaks>,
-    camera: Single<&Transform, With<Camera3d>>,
+    camera: Single<&Transform, With<Orbit>>,
     canvas: Res<Canvas>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {

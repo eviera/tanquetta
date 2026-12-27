@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    camera::CameraSet,
+    camera::{CameraSet, Orbit},
     damage::{Damage, fate::Dying},
     particles::{DrawParticles, Particle, Particles},
     vehicle::{Driver, Tank, VehicleState},
@@ -63,8 +63,8 @@ fn raise_dust(
     time: Res<Time>,
     mut dice: Local<Dice>,
     mut particles: ResMut<Particles>,
-    camera: Single<&Transform, With<Camera3d>>,
-    mut tanks: Query<(&Tank, &VehicleState, &Transform, &mut Plume), Without<Camera3d>>,
+    camera: Single<&Transform, With<Orbit>>,
+    mut tanks: Query<(&Tank, &VehicleState, &Transform, &mut Plume), Without<Orbit>>,
 ) {
     let (dt, dice) = (time.delta_secs(), &mut *dice);
     for (Tank(spec), state, place, mut plume) in &mut tanks {
@@ -146,11 +146,8 @@ fn blow_exhaust(
     time: Res<Time>,
     mut dice: Local<Dice>,
     mut particles: ResMut<Particles>,
-    camera: Single<&Transform, With<Camera3d>>,
-    mut tanks: Query<
-        (&Tank, &VehicleState, &Driver, &Transform, Option<&Damage>, &mut Plume),
-        (Without<Dying>, Without<Camera3d>),
-    >,
+    camera: Single<&Transform, With<Orbit>>,
+    mut tanks: Query<(&Tank, &VehicleState, &Driver, &Transform, Option<&Damage>, &mut Plume), (Without<Dying>, Without<Orbit>)>,
 ) {
     let (dt, dice) = (time.delta_secs(), &mut *dice);
     for (Tank(spec), state, driver, place, damage, mut plume) in &mut tanks {
@@ -200,7 +197,7 @@ mod tests {
         state.tracks.iter_mut().for_each(|track| track.speed = speed);
         let mut app = App::new();
         app.init_resource::<Particles>().init_resource::<Time>().add_systems(Update, (start, raise_dust).chain());
-        app.world_mut().spawn((Camera3d::default(), Transform::from_xyz(0.0, 5.0, 20.0)));
+        app.world_mut().spawn((Orbit { yaw: 0.0, pitch: 0.0, distance: 20.0 }, Transform::from_xyz(0.0, 5.0, 20.0)));
         app.world_mut().spawn((Tank(Arc::new(TankSpec::sherman())), state, Transform::default()));
         for _ in 0..60 {
             app.world_mut().resource_mut::<Time>().advance_by(Duration::from_micros(16_667));

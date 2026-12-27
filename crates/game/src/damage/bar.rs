@@ -3,7 +3,10 @@
 use bevy::prelude::*;
 
 use super::{Damage, TankHit};
-use crate::{camera, controls::Player};
+use crate::{
+    camera::{self, Orbit},
+    controls::Player,
+};
 
 const SIZE: Vec2 = Vec2::new(92.0, 7.0);
 /// Segundos a la vista después del último impacto, y lo que tarda en desvanecerse.
@@ -86,8 +89,8 @@ fn show(
 fn update(
     mut commands: Commands,
     time: Res<Time>,
-    camera: Single<(&Camera, &Transform), With<Camera3d>>,
-    tanks: Query<(&Transform, &Damage), Without<Camera3d>>,
+    camera: Single<(&Camera, &Transform), With<Orbit>>,
+    tanks: Query<(&Transform, &Damage), Without<Orbit>>,
     mut bars: Query<(Entity, &mut Bar, &mut Node, &mut BackgroundColor, &mut Outline, &mut Visibility)>,
     mut parts: Query<(&mut Node, &mut BackgroundColor), Without<Bar>>,
     mut labels: Query<&mut TextColor>,
