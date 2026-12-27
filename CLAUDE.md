@@ -4,9 +4,8 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 6 hechas (la 6, a la espera de que Emi la pruebe), y adelantado** el aspecto visual (fase 7). Es la primera
-versión jugable: dos Sherman pasean y dos están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede
-empezar de nuevo. Sigue la fase 7. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+**Estado: fases 0 a 7 hechas (la 7, a la espera de que Emi la pruebe).** Se juega de principio a fin: dos Sherman pasean y dos
+están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Sigue la fase 8. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -347,7 +346,14 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Disparo** (`weapons/`): `gun.rs` lleva cargadores y cadencia, `projectile.rs` el vuelo, los choques y los rebotes, y
   `effects.rs` lo que se ve. Cada impacto sale como mensaje `Impact`, con la pieza golpeada y el resultado.
   Los tiros muy rasantes rebotan en arena y roca (ángulos `ESTIMADOS`); en los tanques lo decide el blindaje.
-- Faltan el polvo de las orugas y las huellas.
+- **Huellas** (`trails.rs`, `trail.wesl`): cintas detrás de la última rueda de cada oruga, con el largo de eslabón y el dibujo de
+  cada tanque (`width`, `link_pitch`, `chevron` en la ficha). Multiplican la luz del suelo en vez de taparlo. Se borran a los
+  5 minutos (`ESTIMADO`) y al reiniciar. Lo que va pegado al suelo usa `Terrain::surface`, no `height`. Falta el polvo.
+- **Chumberas** (`scatter.rs`): en manchones, como las que rodeaban las chacras de Sidi Bou Zid. Tapan la vista, pero no frenan
+  tanques ni proyectiles, y se aplastan.
+- **Detalle según la distancia** (`tank.rs`): cada pieza pasa a una versión liviana a los 60 m y a otra a los 180 m. Los tiros se
+  calculan siempre contra el modelo completo, y una pieza con marcas conserva todo su detalle. Con 31 tanques en pantalla se pasa
+  de 59 a 67 fps; con los 7 actuales no cambia.
 - **Sherman fijos (2):** quietos, con el motor en marcha.
 - **Sherman lejano (1, además de los 4):** en la cima del djebel, al noreste, a 850 m del arranque, para probar el tiro lejano
   (pedido de Emi). La cima está aplanada a propósito (`SUMMIT`).
@@ -372,7 +378,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 ### Assets
 
 Los tanques salen de modelos CC-BY de Sketchfab, separados en piezas y repintados para Túnez 1943. Rocas, arbustos y
-suelos son CC0 de Poly Haven. Los sonidos, CC0 o CC-BY. No usar modelos extraídos de otros juegos, aunque digan CC-BY.
+suelos son CC0 de Poly Haven; las chumberas las generan nuestros scripts. Los sonidos, CC0 o CC-BY. No usar modelos extraídos de otros juegos, aunque digan CC-BY.
 Marcas: cruz alemana y palmera del DAK **sin la esvástica**; estrella estadounidense en los Sherman.
 
 - **Panzer II:** Ausf. C, con escotilla partida, sin cúpula y con las chapas frontales agregadas.
@@ -387,9 +393,12 @@ Para regenerar todo a partir de las descargas originales (no están en el repo; 
 
 ```
 blender -b --factory-startup --python tools/blender/build_tanks.py -- MODELO DESCARGA HORNEADO
+blender -b --factory-startup --python tools/blender/build_lods.py      # después de cambiar un tanque
 python tools/textures/paint_tanks.py MODELO TEXTURAS_ORIGINALES HORNEADO TRABAJO
 blender -b --factory-startup --python tools/blender/build_scatter.py -- DESCARGAS_POLY_HAVEN
 python tools/textures/build_terrain.py DESCARGAS_POLY_HAVEN TRABAJO
+blender -b --factory-startup --python tools/blender/build_cactus.py
+python tools/textures/build_cactus.py TRABAJO
 blender -b --factory-startup --python tools/blender/build_ammo_icons.py
 python tools/textures/build_hud_icons.py
 python tools/textures/build_sight.py
@@ -416,9 +425,9 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 - [x] **Fase 6. Sherman y barra de daño.** 2 quietos y 2 en recorrido aleatorio, integridad, barra, explosión, sonidos
       básicos, victoria y reinicio.
       *Listo cuando:* se pueden destruir los 4 de principio a fin. **Primera versión jugable.**
-      Falta que Emi la pruebe, sobre todo el sonido, que no se puede revisar con capturas.
-- [ ] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos. *Adelantada:* modelos, pintura, suelo,
-      rocas y arbustos ya están. Faltan huellas, niveles de detalle de los tanques y chumberas.
+      Aprobada por Emi.
+- [x] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos, huellas, chumberas y versiones livianas de los
+      tanques lejanos. Falta que Emi la pruebe.
 - [ ] **Fase 8. Efectos, sonido y rendimiento.** Polvo, humo, fuego, audio, perfiles gráficos y DLSS opcional.
       *Listo cuando:* cumple los objetivos de rendimiento en las dos máquinas.
 
@@ -427,7 +436,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 | Riesgo | Qué hacemos |
 |---|---|
 | Control de Xbox en macOS: hay reportes de botones y gatillos mal mapeados | Se prueba en la fase 0. Plan B: el framework GameController de Apple |
-| Los tanques tienen mucho detalle (240.000 a 365.000 triángulos) y no hay niveles de detalle | Medir en las dos máquinas. Si no alcanza, simplificar primero las orugas |
+| De cerca los tanques tienen mucho detalle (231.000 a 362.000 triángulos) | A la distancia ya se aligeran. Medir en la 3090; si no alcanza, simplificar primero las orugas |
 | Destruir un Sherman con 2 cm resulta lento o frustrante | Se ajusta el reparto de integridad en la fase 6, no la perforación |
 | Diferencias entre Metal y Vulkan/DX12 | Al retomar Windows: CI en las dos plataformas y prueba en la PC al cerrar cada fase |
 | Bevy y sus plugins cambian de API | Versiones fijas y `Cargo.lock` en el repo. No se actualiza en medio de una fase |

@@ -92,6 +92,18 @@ impl Terrain {
         near.lerp(far, v)
     }
 
+    /// Altura de la malla que se ve de cerca, que une las muestras con triángulos. Es para lo que va pegado al suelo.
+    pub fn surface(&self, x: f32, z: f32) -> f32 {
+        let to_grid = |v: f32| ((v + SIZE / 2.0) / STEP).clamp(0.0, (SAMPLES - 1) as f32 - 0.001);
+        let (gx, gz) = (to_grid(x), to_grid(z));
+        let (col, row, u, v) = (gx as usize, gz as usize, gx.fract(), gz.fract());
+        let (right, far) = (self.sample(col + 1, row), self.sample(col, row + 1));
+        // La diagonal va de la esquina derecha a la lejana.
+        let (corner, u, v) =
+            if u + v < 1.0 { (self.sample(col, row), u, v) } else { (self.sample(col + 1, row + 1), 1.0 - v, 1.0 - u) };
+        corner + u * (right - corner) + v * (far - corner)
+    }
+
     pub fn normal(&self, x: f32, z: f32, reach: f32) -> Vec3 {
         Vec3::new(
             self.height(x - reach, z) - self.height(x + reach, z),
@@ -331,6 +343,23 @@ mod tests {
     fn grid_divides_evenly() {
         assert_eq!(CHUNK_CELLS * CHUNKS + 1, SAMPLES);
         assert!([1, 4, 10].iter().all(|stride| CHUNK_CELLS.is_multiple_of(*stride)));
+    }
+
+    /// Lo que va pegado al suelo tiene que coincidir con los triángulos que se dibujan.
+    #[test]
+    fn surface_lies_on_the_triangles() {
+        let terrain = Terrain::generate();
+        let corner = |i: usize, j: usize| terrain.sample(700 + i, 640 + j);
+        let at = |u: f32, v: f32| terrain.surface((700.0 + u) * STEP - SIZE / 2.0, (640.0 + v) * STEP - SIZE / 2.0);
+        for (u, v, expected) in [
+            (0.0, 0.0, corner(0, 0)),
+            (0.5, 0.5, (corner(1, 0) + corner(0, 1)) / 2.0),
+            (0.25, 0.25, (2.0 * corner(0, 0) + corner(1, 0) + corner(0, 1)) / 4.0),
+            (0.75, 0.75, (2.0 * corner(1, 1) + corner(1, 0) + corner(0, 1)) / 4.0),
+            (0.9, 0.5, 0.4 * corner(1, 1) + 0.5 * corner(1, 0) + 0.1 * corner(0, 1)),
+        ] {
+            assert!((at(u, v) - expected).abs() < 1e-3, "{u} {v}: {} y no {expected}", at(u, v));
+        }
     }
 
     #[test]

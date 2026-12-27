@@ -9,6 +9,9 @@
     inertia_box: (2.4, 2.0, 5.2), // ESTIMADO
     track: (
         center_x: 1.05,
+        width: 0.403,
+        link_pitch: 0.156,
+        chevron: 0.45, // ESTIMADO, por el dibujo en V de sus tacos
         contact_length: 3.7,
         mass: 1500, // ESTIMADO
         wheels_z: [-2.017, -1.116, -0.556, 0.345, 0.893, 1.794],

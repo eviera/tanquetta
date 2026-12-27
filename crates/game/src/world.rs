@@ -22,6 +22,7 @@ use crate::{
     sight::Sight,
     tank::{self, TankModel, TankSpecs},
     terrain::{SUMMIT, Terrain},
+    trails::Trail,
     weapons::{Projectile, effects::Particles},
 };
 
@@ -73,16 +74,18 @@ fn first_view() -> Orbit {
 }
 
 /// Saca los tanques y lo que quedó de la partida anterior, y devuelve la cámara a su lugar.
+#[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
 fn clear_field(
     mut commands: Commands,
     mut cast: ResMut<Cast>,
     shots: Query<Entity, With<Projectile>>,
+    trails: Query<Entity, With<Trail>>,
     mut particles: ResMut<Particles>,
     mut sight: ResMut<Sight>,
     mut shake: ResMut<Shake>,
     camera: Single<(&mut Orbit, &mut Follow, &mut Projection)>,
 ) {
-    for entity in cast.0.drain(..).chain(&shots) {
+    for entity in cast.0.drain(..).chain(&shots).chain(&trails) {
         commands.entity(entity).despawn();
     }
     *particles = Particles::default();

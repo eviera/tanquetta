@@ -16,7 +16,7 @@ use crate::{
     damage::{Damage, marks::Mark, part_of, resolve},
     physics::Layer,
     scatter::Rock,
-    tank::TankModel,
+    tank::{Simplified, TankModel},
     vehicle::{
         Tank, Turret,
         turret::{GunBody, TurretBody},
@@ -111,6 +111,9 @@ pub struct Contact {
     collider: Entity,
 }
 
+/// Lo que se ve sobre un tanque y no frena nada: las marcas de tiros anteriores y las versiones para cuando está lejos.
+type Decor = Or<(With<Mark>, With<Simplified>)>;
+
 /// Busca contra qué choca un tramo de trayectoria.
 #[derive(SystemParam)]
 pub struct Scene<'w, 's> {
@@ -120,7 +123,7 @@ pub struct Scene<'w, 's> {
     parents: Query<'w, 's, &'static ChildOf>,
     names: Query<'w, 's, &'static Name>,
     turrets: Query<'w, 's, (Has<TurretBody>, Has<GunBody>)>,
-    marks: Query<'w, 's, (), With<Mark>>,
+    decor: Query<'w, 's, (), Decor>,
     meshes: MeshRayCast<'w, 's>,
 }
 
@@ -154,8 +157,8 @@ impl Scene<'_, '_> {
                 let point = from + direction * hit.distance;
                 return Some(Contact { point, normal: facing(hit.normal), surface, part: None, body, collider: hit.entity });
             }
-            let (parents, marks) = (&self.parents, &self.marks);
-            let belongs = |entity: Entity| !marks.contains(entity) && parents.iter_ancestors(entity).any(|e| e == body);
+            let (parents, decor) = (&self.parents, &self.decor);
+            let belongs = |entity: Entity| !decor.contains(entity) && parents.iter_ancestors(entity).any(|e| e == body);
             let settings = MeshRayCastSettings::default().with_visibility(RayCastVisibility::Any).with_filter(&belongs);
             match self.meshes.cast_ray(Ray3d::new(from, direction), &settings).first() {
                 Some((part, hit)) if hit.distance <= length => {
@@ -210,8 +213,8 @@ impl Scene<'_, '_> {
 
     /// Primer punto del modelo de un tanque sobre un rayo, con su orientación.
     fn sweep_body(&mut self, from: Vec3, direction: Dir3, length: f32, body: Entity) -> Option<(Vec3, Vec3)> {
-        let (parents, marks) = (&self.parents, &self.marks);
-        let belongs = |entity: Entity| !marks.contains(entity) && parents.iter_ancestors(entity).any(|e| e == body);
+        let (parents, decor) = (&self.parents, &self.decor);
+        let belongs = |entity: Entity| !decor.contains(entity) && parents.iter_ancestors(entity).any(|e| e == body);
         let settings = MeshRayCastSettings::default().with_visibility(RayCastVisibility::Any).with_filter(&belongs);
         let (_, hit) = self.meshes.cast_ray(Ray3d::new(from, direction), &settings).first()?;
         let normal = hit.normal.try_normalize()?;

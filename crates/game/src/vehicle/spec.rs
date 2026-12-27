@@ -27,6 +27,11 @@ pub struct TankSpec {
 #[serde(deny_unknown_fields)]
 pub struct TrackSpec {
     pub center_x: f32,
+    pub width: f32,
+    /// Largo de un eslabón.
+    pub link_pitch: f32,
+    /// Cuánto se quiebra en V el dibujo que deja en la arena; 0 es una barra recta.
+    pub chevron: f32,
     pub contact_length: f32,
     pub mass: f32,
     pub wheels_z: Vec<f32>,

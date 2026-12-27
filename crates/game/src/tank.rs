@@ -8,14 +8,15 @@ use std::sync::Arc;
 use armor::Armor;
 use avian3d::prelude::*;
 use bevy::{
-    gltf::GltfMaterialName,
+    camera::visibility::VisibilityRange,
+    gltf::{GltfMaterialName, GltfMesh, GltfMeshName},
     platform::collections::HashMap,
     prelude::*,
     world_serialization::{WorldAsset, WorldAssetRoot},
 };
 
 use crate::{
-    damage::Damage,
+    damage::{Damage, marks::Mark},
     physics::ground_layers,
     terrain::load_linear,
     vehicle::{spawn_body, spec::TankSpec},
@@ -58,8 +59,11 @@ impl Plugin for TankPlugin {
             .add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| {
                 let models = [TankModel::PanzerII, TankModel::Sherman, TankModel::ShermanWreck];
                 commands.insert_resource(Models(models.map(|model| scene(&assets, model)).to_vec()));
+                commands.insert_resource(Lods(
+                    models.map(|model| (model.file(), assets.load(format!("models/{}_lod.glb", model.file())))).to_vec(),
+                ));
             })
-            .add_systems(Update, apply_materials);
+            .add_systems(Update, (apply_materials, add_lods, keep_marked_detail).chain());
     }
 }
 
@@ -69,6 +73,71 @@ struct Models(#[expect(dead_code, reason = "solo los mantiene en memoria")] Vec<
 
 fn scene(assets: &AssetServer, model: TankModel) -> Handle<WorldAsset> {
     assets.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{}.glb", model.file())))
+}
+
+/// Archivos con las versiones livianas de cada modelo.
+#[derive(Resource)]
+struct Lods(Vec<(&'static str, Handle<Gltf>)>);
+
+/// Hasta qué distancia se usan el modelo completo y el liviano, en metros; más lejos, el mínimo. Son generosas porque por la mira
+/// todo se ve dos veces y media más cerca. El cambio es de golpe: fundirlos deja un punteado que se nota más.
+const LOD_RANGES: [f32; 2] = [60.0, 180.0];
+
+/// Pieza del modelo completo que ya tiene sus versiones livianas.
+#[derive(Component)]
+struct Detailed;
+
+/// Versión liviana de una pieza. Es solo para mirar: los tiros se calculan siempre contra el modelo completo.
+#[derive(Component)]
+pub struct Simplified;
+
+/// Le agrega a cada pieza sus versiones para cuando está lejos.
+fn add_lods(
+    mut commands: Commands,
+    lods: Res<Lods>,
+    gltfs: Res<Assets<Gltf>>,
+    meshes: Res<Assets<GltfMesh>>,
+    parts: Query<(Entity, &GltfMeshName, &GltfMaterialName, &MeshMaterial3d<StandardMaterial>), Without<Detailed>>,
+) {
+    for (part, mesh, material, look) in &parts {
+        // El nombre del material empieza con el del modelo; gana el más largo, porque «sherman» también encaja en la carcasa.
+        let own = lods.0.iter().filter(|(model, _)| material.0.starts_with(model)).max_by_key(|(model, _)| model.len());
+        let Some(gltf) = own.and_then(|(_, handle)| gltfs.get(handle)) else { continue };
+        let light = |level: usize| {
+            let mesh = meshes.get(gltf.named_meshes.get(format!("{}_lod{level}", mesh.0).as_str())?)?;
+            let wanted = gltf.named_materials.get(material.0.as_str());
+            mesh.primitives.iter().find(|primitive| primitive.material.as_ref() == wanted).map(|primitive| primitive.mesh.clone())
+        };
+        let [near, middle] = LOD_RANGES;
+        commands.entity(part).insert(Detailed);
+        // Sin las dos versiones, se queda con el modelo completo a cualquier distancia.
+        let (Some(first), Some(second)) = (light(1), light(2)) else {
+            warn!("faltan las versiones livianas de {} ({})", mesh.0, material.0);
+            continue;
+        };
+        commands.entity(part).insert(VisibilityRange::abrupt(0.0, near));
+        for (mesh, from, to) in [(first, near, middle), (second, middle, 1.0e6)] {
+            let range = VisibilityRange::abrupt(from, to);
+            commands.spawn((Simplified, Mesh3d(mesh), look.clone(), range, ChildOf(part)));
+        }
+    }
+}
+
+/// Una pieza con marcas de tiros conserva todo su detalle a cualquier distancia: las marcas siguen la chapa original, y sobre la
+/// simplificada quedarían hundidas o en el aire.
+fn keep_marked_detail(
+    mut commands: Commands,
+    marks: Query<&ChildOf, Added<Mark>>,
+    parts: Query<&Children, With<Detailed>>,
+    simplified: Query<(), With<Simplified>>,
+) {
+    for ChildOf(part) in &marks {
+        let Ok(children) = parts.get(*part) else { continue };
+        commands.entity(*part).remove::<VisibilityRange>();
+        for child in children.iter().filter(|&child| simplified.contains(child)) {
+            commands.entity(child).try_despawn();
+        }
+    }
 }
 
 /// Fichas compartidas por todos los tanques del mismo modelo.

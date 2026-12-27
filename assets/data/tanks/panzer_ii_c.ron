@@ -17,6 +17,9 @@
 
     track: (
         center_x: 0.965,
+        width: 0.29,
+        link_pitch: 0.0986,
+        chevron: 0.0, // garras rectas
         contact_length: 2.5,
         mass: 400, // por oruga, con ruedas. ESTIMADO
         wheels_z: [-1.218, -0.604, 0.010, 0.624, 1.266],

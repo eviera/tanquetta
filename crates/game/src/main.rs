@@ -14,6 +14,7 @@ mod scatter;
 mod sight;
 mod tank;
 mod terrain;
+mod trails;
 mod vehicle;
 mod weapons;
 mod world;
@@ -67,7 +68,7 @@ fn main() {
         weapons::effects::EffectsPlugin,
         (damage::DamagePlugin, damage::fate::FatePlugin, damage::marks::MarksPlugin),
         vehicle::visuals::VehicleVisualsPlugin,
-        tank::TankPlugin,
+        (tank::TankPlugin, trails::TrailsPlugin),
         (world::WorldPlugin, ai::AiPlugin, mission::MissionPlugin, audio::AudioPlugin),
         controls::ControlsPlugin,
         camera::CameraPlugin,

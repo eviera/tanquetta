@@ -11,6 +11,7 @@
 **Modificaciones:** separados en piezas móviles, llevados a escala real y repintados para Túnez 1943 (pintura del
 Afrika Korps, verde oliva, marcas, polvo y desgaste) con los scripts de `tools/`. Al Sherman se le plegaron los
 faldones laterales de posguerra. Los autores originales no avalan estos cambios.
+Los archivos `models/*_lod.glb` son versiones simplificadas de esos mismos modelos, con la misma licencia y autoría.
 
 ## CC0, de [Poly Haven](https://polyhaven.com)
 
@@ -40,6 +41,8 @@ cargador están en su mayor parte sintetizados en ese script.
 
 ## Propios
 
+- Chumberas (`models/cactus.glb`, `textures/terrain/scatter_cactus_*`): generadas para el juego con
+  `tools/blender/build_cactus.py` y `tools/textures/build_cactus.py`. CC0.
 - Imágenes e iconos de las municiones (`textures/hud/*`): hechos para el juego con `tools/blender/build_ammo_icons.py` y
   `tools/textures/build_hud_icons.py`. CC0.
 - Mira (`textures/hud/sight_*`): dibujada para el juego con `tools/textures/build_sight.py`. CC0. Fuentes en el script.
