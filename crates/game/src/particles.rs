@@ -1,8 +1,8 @@
 //! Humo, polvo, fuego y chispas: cómo se mueven y cómo se dibujan. Quién las crea está en `weapons/effects.rs`, `damage/fate.rs`
 //! y `dust.rs`.
 //!
-//! Cada una es un cuadrado que mira a la cámara. Se arman en dos mallas que se rehacen en cada cuadro: la de las bocanadas, que
-//! dibuja `puff.wesl` con la luz del sol, y otra que suma luz (chispas y trazadoras).
+//! Cada una es un cuadrado que mira a la cámara. Van todas en una malla que se rehace en cada cuadro y dibuja `puff.wesl`: primero las
+//! bocanadas, de atrás hacia adelante, y al final lo que suma luz (chispas y trazadoras).
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -29,7 +29,8 @@ const BREEZE: Vec3 = Vec3::new(1.15, 0.0, 0.62);
 const CELL: f32 = 1.8;
 const CELLS_TO_SUN: usize = 6;
 
-/// Datos propios de cada vértice: vida gastada, temperatura, sol que recibe y radio.
+/// Datos propios de cada vértice: vida gastada, temperatura, sol que recibe y radio. Con temperatura −1 es un pedazo macizo y con
+/// −2, un brillo.
 const ATTRIBUTE_PUFF: MeshVertexAttribute = MeshVertexAttribute::new("Puff", 0x7A9F_0001, VertexFormat::Float32x4);
 
 pub struct ParticlesPlugin;
@@ -141,6 +142,12 @@ impl Material for PuffMaterial {
         AlphaMode::Premultiplied
     }
 
+    /// Después de todo lo demás que es transparente, como las marcas de los tiros. Sin esto el orden dependería del centro de la
+    /// malla, que abarca el humo de todo el mapa y no dice nada.
+    fn depth_bias(&self) -> f32 {
+        1.0e5
+    }
+
     fn enable_prepass() -> bool {
         false
     }
@@ -169,34 +176,18 @@ impl Material for PuffMaterial {
 }
 
 #[derive(Resource)]
-pub struct Canvas {
-    smoke: Handle<Mesh>,
-    glow: Handle<Mesh>,
-}
+struct Canvas(Handle<Mesh>);
 
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut puffs: ResMut<Assets<PuffMaterial>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let canvas = Canvas { smoke: meshes.add(Brush::default().mesh()), glow: meshes.add(Brush::default().mesh()) };
-    let look = || (NoFrustumCulling, NotShadowCaster, NotShadowReceiver);
+    let canvas = Canvas(meshes.add(Brush::default().mesh()));
     let puff = PuffMaterial { puffs: images.add(puff_atlas()), noise: images.add(tiling_noise()) };
-    commands.spawn((Name::new("Humo"), Mesh3d(canvas.smoke.clone()), MeshMaterial3d(puffs.add(puff)), look()));
-    let halo =
-        image(64, 1, TextureFormat::Rgba8UnormSrgb, |x, y| [1.0, 1.0, 1.0, (1.0 - (x * x + y * y).sqrt()).max(0.0).powf(2.2)]);
-    let glow = StandardMaterial {
-        base_color_texture: Some(images.add(halo)),
-        unlit: true,
-        alpha_mode: AlphaMode::Add,
-        double_sided: true,
-        cull_mode: None,
-        fog_enabled: false,
-        ..default()
-    };
-    commands.spawn((Name::new("Brillos"), Mesh3d(canvas.glow.clone()), MeshMaterial3d(materials.add(glow)), look()));
+    let look = (NoFrustumCulling, NotShadowCaster, NotShadowReceiver);
+    commands.spawn((Name::new("Partículas"), Mesh3d(canvas.0.clone()), MeshMaterial3d(puffs.add(puff)), look));
     commands.insert_resource(canvas);
 }
 
@@ -373,7 +364,7 @@ pub struct Brush {
     positions: Vec<Vec3>,
     uvs: Vec<[f32; 2]>,
     colors: Vec<[f32; 4]>,
-    /// Solo para las bocanadas.
+    /// Solo para las bocanadas; lo que se agrega sin estos datos es un brillo.
     tangents: Vec<[f32; 4]>,
     extras: Vec<[f32; 2]>,
     puffs: Vec<[f32; 4]>,
@@ -415,6 +406,13 @@ impl Brush {
         }
     }
 
+    /// Agrega los brillos de otro, que quedan por encima.
+    fn append(&mut self, glow: Self) {
+        self.positions.extend(glow.positions);
+        self.uvs.extend(glow.uvs);
+        self.colors.extend(glow.colors);
+    }
+
     fn glow(&mut self, particle: &Particle, view: &Transform) {
         let (center, a, b) = Self::axes(particle, view);
         self.quad(center, a, b, particle.color, particle.opacity());
@@ -440,7 +438,7 @@ impl Brush {
         let count = self.positions.len();
         self.tangents.resize(count, [1.0, 0.0, 0.0, 1.0]);
         self.extras.resize(count, [0.0; 2]);
-        self.puffs.resize(count, [0.0; 4]);
+        self.puffs.resize(count, [0.0, -2.0, 0.0, 0.0]);
         let indices = (0..count as u32).step_by(4).flat_map(|i| [i, i + 1, i + 2, i, i + 2, i + 3]).collect();
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![Vec3::Y; count])
@@ -454,7 +452,7 @@ impl Brush {
     }
 }
 
-/// Lo que otros sistemas agregan a la malla de los brillos: las trazadoras.
+/// Brillos que agregan otros sistemas: las trazadoras.
 #[derive(Resource, Default)]
 pub struct Streaks(pub Brush);
 
@@ -474,12 +472,10 @@ fn draw(
     // Lo que quedó detrás de la cámara no se dibuja.
     let seen = particles.smoke.iter().filter(|particle| depth(particle) > -particle.radius());
     seen.for_each(|particle| smoke.puff(particle, view));
-    let mut glow = std::mem::take(&mut streaks.0);
-    particles.glow.iter().for_each(|particle| glow.glow(particle, view));
-    for (handle, brush) in [(&canvas.smoke, smoke), (&canvas.glow, glow)] {
-        // Si el asset no está, no hay nada que dibujar.
-        let _ = meshes.insert(handle, brush.mesh());
-    }
+    smoke.append(std::mem::take(&mut streaks.0));
+    particles.glow.iter().for_each(|particle| smoke.glow(particle, view));
+    // Si el asset no está, no hay nada que dibujar.
+    let _ = meshes.insert(&canvas.0, smoke.mesh());
 }
 
 #[cfg(test)]

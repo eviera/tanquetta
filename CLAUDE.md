@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas (la 8, a la espera de que Emi la pruebe).** Se juega de principio a fin: dos Sherman pasean y dos
+**Estado: fases 0 a 8 hechas y aprobadas por Emi.** Se juega de principio a fin: dos Sherman pasean y dos
 están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -355,6 +355,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   que patrullan. El escape sale por los caños de cada modelo (`exhaust` en la ficha), más oscuro al acelerar de golpe.
 - **Humo, fuego y polvo** (`particles.rs`, `puff.wesl`): bocanadas con relieve que reciben el sol, se tapan la luz entre ellas (grilla en
   `shade`), se alumbran con el fuego cercano y se funden con lo que tocan. `heat` es la temperatura: la llama se enfría y termina en humo.
+  Se dibujan después de todo lo demás que es transparente (marcas, huellas).
   La brisa (`BREEZE`, `ESTIMADA`) mueve solo lo que se ve: el viento de los proyectiles sigue en cero.
 - **Chumberas** (`scatter.rs`): en manchones, como las que rodeaban las chacras de Sidi Bou Zid. Tapan la vista, pero no frenan
   tanques ni proyectiles, y se aplastan.
@@ -435,7 +436,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       Aprobada por Emi.
 - [x] **Fase 7. Modelos y terreno.** Panzer II, Sherman y desierto definitivos, huellas, chumberas y versiones livianas de los
       tanques lejanos. Falta que Emi la pruebe.
-- [x] **Fase 8. Efectos, sonido y rendimiento.** Polvo, escapes, humo, fuego y niveles gráficos. Falta que Emi la pruebe. DLSS y la
+- [x] **Fase 8. Efectos, sonido y rendimiento.** Polvo, escapes, humo, fuego y niveles gráficos. Aprobada por Emi. DLSS y la
       medición en la 3090 quedan para cuando se retome Windows.
       *Listo cuando:* cumple los objetivos de rendimiento en las dos máquinas.
 

@@ -23,7 +23,7 @@ struct Vertex {
     @location(2) extra: vec2<f32>,
     @location(3) right: vec4<f32>,
     @location(4) color: vec4<f32>,
-    // Vida gastada, temperatura (−1 si es un pedazo macizo), sol que le llega y radio.
+    // Vida gastada, temperatura (−1 si es un pedazo macizo, −2 si es un brillo), sol que le llega y radio.
     @location(5) puff: vec4<f32>,
 }
 
@@ -33,7 +33,7 @@ struct Puff {
     @location(1) uv: vec2<f32>,
     @location(2) @interpolate(flat) extra: vec2<f32>,
     @location(3) @interpolate(flat) right: vec3<f32>,
-    @location(4) @interpolate(flat) color: vec4<f32>,
+    @location(4) color: vec4<f32>,
     @location(5) @interpolate(flat) puff: vec4<f32>,
 }
 
@@ -83,6 +83,10 @@ fn fragment(in: Puff) -> @location(0) vec4<f32> {
     let sun = lights.directional_lights[0].direction_to_light;
     let q = in.uv * 2.0 - 1.0;
 
+    if (heat < -1.5) {
+        // Chispa, destello o trazadora: solo suma luz.
+        return vec4(in.color.rgb * in.color.a * pow(max(1.0 - length(q), 0.0), 2.2), 0.0);
+    }
     if (heat < 0.0) {
         // Cascote o pedazo de chapa.
         let round = dot(q, q);
