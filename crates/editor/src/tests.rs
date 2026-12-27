@@ -1,0 +1,275 @@
+//! El editor entero, sin ventana, manejado con un mouse simulado.
+
+use eframe::egui::{
+    Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2, pos2, vec2,
+};
+use map::{Map, Motion, SIZE, Who};
+
+use crate::{
+    editor::{Card, Editor, Request, Tool, file_name},
+    theme,
+    view::{View, bearing, coordinates, square},
+};
+
+struct Bench {
+    ctx: Context,
+    editor: Editor,
+    time: f64,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut map = Map::demo();
+        // Un solo enemigo, bien lejos, para que nada se superponga.
+        map.enemies.truncate(1);
+        (map.player.at, map.enemies[0].at) = ((0.0, 0.0), (400.0, -400.0));
+        let editor = Editor::new(&ctx, map, None);
+        let mut bench = Self { ctx, editor, time: 0.0 };
+        bench.frame(vec![]);
+        bench.frame(vec![]);
+        bench
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        // Los cuadros van espaciados: dos clics de una prueba no cuentan como doble clic.
+        self.time += 0.2;
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0)));
+        let input = RawInput { screen_rect, time: Some(self.time), max_texture_side: Some(4096), events, ..Default::default() };
+        let editor = &mut self.editor;
+        self.ctx.run_ui(input, |ui| editor.ui(ui)).drop_without_applying_deltas();
+    }
+
+    fn at(&self, x: f32, z: f32) -> Pos2 {
+        self.editor.view.to_screen(vec2(x, z))
+    }
+
+    fn button(&mut self, pos: Pos2, button: PointerButton, pressed: bool) {
+        self.frame(vec![Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE }]);
+    }
+
+    fn click(&mut self, pos: Pos2, button: PointerButton) {
+        self.frame(vec![Event::PointerMoved(pos)]);
+        self.button(pos, button, true);
+        self.button(pos, button, false);
+        self.frame(vec![]);
+    }
+
+    fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.frame(vec![Event::PointerMoved(from)]);
+        self.button(from, PointerButton::Primary, true);
+        for i in 1..=4 {
+            self.frame(vec![Event::PointerMoved(from + (to - from) * i as f32 / 4.0)]);
+        }
+        self.button(to, PointerButton::Primary, false);
+        self.frame(vec![]);
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            self.frame(vec![Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }]);
+        }
+    }
+}
+
+#[test]
+fn enemies_are_placed_facing_the_player_or_the_drag() {
+    let mut bench = Bench::new();
+    bench.key(Key::E, Modifiers::NONE);
+    assert_eq!(bench.editor.tool, Tool::Enemy);
+    let spot = bench.at(-500.0, 0.0);
+    bench.click(spot, PointerButton::Primary);
+    let unit = &bench.editor.map.enemies[1];
+    assert!((Vec2::from(unit.at) - vec2(-500.0, 0.0)).length() < 2.0, "quedó en {:?}", unit.at);
+    assert!((unit.heading - 90.0).abs() < 1.0, "mira al este, hacia el jugador: {}", unit.heading);
+
+    // Arrastrando hacia el sur, mira al sur.
+    let (from, to) = (bench.at(-500.0, 300.0), bench.at(-500.0, 500.0));
+    bench.drag(from, to);
+    assert_eq!(bench.editor.map.enemies.len(), 3);
+    assert!((bench.editor.map.enemies[2].heading - 180.0).abs() < 1.0);
+
+    bench.key(Key::Escape, Modifiers::NONE);
+    assert_eq!(bench.editor.tool, Tool::Select);
+}
+
+#[test]
+fn tanks_move_and_turn_and_each_drag_is_one_undo() {
+    let mut bench = Bench::new();
+    let original = bench.editor.map.clone();
+    let (from, to) = (bench.at(400.0, -400.0), bench.at(300.0, 200.0));
+    bench.drag(from, to);
+    assert!((Vec2::from(bench.editor.map.enemies[0].at) - vec2(300.0, 200.0)).length() < 2.0);
+    assert!(bench.editor.changed());
+
+    // La manija está por delante del tanque; se la lleva hacia el este.
+    let unit = &bench.editor.map.enemies[0];
+    let center = bench.editor.view.to_screen(unit.at.into());
+    let handle = center + crate::view::direction(unit.heading) * (12.0 + 24.0);
+    bench.drag(handle, center + vec2(80.0, 0.0));
+    assert!((bench.editor.map.enemies[0].heading - 90.0).abs() < 1.0);
+
+    bench.key(Key::Z, Modifiers::COMMAND);
+    bench.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(bench.editor.map, original);
+    assert!(!bench.editor.can_undo() && !bench.editor.changed());
+    bench.key(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!((Vec2::from(bench.editor.map.enemies[0].at) - vec2(300.0, 200.0)).length() < 2.0);
+}
+
+#[test]
+fn right_click_opens_the_right_card() {
+    let mut bench = Bench::new();
+    let enemy = bench.at(400.0, -400.0);
+    bench.click(enemy, PointerButton::Secondary);
+    assert!(matches!(bench.editor.card, Some((Card::Unit(Who::Enemy(0)), ..))));
+    // Con todos los estados posibles la ficha se dibuja sin problemas.
+    bench.editor.map.enemies[0].motion = Motion::Patrol(80.0);
+    bench.frame(vec![]);
+    bench.editor.map.enemies[0].damage = 100.0;
+    bench.frame(vec![]);
+
+    let own = bench.at(0.0, 0.0);
+    bench.click(own, PointerButton::Secondary);
+    assert!(matches!(bench.editor.card, Some((Card::Unit(Who::Player), ..))));
+    let empty = bench.at(-600.0, -600.0);
+    bench.click(empty, PointerButton::Secondary);
+    assert!(matches!(bench.editor.card, Some((Card::Spot(_), ..))));
+    // Un clic afuera la cierra.
+    let elsewhere = bench.at(-600.0, 700.0);
+    bench.click(elsewhere, PointerButton::Primary);
+    assert_eq!(bench.editor.card, None);
+}
+
+#[test]
+fn measures_snap_to_tanks_by_drag_or_by_two_clicks() {
+    let mut bench = Bench::new();
+    bench.key(Key::R, Modifiers::NONE);
+    let (own, enemy) = (bench.at(0.0, 0.0) + vec2(4.0, 3.0), bench.at(400.0, -400.0) + vec2(-3.0, 4.0));
+    bench.drag(own, enemy);
+    let measure = bench.editor.measures[0];
+    assert_eq!((measure.from, measure.to), (Vec2::ZERO, vec2(400.0, -400.0)));
+    assert!(!bench.editor.changed(), "medir no cambia el mapa");
+
+    bench.key(Key::C, Modifiers::NONE);
+    let (center, edge) = (bench.at(-500.0, 500.0), bench.at(-300.0, 500.0));
+    bench.click(center, PointerButton::Primary);
+    bench.click(edge, PointerButton::Primary);
+    assert_eq!(bench.editor.measures.len(), 2);
+    let ring = bench.editor.measures[1];
+    assert!(ring.round && ((ring.to - ring.from).length() - 200.0).abs() < 3.0);
+
+    // Esc a mitad de camino descarta la que se estaba haciendo.
+    bench.click(center, PointerButton::Primary);
+    bench.key(Key::Escape, Modifiers::NONE);
+    assert_eq!(bench.editor.measures.len(), 2);
+}
+
+#[test]
+fn wheel_zooms_and_two_fingers_pan() {
+    let mut bench = Bench::new();
+    let pointer = bench.at(200.0, 100.0);
+    bench.frame(vec![Event::PointerMoved(pointer)]);
+    let wheel = |unit, delta| Event::MouseWheel {
+        unit,
+        delta,
+        phase: TouchPhase::Move,
+        source: eframe::egui::MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    };
+    let scale = bench.editor.view.scale;
+    for _ in 0..4 {
+        bench.frame(vec![wheel(MouseWheelUnit::Line, vec2(0.0, 1.0))]);
+    }
+    assert!(bench.editor.view.scale > 1.5 * scale);
+    let under = bench.editor.view.to_world(pointer);
+    assert!((under - vec2(200.0, 100.0)).length() < 1.0, "lo que está bajo el puntero no se corre: {under:?}");
+
+    let (scale, center) = (bench.editor.view.scale, bench.editor.view.center);
+    bench.frame(vec![wheel(MouseWheelUnit::Point, vec2(-30.0, 0.0))]);
+    assert_eq!(bench.editor.view.scale, scale);
+    assert!(bench.editor.view.center.x > center.x);
+    bench.frame(vec![Event::Zoom(1.3)]);
+    assert!(bench.editor.view.scale > 1.2 * scale);
+}
+
+#[test]
+fn new_terrain_keeps_the_tanks_and_reaches_the_screen() {
+    let mut bench = Bench::new();
+    let before = bench.editor.map.clone();
+    bench.key(Key::G, Modifiers::NONE);
+    assert_ne!(bench.editor.map.land, before.land);
+    assert_eq!((&bench.editor.map.player, &bench.editor.map.enemies), (&before.player, &before.enemies));
+    let field = bench.editor.workshop.wait().expect("se generó");
+    assert_eq!(field.land, bench.editor.map.land);
+    bench.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(bench.editor.map, before);
+}
+
+#[test]
+fn saving_and_opening_gives_back_the_same_map() {
+    let mut bench = Bench::new();
+    let folder = std::env::temp_dir().join(format!("tanquetta-editor-{}", std::process::id()));
+    let path = folder.join("prueba.ron");
+    bench.key(Key::G, Modifiers::NONE);
+    bench.editor.map.enemies[0].motion = Motion::Patrol(120.0);
+    bench.editor.map.enemies[0].damage = 35.0;
+    let ctx = bench.ctx.clone();
+    assert!(bench.editor.save_to(&ctx, &path));
+    assert!(!bench.editor.changed());
+    let saved = bench.editor.map.clone();
+
+    // Con cambios pregunta; sin guardar, abre igual lo pedido.
+    bench.editor.map.enemies.clear();
+    bench.editor.request(&ctx, Request::OpenFile(path.clone()));
+    assert_eq!(bench.editor.asking, Some(Request::OpenFile(path.clone())));
+    bench.frame(vec![]);
+    bench.editor.fulfil(&ctx, Request::OpenFile(path.clone()));
+    assert_eq!(bench.editor.map, saved);
+    assert!(bench.editor.asking.is_none() && !bench.editor.can_undo());
+
+    // ⌘Q con cambios también pregunta, en vez de cerrar.
+    bench.editor.map.player.damage = 10.0;
+    bench.key(Key::Q, Modifiers::COMMAND);
+    assert_eq!(bench.editor.asking, Some(Request::Quit));
+    (bench.editor.asking, bench.editor.map) = (None, saved.clone());
+
+    // Un archivo roto avisa y no toca lo que está abierto.
+    std::fs::write(&path, "esto no es un mapa").unwrap();
+    bench.editor.fulfil(&ctx, Request::OpenFile(path));
+    assert!(bench.editor.notice.as_ref().is_some_and(|notice| notice.error));
+    assert_eq!(bench.editor.map, saved);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn deleting_and_duplicating() {
+    let mut bench = Bench::new();
+    let enemy = bench.at(400.0, -400.0);
+    bench.click(enemy, PointerButton::Primary);
+    bench.key(Key::D, Modifiers::COMMAND);
+    assert_eq!(bench.editor.map.enemies.len(), 2);
+    bench.key(Key::Delete, Modifiers::NONE);
+    assert_eq!(bench.editor.map.enemies.len(), 1);
+    // El propio no se puede borrar.
+    bench.editor.selected = Some(Who::Player);
+    bench.key(Key::Delete, Modifiers::NONE);
+    assert_eq!(bench.editor.map.units().count(), 2);
+}
+
+#[test]
+fn squares_and_coordinates() {
+    assert_eq!(square(vec2(-SIZE / 2.0 + 1.0, -SIZE / 2.0 + 1.0)), "A1");
+    assert_eq!(square(vec2(SIZE / 2.0 - 1.0, SIZE / 2.0 - 1.0)), "T20");
+    assert_eq!(coordinates(vec2(-SIZE / 2.0, SIZE / 2.0)), (0.0, 0.0));
+    assert_eq!(bearing(Vec2::ZERO, vec2(0.0, -10.0)), 0.0);
+    assert_eq!(bearing(Vec2::ZERO, vec2(10.0, 0.0)), 90.0);
+    let mut view = View::new();
+    view.rect = Rect::from_min_size(pos2(50.0, 40.0), vec2(800.0, 700.0));
+    view.fit();
+    let there = view.to_world(view.to_screen(vec2(123.0, -456.0)));
+    assert!((there - vec2(123.0, -456.0)).length() < 0.01);
+    assert_eq!(file_name("Paso de Kasserine, año 43"), "paso-de-kasserine-ano-43");
+    assert_eq!(file_name("¿?"), "mapa");
+}

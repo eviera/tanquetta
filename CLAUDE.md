@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi.** Se juega de principio a fin: dos Sherman pasean y dos
+**Estado: fases 0 a 8 hechas y aprobadas por Emi; la 9, el editor de mapas, falta que la pruebe.** Se juega de principio a fin: dos Sherman pasean y dos
 están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -61,6 +61,7 @@ que el cruce es verosímil. En esa fecha el Panzer II ya era un vehículo de rec
 | Entrada | La de Bevy | Toda la asignación de botones está en `controls.rs`; con tan pocas acciones no hace falta otro plugin |
 | Partículas | Propias, en `particles.rs` | Con luz del sol y sombra propia. Cuatro tanques ardiendo no cuestan nada medible |
 | Audio | `bevy_audio` solo como salida, con mezcladora propia | Sus reproductores dejan chasquidos al cambiar el tono |
+| Editor de mapas | **eframe 0.38.1** y **rfd 0.18** | Ventana propia sin Bevy, que abre al instante. rfd da los diálogos de abrir y guardar del sistema |
 | Depuración | **bevy_egui 0.43**, solo en desarrollo | Paneles de trayectoria, blindaje y rendimiento |
 | Modelado | **Blender 5.3** con scripts Python | Adapta modelos CC-BY y los exporta a glTF de forma reproducible |
 
@@ -87,8 +88,11 @@ se retome Windows, el CI verifica que compile, pero rendimiento y aspecto los ti
 ```
 crates/ballistics/   Trayectorias, atmósfera, arrastre, tablas de tiro. Sin Bevy.
 crates/armor/        Perforación, rebote, esquirlas, módulos y tripulación. Sin Bevy.
+crates/map/          Mapas: terreno, plantas, tanques y su archivo. Sin Bevy; lo usan el juego y el editor.
+crates/editor/       Editor de mapas, un programa aparte.
 crates/game/         Bevy: vehículos, cámara, entrada, IA, terreno, efectos, HUD, audio.
-assets/data/         terrain.ron, tanks/*.ron, ammo/*.ron, armor/*.ron, graphics.ron
+assets/data/         terrain.ron, tanks/*.ron, ammo/*.ron, armor/*.ron, maps/demo.ron, units.ron, graphics.ron
+maps/                Mapas hechos con el editor
 assets/              models/, textures/, audio/, shaders/, CREDITS.md
 tools/               Scripts que generan modelos (blender/), texturas (textures/) y sonidos (audio/)
 ```
@@ -101,6 +105,8 @@ Comandos (válidos a partir de la fase 0):
 ```
 cargo run -p game --features dev        # desarrollo, compila más rápido
 cargo run -p game --release             # jugar
+cargo run -p game --release -- --map nombre   # jugar un mapa de maps/ (o la ruta de un archivo); sin nombre, el de la demo
+cargo run -p editor --release           # editor de mapas; opciones para capturas en main.rs, `scripted`
 cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
     # sin --view muestra lo que ve el jugador; repetible: --view objetivo,giro,inclinación,distancia (grados y metros; 0 = Panzer)
     # --drive acelerador,dirección,segundos maneja solo; --aim, --look y --fire apuntan y disparan; más opciones en capture.rs
@@ -368,9 +374,9 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   de 59 a 67 fps; con los 7 actuales no cambia.
 - **Sherman fijos (2):** quietos, con el motor en marcha.
 - **Sherman lejano (1, además de los 4):** en la cima del djebel, al noreste, a 850 m del arranque, para probar el tiro lejano
-  (pedido de Emi). La cima está aplanada a propósito (`SUMMIT`).
+  (pedido de Emi). La cima está aplanada a propósito (`summits` en `demo.ron`).
 - **Montañas de alrededor:** son sólidas hasta 2.400 m (`horizon_collider`), así los tiros largos pegan. No se llega manejando.
-- **Sherman móviles (2)** (`ai.rs`): recorren puntos elegidos al azar dentro de una zona (`PATROLS`), esquivando pendientes, rocas
+- **Sherman móviles (2)** (`ai.rs`): recorren puntos elegidos al azar dentro de una zona (`motion: Patrol(radio)` en el mapa), esquivando pendientes, rocas
   y tanques, con pausas y cambios de velocidad. Manejan con los mismos pedidos que el jugador. Los detiene una oruga cortada, el
   motor o la transmisión rotos o el conductor herido. No disparan ni reaccionan.
 - **Victoria y reinicio** (`mission.rs`): cuentan los cuatro con `Objective`; el del djebel es un extra. Al caer el último, a los
@@ -386,6 +392,19 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   También hace el espacio 3D, porque Bevy solo reparte entre izquierda y derecha (`hear`): de un lado llega antes y más nítido a
   un oído; de lejos llega más bajo, sin agudos y con más eco. Los golpes contra la chapa son secos y graves: nada de campanadas
   (pedido de Emi). Emi aprobó el sonido del motor: no tocarlo sin que lo pida.
+
+### Mapas y editor (pedido de Emi, inspirado en el Mission Editor de DCS)
+
+- **Archivo de mapa** (`map::Map`, RON): recetas del terreno (`Land`: número, cerros, cordilleras y cantidades), el jugador y los
+  enemigos, cada uno con posición, rumbo, torreta, fijo o móvil, daño inicial, munición y si cuenta para ganar. El relieve no se
+  guarda: se calcula de nuevo, igual en el juego y en el editor. **Cambiar `land.rs`, `sowing.rs` o `noise.rs` cambia todos los mapas.**
+- En los archivos y en el editor los rumbos son de brújula, en grados: 0 es el norte y 90 el este.
+- Cuadros de 100 m: letras A–T de oeste a este y números 1–20 de norte a sur. Las coordenadas E y N se cuentan en metros desde la
+  esquina suroeste (`view.rs`).
+- Por ahora el jugador es siempre el Panzer II y el enemigo, el Sherman. Los modelos y cuánta munición llevan están en `units.ron`;
+  el reparto de la del Sherman es `ESTIMADO`. Con 100 % de daño un enemigo aparece como carcasa. Sin tiros de cañón, no explota.
+- `editor.rs` lleva el estado y la historia para deshacer; `canvas.rs`, el mapa y el mouse; `relief.rs`, el fondo; `panels.rs`, el resto.
+  Las pruebas manejan el editor entero con un mouse simulado. No llamar a `ctx` dentro de `input(|…|)`: egui se traba.
 
 ### Assets
 
@@ -443,6 +462,8 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 - [x] **Fase 8. Efectos, sonido y rendimiento.** Polvo, escapes, humo, fuego y niveles gráficos. Aprobada por Emi. DLSS y la
       medición en la 3090 quedan para cuando se retome Windows.
       *Listo cuando:* cumple los objetivos de rendimiento en las dos máquinas.
+- [x] **Fase 9. Editor de mapas.** Terreno al azar, ubicar tanques y darles parámetros, medir, guardar y abrir, y jugar el mapa.
+      *Listo cuando:* un mapa hecho en el editor se juega con `--map`. Falta que Emi la pruebe.
 
 ## 11. Riesgos
 
