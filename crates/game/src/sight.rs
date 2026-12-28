@@ -13,6 +13,7 @@ use map::noise::fbm;
 use crate::{
     camera::{self, FixedView, Follow, Orbit, Shake, hull_slope, orbit_towards},
     controls::{CameraInput, Player},
+    lang::Lang,
     vehicle::{
         Tank, Turret,
         spec::SightSpec,
@@ -244,6 +245,7 @@ fn spawn_reticle(mut commands: Commands, assets: Res<AssetServer>) {
 
 fn draw_reticle(
     sight: Res<Sight>,
+    lang: Res<Lang>,
     player: Query<&Tank, With<Player>>,
     camera: Single<&Camera, With<Orbit>>,
     mut reticle: Single<&mut Visibility, With<Reticle>>,
@@ -267,7 +269,7 @@ fn draw_reticle(
             Glass::Pointer => (center - Vec2::Y * side * 0.45, Vec2::new(side * 0.024, side * 0.09)),
             Glass::Reading => {
                 if let Some(mut text) = text {
-                    text.set_if_neq(Text(format!("Distancia\n{:.0} m", sight.range)));
+                    text.set_if_neq(Text(format!("{}\n{:.0} m", lang.of(("Range", "Distancia")), sight.range)));
                 }
                 (node.left, node.top) = (px(24), px(center.y - 20.0));
                 continue;

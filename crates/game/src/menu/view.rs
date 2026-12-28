@@ -4,11 +4,31 @@
 
 use bevy::{camera::ClearColorConfig, core_pipeline::tonemapping::Tonemapping, prelude::*, window::PrimaryWindow};
 
-use super::{Menu, Page, Press, help};
-use crate::world::Scenario;
+use super::{Choice, Menu, Page, Press, help};
+use crate::{lang::Lang, world::Scenario};
 
 /// Alto de la pantalla en las unidades del diseño.
 const DESIGN: f32 = 900.0;
+/// Las palabras dibujadas: `textures/menu/label_*_en.png` y `_es.png`.
+const LABELS: [&str; 17] = [
+    "new_game",
+    "settings",
+    "language",
+    "english",
+    "spanish",
+    "back",
+    "help",
+    "quit",
+    "resume",
+    "restart",
+    "main_menu",
+    "yes",
+    "no",
+    "ask_quit",
+    "ask_leave",
+    "pause",
+    "loading",
+];
 /// Medidas de las imágenes, en píxeles.
 const BACKDROP: Vec2 = Vec2::new(1920.0, 1200.0);
 const TITLE: Vec2 = Vec2::new(1499.0, 462.0);
@@ -39,6 +59,10 @@ pub fn at(x: f32, y: f32) -> Node {
 #[derive(Resource)]
 pub struct Backdrop(pub Handle<Image>);
 
+/// Las mantiene en memoria, para que al cambiar de pantalla o de idioma estén en el acto.
+#[derive(Resource)]
+struct Kept(#[expect(dead_code, reason = "solo las mantiene en memoria")] Vec<Handle<Image>>);
+
 #[derive(Component)]
 struct Picture;
 /// Oscurece lo que hay detrás del menú, según la pantalla.
@@ -67,10 +91,15 @@ pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        let backdrop = app.world().resource::<AssetServer>().load("textures/menu/background.png");
-        app.insert_resource(Backdrop(backdrop))
-            .add_systems(Startup, build)
-            .add_systems(Update, (change_page, (drift, dim, light_items, help::light_lamps)).chain().after(super::carry_out));
+        let assets = app.world().resource::<AssetServer>();
+        let backdrop = assets.load("textures/menu/background.png");
+        let labels = LABELS.iter().flat_map(|name| Lang::ALL.map(|lang| assets.load(label_file(name, lang)))).collect();
+        app.insert_resource(Backdrop(backdrop)).insert_resource(Kept(labels)).add_systems(Startup, build).add_systems(
+            Update,
+            (change_page, name_waiting.run_if(resource_changed::<Lang>), (drift, dim, light_items, help::light_lamps))
+                .chain()
+                .after(super::carry_out),
+        );
     }
 }
 
@@ -78,7 +107,7 @@ fn whole() -> Node {
     Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }
 }
 
-fn build(mut commands: Commands, backdrop: Res<Backdrop>, assets: Res<AssetServer>) {
+fn build(mut commands: Commands, backdrop: Res<Backdrop>) {
     let camera = commands
         .spawn((
             MenuCamera,
@@ -98,12 +127,7 @@ fn build(mut commands: Commands, backdrop: Res<Backdrop>, assets: Res<AssetServe
         root.spawn((Shade, whole(), BackgroundColor(Color::NONE)));
         root.spawn((Stage, whole()));
         root.spawn((Veil, whole(), BackgroundColor(Color::BLACK))).with_children(|veil| {
-            veil.spawn((
-                Waiting,
-                Visibility::Hidden,
-                picture(&assets, "label_loading"),
-                Node { height: u(40.0), ..corner(56.0) },
-            ));
+            veil.spawn((Waiting, Visibility::Hidden, ImageNode::default(), Node { height: u(40.0), ..corner(56.0) }));
         });
     });
 }
@@ -113,13 +137,20 @@ fn corner(margin: f32) -> Node {
     Node { position_type: PositionType::Absolute, right: u(margin), bottom: u(margin * 0.75), ..default() }
 }
 
+fn label_file(name: &str, lang: Lang) -> String {
+    format!("textures/menu/label_{name}_{}.png", lang.code())
+}
+
+fn name_waiting(lang: Res<Lang>, assets: Res<AssetServer>, mut waiting: Single<&mut ImageNode, With<Waiting>>) {
+    waiting.image = assets.load(label_file("loading", *lang));
+}
+
 fn picture(assets: &AssetServer, name: &str) -> ImageNode {
     ImageNode::new(assets.load(format!("textures/menu/{name}.png")))
 }
 
 /// Una de las palabras dibujadas, con su sombra.
-fn label(parent: &mut ChildSpawnerCommands, assets: &AssetServer, name: &str, height: f32, color: Color, mark: impl Bundle) {
-    let image = assets.load(format!("textures/menu/label_{name}.png"));
+fn label(parent: &mut ChildSpawnerCommands, image: Handle<Image>, height: f32, color: Color, mark: impl Bundle) {
     parent.spawn(Node { height: u(height), ..default() }).with_children(|word| {
         word.spawn((
             ImageNode { image: image.clone(), color: Color::srgba(0.0, 0.0, 0.0, 0.55), ..default() },
@@ -129,6 +160,9 @@ fn label(parent: &mut ChildSpawnerCommands, assets: &AssetServer, name: &str, he
     });
 }
 
+/// Lo que define una pantalla: cuál es, idioma, si está la presentación, si se usa el control y qué aparato muestra la ayuda.
+type Shown = (Page, Lang, bool, bool, bool);
+
 /// Arma la pantalla que corresponde cada vez que cambia.
 fn change_page(
     mut commands: Commands,
@@ -136,44 +170,62 @@ fn change_page(
     assets: Res<AssetServer>,
     scenario: Res<Scenario>,
     stage: Single<Entity, With<Stage>>,
-    mut shown: Local<Option<(Page, bool, bool, bool)>>,
+    mut shown: Local<Option<Shown>>,
 ) {
-    let wanted = menu.page().map(|page| (page, menu.on_title(), menu.pad, menu.help_pad));
+    let wanted = menu.page().map(|page| (page, menu.lang, menu.on_title(), menu.pad, menu.help_pad));
     if *shown == wanted {
         return;
     }
     *shown = wanted;
     commands.entity(*stage).despawn_related::<Children>();
-    let Some((page, on_title, pad, help_pad)) = wanted else { return };
+    let Some((page, lang, on_title, pad, help_pad)) = wanted else { return };
+    let name = |name: &str| assets.load(label_file(name, lang));
     commands.entity(*stage).with_children(|stage| {
         if page == Page::Help {
-            help::spawn(stage, &assets, help_pad);
+            help::spawn(stage, &assets, lang, help_pad);
             return;
         }
         if on_title {
             let width = 800.0;
             let node = Node { width: u(width), height: u(width * TITLE.y / TITLE.x), ..at(48.0, 52.0) };
             stage.spawn((picture(&assets, "title"), node));
-            stage.spawn((words(format!("Mapa: {}", scenario.0.name), 16.0, CREAM.with_alpha(0.62)), corner(40.0)));
+            let map = format!("{}: {}", lang.of(("Map", "Mapa")), scenario.0.name);
+            stage.spawn((words(map, 16.0, CREAM.with_alpha(0.62)), corner(40.0)));
         }
         let top = if on_title { 372.0 } else { 250.0 };
         let column = Node { flex_direction: FlexDirection::Column, row_gap: u(12.0), ..at(112.0, top) };
         stage.spawn(column).with_children(|column| {
             if let Some(heading) = page.heading() {
                 let height = if page == Page::Pause { 88.0 } else { 62.0 };
-                label(column, &assets, heading, height, CREAM, ());
-                column.spawn(Node { height: u(10.0), ..default() });
+                label(column, name(heading), height, CREAM, ());
+                if page == Page::Settings {
+                    label(column, name("language"), 40.0, CREAM.with_alpha(0.62), ());
+                } else {
+                    column.spawn(Node { height: u(10.0), ..default() });
+                }
             }
             for (index, choice) in page.choices().iter().enumerate() {
                 let row = Node { height: u(62.0), align_items: AlignItems::Center, ..default() };
-                column.spawn((Item { index, glow: 0.0 }, Press::Choice(index), row)).with_children(|row| {
-                    label(row, &assets, choice.label(), 58.0, CREAM, ItemLabel(index));
-                });
+                column
+                    .spawn((Item { index, glow: (index == menu.cursor()) as u32 as f32 }, Press::Choice(index), row))
+                    .with_children(|row| {
+                        label(row, name(choice.label()), 58.0, CREAM, ItemLabel(index));
+                        if *choice == Choice::Language(lang) {
+                            // El que se está usando.
+                            let node = Node { height: u(30.0), margin: UiRect::left(u(16.0)), ..default() };
+                            row.spawn((picture(&assets, "check").with_color(AMBER), node));
+                        }
+                    });
             }
         });
-        let back = if page == Page::Main { "salir" } else { "volver" };
-        let hint =
-            if pad { format!("A: elegir     B: {back}") } else { format!("Flechas o mouse, y Enter: elegir     Esc: {back}") };
+        let back = lang.of(if page == Page::Main { ("quit", "salir") } else { ("back", "volver") });
+        let hint = match pad {
+            true => lang.of((format!("A: select     B: {back}"), format!("A: elegir     B: {back}"))),
+            false => lang.of((
+                format!("Arrows or mouse, and Enter: select     Esc: {back}"),
+                format!("Flechas o mouse, y Enter: elegir     Esc: {back}"),
+            )),
+        };
         let node = Node { position_type: PositionType::Absolute, left: u(112.0), bottom: u(30.0), ..default() };
         stage.spawn((words(hint, 15.0, CREAM.with_alpha(0.62)), node));
     });
@@ -218,7 +270,7 @@ fn dim(
     let wanted = match menu.page() {
         None | Some(Page::Main) => 0.0,
         Some(Page::Help) => 0.80,
-        Some(Page::Quit) => 0.35,
+        Some(Page::Quit | Page::Settings) => 0.35,
         Some(Page::Pause | Page::Leave) => 0.55,
     };
     *level += (wanted - *level) * (1.0 - (-time.delta_secs() * 12.0).exp());
@@ -246,5 +298,25 @@ fn light_items(
         }
         // La elegida se corre un poco a la derecha.
         row.padding.left = u(16.0 * glow);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Cada palabra que nombra el menú está dibujada en los dos idiomas.
+    #[test]
+    fn every_label_is_drawn_in_both_languages() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/");
+        for file in LABELS.iter().flat_map(|name| Lang::ALL.map(|lang| label_file(name, lang))) {
+            assert!(std::path::Path::new(folder).join(&file).exists(), "falta {file}");
+        }
+        for page in [Page::Main, Page::Pause, Page::Settings, Page::Help, Page::Quit, Page::Leave] {
+            let choices = page.choices().iter().map(|choice| choice.label());
+            for name in choices.chain(page.heading()) {
+                assert!(LABELS.contains(&name), "{name}");
+            }
+        }
     }
 }

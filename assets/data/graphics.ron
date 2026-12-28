@@ -2,7 +2,7 @@
 [
     (
         name: "medio",
-        hint: "para que vaya más rápido",
+        label: ("medium (runs faster)", "medio (para que vaya más rápido)"), // lo que se muestra, en inglés y en español
         // Fracción de la resolución de la pantalla con la que se dibuja la escena. Los textos van siempre a resolución completa.
         render_scale: 0.7,
         sharpening: 0.5, // de 0 a 1; compensa lo que se empasta al agrandar la imagen
@@ -13,7 +13,7 @@
     ),
     (
         name: "alto",
-        hint: "el normal",
+        label: ("high (the normal one)", "alto (el normal)"),
         render_scale: 1.0,
         sharpening: 0.0,
         shadow_map: 4096,
@@ -23,7 +23,7 @@
     ),
     (
         name: "ultra",
-        hint: "lo más lindo, para una placa potente",
+        label: ("ultra (the best looking, for a powerful graphics card)", "ultra (lo más lindo, para una placa potente)"),
         render_scale: 1.0,
         sharpening: 0.0,
         shadow_map: 8192,

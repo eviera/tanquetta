@@ -12,6 +12,7 @@ están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se 
 - Al terminar cada fase: commit, push y **frenar** hasta que Emi la revise y dé el visto bueno.
 - Comunicación, documentación y comentarios en español argentino. Identificadores de código en inglés.
 - Prioridad ante un conflicto: **física balística > jugabilidad > gráficos > cantidad de contenido**.
+- **Todo texto que ve el jugador va en inglés y en español**, con `lang.of(("Range", "Distancia"))`. El juego arranca en inglés.
 - Unidades SI en todo el código: metros, kilogramos, segundos, radianes. 1 unidad de Bevy = 1 m.
   Los milímetros de blindaje y los grados aparecen solo en archivos de datos y en la interfaz.
 - Ejes: +X este, +Y arriba, −Z norte. Hacen falta fijos para el viento y Coriolis.
@@ -116,6 +117,7 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación; objetivo 9 = los cuatro)
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
     # --menu empieza en la presentación (sin esto, directo al mapa) y --keys 300:ArrowDown,330:Enter aprieta teclas en esos cuadros
+    # --lang en o es elige el idioma
     # --sun rumbo,altura,exposición mueve el sol
     # --record archivo guarda lo que saldría por los parlantes (f32 estéreo), para buscar chasquidos sin escuchar
     # RUST_LOG=warn,tanquetta=debug lista cada sonido con su distancia, volumen y retardo
@@ -398,13 +400,17 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ### Presentación, pausa y ayuda (`menu/`, pedido de Emi)
 
-- **Presentación:** aparece enseguida y el mapa se carga atrás; «Nuevo juego» espera si todavía falta. Opciones: nuevo juego, ayuda y
-  salir, que pregunta antes y viene con el «No» elegido. Todo anda con teclado, mouse y control.
+- **Presentación:** aparece enseguida y el mapa se carga atrás; «Nuevo juego» espera si todavía falta. Opciones: nuevo juego,
+  configuración, ayuda y salir, que pregunta antes y viene con el «No» elegido. Todo anda con teclado, mouse y control.
 - **Pausa** (Esc o tocar Menú): seguir, empezar de nuevo, ayuda y volver a la presentación. Con un menú abierto no corre el tiempo
   del juego (`Time<Virtual>`), no se oye la partida y los controles no llegan al tanque (`menu::playing`).
-- **Ayuda:** el control y el teclado dibujados, con un color por tema. Lo que se aprieta se enciende en el dibujo.
+- **Configuración:** por ahora, el idioma (`lang.rs`): inglés, que es el inicial, o español. Se recuerda como el nivel gráfico (`prefs.rs`).
+  Los nombres de chapas y piezas están en español en los datos y se traducen en `PARTS`; un test avisa si falta alguno. El editor de
+  mapas sigue solo en español.
+- **Ayuda:** solo el contorno del control, el teclado y el mouse, en gris y sin relleno (pedido de Emi); lo que se usa lleva el color de
+  su tema, y se rellena al apretarlo. En la partida, el cartel de controles está oculto hasta tocar H.
 - **Imágenes** (`textures/menu/`): el fondo es una foto sacada con el propio juego (`title_map.ron`). El nombre y las opciones están
-  dibujados con tipografías OFL, que no se incluyen; por eso una opción nueva se agrega en `LABELS` de `build_title.py`.
+  dibujados con tipografías OFL, que no se incluyen; por eso una opción nueva se agrega en `LABELS` de `build_title.py` y de `view.rs`.
 - Todas las medidas son relativas al alto de la pantalla (`view::u`, sobre un diseño de 900). Tiene su propia cámara, por encima de todo.
 
 ### Mapas y editor (pedido de Emi, inspirado en el Mission Editor de DCS)
@@ -447,8 +453,8 @@ python tools/textures/build_cactus.py TRABAJO
 blender -b --factory-startup --python tools/blender/build_ammo_icons.py
 python tools/textures/build_hud_icons.py
 python tools/textures/build_sight.py
-python tools/textures/build_title.py FOTO TIPOGRAFÍAS      # cómo sacar la foto y qué tipografías: en el script
-python tools/textures/build_controls.py TIPOGRAFÍAS
+python tools/textures/build_title.py FOTO TIPOGRAFÍAS      # cómo sacar la foto y qué tipografías: en el script; con - en vez de FOTO, solo las letras
+python tools/textures/build_controls.py DIAGRAMA_DE_XELU
 python tools/audio/build_audio.py DESCARGAS_DE_SONIDO
 python tools/audio/build_wind.py
 ```

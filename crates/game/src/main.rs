@@ -9,10 +9,12 @@ mod damage;
 mod dust;
 mod graphics;
 mod hud;
+mod lang;
 mod menu;
 mod mission;
 mod particles;
 mod physics;
+mod prefs;
 mod scatter;
 mod sight;
 mod tank;
@@ -123,6 +125,10 @@ fn main() {
             damage::hitcam::HitcamPlugin,
         ));
     }
+    app.add_plugins(lang::LangPlugin {
+        forced: capture.as_ref().and_then(|capture| capture.lang.clone()),
+        remember: capture.is_none(),
+    });
     app.add_plugins(graphics::GraphicsPlugin {
         forced: capture.as_ref().and_then(|capture| capture.graphics.clone()),
         remember: capture.is_none(),

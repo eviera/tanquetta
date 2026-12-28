@@ -17,8 +17,10 @@ use serde::Deserialize;
 
 use crate::{
     camera::{CameraSet, Orbit},
+    lang::Lang,
     menu::playing,
     particles::Particles,
+    prefs,
 };
 
 /// Nivel con el que se juega por primera vez.
@@ -29,8 +31,10 @@ const NOTICE: f32 = 3.0;
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 struct Profile {
+    /// Con el que se guarda y se pide.
     name: String,
-    hint: String,
+    /// Lo que se muestra, en inglés y en español.
+    label: (String, String),
     render_scale: f32,
     sharpening: f32,
     shadow_map: usize,
@@ -72,7 +76,7 @@ struct Graphics {
 impl Graphics {
     fn new(forced: Option<String>, file: Option<PathBuf>) -> Self {
         let profiles = profiles();
-        let wanted = forced.or_else(|| std::fs::read_to_string(file.as_ref()?).ok()).unwrap_or_default();
+        let wanted = forced.or_else(|| prefs::read(file.as_deref())).unwrap_or_default();
         let find = |name: &str| profiles.iter().position(|profile| profile.name == name);
         let chosen = find(wanted.trim()).or_else(|| find(DEFAULT)).unwrap_or_default();
         Self { profiles, chosen, file }
@@ -83,29 +87,12 @@ impl Graphics {
     }
 
     fn save(&self) {
-        let Some(file) = &self.file else { return };
-        let saved =
-            file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(file, &self.current().name));
-        if let Err(error) = saved {
-            warn!("no se pudo recordar el nivel gráfico en {}: {error}", file.display());
-        }
+        prefs::write(self.file.as_deref(), &self.current().name);
     }
 }
 
 fn profiles() -> Vec<Profile> {
     ron::from_str(include_str!("../../../assets/data/graphics.ron")).unwrap_or_else(|error| panic!("graphics.ron: {error}"))
-}
-
-/// Carpeta de preferencias de cada sistema.
-fn settings_file() -> Option<PathBuf> {
-    let folder = if cfg!(target_os = "macos") {
-        PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support")
-    } else if cfg!(windows) {
-        std::env::var_os("APPDATA")?.into()
-    } else {
-        PathBuf::from(std::env::var_os("HOME")?).join(".config")
-    };
-    Some(folder.join("Tanquetta/graficos.txt"))
 }
 
 pub struct GraphicsPlugin {
@@ -120,7 +107,7 @@ pub struct ApplyGraphics;
 
 impl Plugin for GraphicsPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Graphics::new(self.forced.clone(), self.remember.then(settings_file).flatten()))
+        app.insert_resource(Graphics::new(self.forced.clone(), self.remember.then(|| prefs::file("graficos.txt")).flatten()))
             .add_systems(Startup, setup)
             // Antes de que la cámara y los indicadores pregunten el tamaño de la pantalla.
             .add_systems(
@@ -170,6 +157,7 @@ fn setup(mut commands: Commands) {
 
 fn choose(
     keys: Res<ButtonInput<KeyCode>>,
+    lang: Res<Lang>,
     mut graphics: ResMut<Graphics>,
     mut notice: Single<(&mut Notice, &mut Text, &mut Visibility)>,
 ) {
@@ -180,7 +168,8 @@ fn choose(
     graphics.save();
     let (notice, text, visibility) = &mut *notice;
     notice.0.reset();
-    text.0 = format!("Gráficos: {} ({})", graphics.current().name, graphics.current().hint);
+    let (english, spanish) = &graphics.current().label;
+    text.0 = lang.of((format!("Graphics: {english}"), format!("Gráficos: {spanish}")));
     **visibility = Visibility::Inherited;
 }
 

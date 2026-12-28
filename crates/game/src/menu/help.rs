@@ -1,6 +1,6 @@
-//! La ayuda: el control y el teclado dibujados, con lo que se usa iluminado y qué hace cada cosa.
+//! La ayuda: el contorno del control, del teclado y del mouse, en gris y sin relleno, y qué hace cada cosa.
 //!
-//! Los colores agrupan por tema, y son los mismos en las dos pantallas. Al apretar un botón o una tecla, se enciende en el dibujo.
+//! Lo que se usa lleva el color de su tema, igual en las dos pantallas. Al apretar un botón o una tecla, se rellena en el dibujo.
 //! Lo que dice acá tiene que coincidir con `controls.rs`.
 
 use bevy::{
@@ -13,6 +13,11 @@ use super::{
     Press,
     view::{AMBER, CREAM, at, font, u, words},
 };
+use crate::lang::{Lang, Pair};
+
+/// Gris de los contornos, y tinta de lo que va sobre un relleno.
+const GRAY: Color = Color::srgb(0.58, 0.58, 0.58);
+const DARK: Color = Color::srgb(0.08, 0.06, 0.05);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Topic {
@@ -36,14 +41,14 @@ impl Topic {
         }
     }
 
-    fn name(self) -> &'static str {
+    fn name(self) -> Pair {
         match self {
-            Self::Drive => "MANEJAR",
-            Self::View => "CÁMARA Y TORRETA",
-            Self::Fire => "DISPARAR",
-            Self::Ammo => "MUNICIÓN",
-            Self::Sight => "MIRA",
-            Self::Game => "PARTIDA",
+            Self::Drive => ("DRIVING", "MANEJAR"),
+            Self::View => ("CAMERA AND TURRET", "CÁMARA Y TORRETA"),
+            Self::Fire => ("FIRING", "DISPARAR"),
+            Self::Ammo => ("AMMUNITION", "MUNICIÓN"),
+            Self::Sight => ("GUNSIGHT", "MIRA"),
+            Self::Game => ("GAME", "PARTIDA"),
         }
     }
 }
@@ -61,10 +66,20 @@ enum Trigger {
     Cross,
 }
 
+/// Qué le pasa a una parte del dibujo al encenderse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Glow {
+    /// Aparece: es un relleno.
+    Fill,
+    /// Se oscurece: es lo que va escrito encima.
+    Ink,
+}
+
 /// Parte del dibujo que se ilumina.
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub struct Lamp {
     trigger: Trigger,
+    style: Glow,
     color: Color,
     glow: f32,
 }
@@ -94,7 +109,7 @@ const ROWS: [&[Cap]; 6] = [
     &[
         off(1.0), key(1.0, "1", KeyCode::Digit1, Topic::Ammo), key(1.0, "2", KeyCode::Digit2, Topic::Ammo),
         key(1.0, "3", KeyCode::Digit3, Topic::Ammo), key(1.0, "4", KeyCode::Digit4, Topic::Ammo), off(1.0), off(1.0), off(1.0),
-        off(1.0), off(1.0), off(1.0), off(1.0), off(1.0), key(2.0, "Retroceso", KeyCode::Backspace, Topic::Drive),
+        off(1.0), off(1.0), off(1.0), off(1.0), off(1.0), key(2.0, "Backspace", KeyCode::Backspace, Topic::Drive),
     ],
     &[
         off(1.5), key(1.0, "Q", KeyCode::KeyQ, Topic::Sight), key(1.0, "W", KeyCode::KeyW, Topic::Drive), off(1.0),
@@ -113,39 +128,76 @@ const ROWS: [&[Cap]; 6] = [
         gap(1.4), key(1.0, "↑", KeyCode::ArrowUp, Topic::View),
     ],
     &[
-        off(1.25), off(1.25), off(1.25), key(6.25, "Espacio", KeyCode::Space, Topic::Fire), off(1.25), off(1.25), off(1.25),
+        off(1.25), off(1.25), off(1.25), key(6.25, "Space", KeyCode::Space, Topic::Fire), off(1.25), off(1.25), off(1.25),
         off(1.25), gap(0.4), key(1.0, "←", KeyCode::ArrowLeft, Topic::View), key(1.0, "↓", KeyCode::ArrowDown, Topic::View),
         key(1.0, "→", KeyCode::ArrowRight, Topic::View),
     ],
 ];
 
+/// Lo que dice una tecla.
+fn legend(name: &'static str, lang: Lang) -> &'static str {
+    match name {
+        "Backspace" => lang.of(("Backspace", "Retroceso")),
+        "Space" => lang.of(("Space", "Espacio")),
+        _ => name,
+    }
+}
+
+/// Una tecla que se llama igual en los dos idiomas.
+const fn same(key: &'static str) -> Pair {
+    (key, key)
+}
+
 /// Qué hace cada tecla, por tema.
-const NOTES: [(Topic, &[(&str, &str)]); 6] = [
+const NOTES: [(Topic, &[(Pair, Pair)]); 6] = [
     (
         Topic::Drive,
         &[
-            ("W", "avanzar"),
-            ("S", "frenar; si se mantiene, retroceder"),
-            ("A  D", "girar"),
-            ("Retroceso", "enderezar el tanque si volcó"),
+            (same("W"), ("forward", "avanzar")),
+            (same("S"), ("brake; hold it to reverse", "frenar; si se mantiene, retroceder")),
+            (same("A  D"), ("turn", "girar")),
+            (("Backspace", "Retroceso"), ("set upright if you roll over", "enderezar el tanque si volcó")),
         ],
     ),
-    (Topic::View, &[("Mouse o flechas", "girar la cámara y apuntar"), ("C", "cámara a su lugar")]),
-    (Topic::Fire, &[("Clic izquierdo o Espacio", "disparar lo elegido"), ("F", "MG 34, sin elegirla")]),
+    (
+        Topic::View,
+        &[
+            (("Mouse or arrows", "Mouse o flechas"), ("look around and aim", "girar la cámara y apuntar")),
+            (same("C"), ("camera back in place", "cámara a su lugar")),
+        ],
+    ),
+    (
+        Topic::Fire,
+        &[
+            (("Left click or Space", "Clic izquierdo o Espacio"), ("fire what is selected", "disparar lo elegido")),
+            (same("F"), ("MG 34, without selecting it", "MG 34, sin elegirla")),
+        ],
+    ),
     (
         Topic::Ammo,
         &[
-            ("1", "Pzgr. 39, perforante"),
-            ("2", "Pzgr. 40, de tungsteno"),
-            ("3", "Sprgr. 39, explosiva"),
-            ("4", "MG 34"),
-            ("R", "recargar"),
+            (same("1"), ("Pzgr. 39, armor-piercing", "Pzgr. 39, perforante")),
+            (same("2"), ("Pzgr. 40, tungsten core", "Pzgr. 40, de tungsteno")),
+            (same("3"), ("Sprgr. 39, high-explosive", "Sprgr. 39, explosiva")),
+            (same("4"), same("MG 34")),
+            (same("R"), ("reload", "recargar")),
         ],
     ),
-    (Topic::Sight, &[("Clic derecho o Q", "entrar y salir"), ("Rueda, o Z  X", "poner la distancia")]),
+    (
+        Topic::Sight,
+        &[
+            (("Right click or Q", "Clic derecho o Q"), ("on and off", "entrar y salir")),
+            (("Wheel, or Z  X", "Rueda, o Z  X"), ("set the range", "poner la distancia")),
+        ],
+    ),
     (
         Topic::Game,
-        &[("Esc", "pausa"), ("F5", "empezar de nuevo"), ("G", "nivel gráfico"), ("H", "ver los controles en pantalla")],
+        &[
+            (same("Esc"), ("pause", "pausa")),
+            (same("F5"), ("restart", "empezar de nuevo")),
+            (same("G"), ("graphics level", "nivel gráfico")),
+            (same("H"), ("show the controls while playing", "ver los controles al jugar")),
+        ],
     ),
 ];
 
@@ -156,8 +208,8 @@ struct Callout {
     topic: Topic,
     right: bool,
     height: f32,
-    title: &'static str,
-    detail: &'static str,
+    title: Pair,
+    detail: Pair,
 }
 
 const fn callout(
@@ -166,8 +218,8 @@ const fn callout(
     topic: Topic,
     right: bool,
     height: f32,
-    title: &'static str,
-    detail: &'static str,
+    title: Pair,
+    detail: Pair,
 ) -> Callout {
     Callout { part, trigger, topic, right, height, title, detail }
 }
@@ -177,42 +229,50 @@ const ABOVE: f32 = 0.0;
 
 #[rustfmt::skip]
 const CALLOUTS: [Callout; 10] = [
-    callout("pad_lt", Trigger::Pad(GamepadButton::LeftTrigger2), Topic::Sight, false, 80.0, "Mira", "entrar y salir"),
-    callout("pad_lb", Trigger::Pad(GamepadButton::LeftTrigger), Topic::Ammo, false, 170.0, "Munición siguiente", ""),
-    callout("pad_left_stick", Trigger::LeftStick, Topic::Drive, false, 270.0, "Manejar", "avanzar, retroceder y girar"),
-    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 400.0, "↑ ↓  Distancia de la mira", "← →  elegir munición"),
-    callout("pad_view", Trigger::Pad(GamepadButton::Select), Topic::Drive, false, -44.0, "Enderezar el tanque", ""),
-    callout("pad_menu", Trigger::Pad(GamepadButton::Start), Topic::Game, true, -44.0, "Pausa", "mantener: empezar de nuevo"),
-    callout("pad_rt", Trigger::Pad(GamepadButton::RightTrigger2), Topic::Fire, true, 80.0, "Disparar", "lo que esté elegido"),
-    callout("pad_rb", Trigger::Pad(GamepadButton::RightTrigger), Topic::Fire, true, 170.0, "Ametralladora MG 34", "sin tener que elegirla"),
-    callout("pad_x", Trigger::Pad(GamepadButton::West), Topic::Ammo, true, 352.0, "Recargar", ""),
-    callout("pad_right_stick", Trigger::RightStick, Topic::View, true, 432.0, "Cámara y torreta", "apretarlo: cámara a su lugar"),
+    callout("pad_lt", Trigger::Pad(GamepadButton::LeftTrigger2), Topic::Sight, false, 72.0, ("LT   Gunsight", "LT   Mira"), ("on and off", "entrar y salir")),
+    callout("pad_lb", Trigger::Pad(GamepadButton::LeftTrigger), Topic::Ammo, false, 194.0, ("LB   Next ammunition", "LB   Munición siguiente"), same("")),
+    callout("pad_left_stick", Trigger::LeftStick, Topic::Drive, false, 423.0, ("Drive", "Manejar"), ("forward, reverse and turn", "avanzar, retroceder y girar")),
+    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 616.0, ("↑ ↓  Gunsight range", "↑ ↓  Distancia de la mira"), ("← →  select ammunition", "← →  elegir munición")),
+    callout("pad_view", Trigger::Pad(GamepadButton::Select), Topic::Drive, false, -52.0, ("Set the tank upright", "Enderezar el tanque"), same("")),
+    callout("pad_menu", Trigger::Pad(GamepadButton::Start), Topic::Game, true, -52.0, ("Pause", "Pausa"), ("hold: restart", "mantener: empezar de nuevo")),
+    callout("pad_rt", Trigger::Pad(GamepadButton::RightTrigger2), Topic::Fire, true, 72.0, ("RT   Fire", "RT   Disparar"), ("whatever is selected", "lo que esté elegido")),
+    callout("pad_rb", Trigger::Pad(GamepadButton::RightTrigger), Topic::Fire, true, 194.0, ("RB   MG 34 machine gun", "RB   Ametralladora MG 34"), ("without selecting it", "sin tener que elegirla")),
+    callout("pad_x", Trigger::Pad(GamepadButton::West), Topic::Ammo, true, 560.0, ("Reload", "Recargar"), same("")),
+    callout("pad_right_stick", Trigger::RightStick, Topic::View, true, 650.0, ("Camera and turret", "Cámara y torreta"), ("press it: camera back in place", "apretarlo: cámara a su lugar")),
 ];
 
 /// Ancho del diseño: lo que entra en la pantalla más angosta.
 const WIDTH: f32 = 1440.0;
 
-/// Dónde va cada pieza de los dibujos.
-fn parts() -> HashMap<String, (f32, f32, f32, f32)> {
+/// Lugar de una pieza en su dibujo: izquierda, arriba, ancho y alto.
+type Place = (f32, f32, f32, f32);
+
+fn parts() -> HashMap<String, Place> {
     ron::from_str(include_str!("../../../../assets/textures/menu/parts.ron")).unwrap_or_else(|error| panic!("parts.ron: {error}"))
 }
 
-pub fn spawn(stage: &mut ChildSpawnerCommands, assets: &AssetServer, pad: bool) {
+pub fn spawn(stage: &mut ChildSpawnerCommands, assets: &AssetServer, lang: Lang, pad: bool) {
     let center = Node { width: percent(100), height: percent(100), justify_content: JustifyContent::Center, ..default() };
     stage.spawn(center).with_children(|center| {
         center.spawn(Node { width: u(WIDTH), height: percent(100), ..default() }).with_children(|sheet| {
-            tabs(sheet, pad);
+            tabs(sheet, lang, pad);
             if pad {
-                gamepad(sheet, assets)
+                gamepad(sheet, assets, lang)
             } else {
-                keyboard(sheet, assets)
+                keyboard(sheet, assets, lang)
             }
             let hint = if pad {
-                "Apretá un botón y se ilumina     Y: ver el teclado     B: volver"
+                (
+                    "Press a button to light it up     Y: see the keyboard     B: back",
+                    "Apretá un botón y se ilumina     Y: ver el teclado     B: volver",
+                )
             } else {
-                "Apretá una tecla y se ilumina     Tab: ver el control     Esc: volver"
+                (
+                    "Press a key to light it up     Tab: see the controller     Esc: back",
+                    "Apretá una tecla y se ilumina     Tab: ver el control     Esc: volver",
+                )
             };
-            row(sheet, 846.0).with_child(words(hint, 16.0, CREAM.with_alpha(0.7)));
+            row(sheet, 846.0).with_child(words(lang.of(hint), 16.0, CREAM.with_alpha(0.7)));
         });
     });
 }
@@ -223,51 +283,53 @@ fn row<'a>(sheet: &'a mut ChildSpawnerCommands, top: f32) -> EntityCommands<'a> 
     sheet.spawn(node)
 }
 
-fn tabs(sheet: &mut ChildSpawnerCommands, pad: bool) {
+fn tabs(sheet: &mut ChildSpawnerCommands, lang: Lang, pad: bool) {
     let shape = Node { padding: UiRect::axes(u(22.0), u(9.0)), border_radius: BorderRadius::all(u(6.0)), ..default() };
     row(sheet, 34.0).with_children(|row| {
-        for (name, own) in [("Control de Xbox", true), ("Teclado y mouse", false)] {
+        for (name, own) in [(("Xbox controller", "Control de Xbox"), true), (("Keyboard and mouse", "Teclado y mouse"), false)] {
             let (back, ink) =
                 if own == pad { (AMBER, Color::srgb(0.10, 0.07, 0.04)) } else { (Color::srgba(1.0, 1.0, 1.0, 0.10), CREAM) };
-            row.spawn((Press::Tab(own), shape.clone(), BackgroundColor(back))).with_child(words(name, 19.0, ink));
+            row.spawn((Press::Tab(own), shape.clone(), BackgroundColor(back))).with_child(words(lang.of(name), 19.0, ink));
         }
         let back = (Press::Back, shape.clone(), BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.10)));
-        row.spawn(back).with_child(words("Volver", 19.0, CREAM));
+        row.spawn(back).with_child(words(lang.of(("Back", "Volver")), 19.0, CREAM));
     });
 }
 
-/// El dibujo apagado de un aparato.
+/// El contorno de un aparato.
 fn drawing(sheet: &mut ChildSpawnerCommands, assets: &AssetServer, name: &str, size: Vec2, corner: Vec2, scale: f32) {
     let node = Node { width: u(size.x * scale), height: u(size.y * scale), ..at(corner.x, corner.y) };
-    sheet.spawn((ImageNode::new(assets.load(format!("textures/menu/{name}.png"))), node));
+    sheet.spawn((ImageNode::new(assets.load(format!("textures/menu/{name}.png"))).with_color(GRAY), node));
 }
 
-/// Una pieza iluminada, encima del dibujo.
-fn lamp(
+/// Una pieza que se usa: su contorno en color y, encima, el relleno que aparece al apretarla.
+fn piece(
     sheet: &mut ChildSpawnerCommands,
     assets: &AssetServer,
-    name: &str,
-    (x, y, w, h): (f32, f32, f32, f32),
+    (name, (x, y, w, h)): (&str, Place),
     corner: Vec2,
     scale: f32,
-    lamp: Lamp,
+    trigger: Trigger,
+    color: Color,
 ) {
     let node = Node { width: u(w * scale), height: u(h * scale), ..at(corner.x + x * scale, corner.y + y * scale) };
-    let image = ImageNode::new(assets.load(format!("textures/menu/{name}.png"))).with_color(lamp.color);
-    sheet.spawn((image, node, lamp));
+    let image = |suffix: &str| ImageNode::new(assets.load(format!("textures/menu/{name}{suffix}.png")));
+    sheet.spawn((image("").with_color(color), node.clone()));
+    let fill = Lamp { trigger, style: Glow::Fill, color, glow: 0.0 };
+    sheet.spawn((image("_fill").with_color(Color::NONE), node, fill));
 }
 
-fn gamepad(sheet: &mut ChildSpawnerCommands, assets: &AssetServer) {
-    const SCALE: f32 = 0.84;
+fn gamepad(sheet: &mut ChildSpawnerCommands, assets: &AssetServer, lang: Lang) {
+    const SCALE: f32 = 0.56;
     // Las líneas terminan a esta distancia del centro.
     const REACH: f32 = 446.0;
-    let corner = Vec2::new(WIDTH / 2.0 - 500.0 * SCALE, 206.0);
-    drawing(sheet, assets, "gamepad", Vec2::new(1000.0, 690.0), corner, SCALE);
+    const SIZE: Vec2 = Vec2::new(1452.0, 940.0);
+    let corner = Vec2::new((WIDTH - SIZE.x * SCALE) / 2.0, 232.0);
+    drawing(sheet, assets, "gamepad", SIZE, corner, SCALE);
     let parts = parts();
     for callout in &CALLOUTS {
-        let place = parts[callout.part];
-        let color = callout.topic.color();
-        lamp(sheet, assets, callout.part, place, corner, SCALE, Lamp { trigger: callout.trigger, color, glow: 0.0 });
+        let part = (callout.part, parts[callout.part]);
+        piece(sheet, assets, part, corner, SCALE, callout.trigger, callout.topic.color());
     }
     for callout in &CALLOUTS {
         let (x, y, w, h) = parts[callout.part];
@@ -279,14 +341,14 @@ fn gamepad(sheet: &mut ChildSpawnerCommands, assets: &AssetServer) {
         let end = if above { from.x + 26.0 * side } else { WIDTH / 2.0 + REACH * side };
         // Sale del borde de la pieza, no de su centro, para no taparla.
         let start =
-            if level == from.y || (level - from.y).abs() < h * SCALE / 2.0 { from.x + side * w * SCALE * 0.42 } else { from.x };
+            if level == from.y || (level - from.y).abs() < h * SCALE / 2.0 { from.x + side * w * SCALE * 0.5 } else { from.x };
         let line = |left: f32, top: f32, width: f32, height: f32| {
             (Node { width: u(width), height: u(height), ..at(left, top) }, BackgroundColor(color.with_alpha(0.85)))
         };
         const THICK: f32 = 2.0;
         sheet.spawn(line(start.min(end), level - THICK / 2.0, (end - start).abs(), THICK));
         if start == from.x {
-            let rim = from.y + (level - from.y).signum() * h * SCALE * 0.42;
+            let rim = from.y + (level - from.y).signum() * h * SCALE * 0.5;
             sheet.spawn(line(from.x - THICK / 2.0, level.min(rim), THICK, (level - rim).abs()));
         }
         // El cartel, del lado de afuera y con el título a la altura de la línea.
@@ -295,23 +357,33 @@ fn gamepad(sheet: &mut ChildSpawnerCommands, assets: &AssetServer) {
             (node.left, node.right, node.align_items) = (auto(), u(WIDTH - end + 12.0), AlignItems::End);
         }
         sheet.spawn(node).with_children(|sign| {
-            sign.spawn(words(callout.title, 21.0, color));
-            if !callout.detail.is_empty() {
-                sign.spawn(words(callout.detail, 17.0, CREAM.with_alpha(0.85)));
+            sign.spawn(words(lang.of(callout.title), 21.0, color));
+            let detail = lang.of(callout.detail);
+            if !detail.is_empty() {
+                sign.spawn(words(detail, 17.0, CREAM.with_alpha(0.85)));
             }
         });
     }
 }
 
-fn keyboard(sheet: &mut ChildSpawnerCommands, assets: &AssetServer) {
+fn keyboard(sheet: &mut ChildSpawnerCommands, assets: &AssetServer, lang: Lang) {
     const UNIT: f32 = 49.0;
     const TOP: f32 = 112.0;
     const LEFT: f32 = 122.0;
+    // El contorno del teclado, con las flechas adentro.
+    let around = Node {
+        width: u(18.45 * UNIT + 23.0),
+        height: u(6.0 * UNIT + 32.0),
+        border: UiRect::all(u(3.0)),
+        border_radius: BorderRadius::all(u(16.0)),
+        ..at(LEFT - 14.0, TOP - 14.0)
+    };
+    sheet.spawn((around, BorderColor::all(GRAY)));
     for (i, caps) in ROWS.iter().enumerate() {
         let mut x = LEFT;
         // La fila de las funciones va un poco separada.
         let y = TOP + i as f32 * UNIT + if i > 0 { 9.0 } else { 0.0 };
-        for &Cap(width, legend, code, topic) in *caps {
+        for &Cap(width, name, code, topic) in *caps {
             let size = width.abs() * UNIT;
             if width > 0.0 {
                 let node = Node {
@@ -319,16 +391,18 @@ fn keyboard(sheet: &mut ChildSpawnerCommands, assets: &AssetServer) {
                     height: u(UNIT - 5.0),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
-                    border: UiRect::all(u(1.0)),
-                    border_radius: BorderRadius::all(u(6.0)),
+                    border: UiRect::all(u(if topic.is_some() { 2.2 } else { 1.4 })),
+                    border_radius: BorderRadius::all(u(7.0)),
                     ..at(x, y)
                 };
-                let edge = BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.13));
-                let mut cap = sheet.spawn((node, BackgroundColor(Color::srgba(0.13, 0.13, 0.14, 0.92)), edge));
-                if let Some(topic) = topic {
-                    let size = if legend.chars().count() > 2 { 14.0 } else { 20.0 };
-                    cap.insert((Lamp { trigger: Trigger::Key(code), color: topic.color(), glow: 0.0 }, BoxShadow::default()));
-                    cap.with_child(words(legend, size, Color::srgb(0.08, 0.06, 0.05)));
+                let color = topic.map_or(GRAY.with_alpha(0.55), Topic::color);
+                let mut cap = sheet.spawn((node, BorderColor::all(color)));
+                if topic.is_some() {
+                    let text = legend(name, lang);
+                    let size = if text.chars().count() > 2 { 14.0 } else { 20.0 };
+                    let lamp = Lamp { trigger: Trigger::Key(code), style: Glow::Fill, color, glow: 0.0 };
+                    cap.insert((lamp, BackgroundColor(Color::NONE)));
+                    cap.with_child((words(text, size, color), Lamp { style: Glow::Ink, ..lamp }));
                 }
             }
             x += size;
@@ -345,7 +419,7 @@ fn keyboard(sheet: &mut ChildSpawnerCommands, assets: &AssetServer) {
         ("mouse_wheel", Trigger::Wheel, Topic::Sight),
         ("mouse_move", Trigger::Motion, Topic::View),
     ] {
-        lamp(sheet, assets, name, parts[name], corner, SCALE, Lamp { trigger, color: topic.color(), glow: 0.0 });
+        piece(sheet, assets, (name, parts[name]), corner, SCALE, trigger, topic.color());
     }
 
     // Tres columnas, con dos temas en cada una.
@@ -356,10 +430,10 @@ fn keyboard(sheet: &mut ChildSpawnerCommands, assets: &AssetServer) {
             for (topic, notes) in topics.map(|topic| NOTES[topic]) {
                 column.spawn(Node { flex_direction: FlexDirection::Column, row_gap: u(5.0), ..default() }).with_children(
                     |group| {
-                        group.spawn(words(topic.name(), 17.0, topic.color()));
-                        for (keys, does) in notes {
-                            group.spawn(words(*keys, 19.0, topic.color())).with_child((
-                                TextSpan::new(format!("   {does}")),
+                        group.spawn(words(lang.of(topic.name()), 17.0, topic.color()));
+                        for &(keys, does) in notes {
+                            group.spawn(words(lang.of(keys), 19.0, topic.color())).with_child((
+                                TextSpan::new(format!("   {}", lang.of(does))),
                                 font(18.0),
                                 TextColor(CREAM.with_alpha(0.9)),
                             ));
@@ -380,11 +454,11 @@ pub fn light_lamps(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     gamepads: Query<&Gamepad>,
-    mut lamps: Query<(&mut Lamp, Option<&mut ImageNode>, Option<&mut BackgroundColor>, Option<&mut BoxShadow>, &mut UiTransform)>,
+    mut lamps: Query<(&mut Lamp, Option<&mut ImageNode>, Option<&mut BackgroundColor>, Option<&mut TextColor>)>,
 ) {
     let pressed = |button| gamepads.iter().any(|gamepad| gamepad.pressed(button));
     let dt = time.delta_secs();
-    for (mut lamp, image, back, shadow, mut transform) in &mut lamps {
+    for (mut lamp, image, back, text) in &mut lamps {
         let on = match lamp.trigger {
             Trigger::Key(key) => keys.pressed(key),
             Trigger::Click(button) => buttons.pressed(button),
@@ -401,18 +475,17 @@ pub fn light_lamps(
         };
         // Se enciende de golpe y se apaga de a poco.
         lamp.glow = if on { 1.0 } else { lamp.glow * (-dt * 7.0).exp() };
-        let color = lamp.color.mix(&Color::srgb(1.0, 0.98, 0.92), 0.75 * lamp.glow);
-        if let Some(mut image) = image {
-            // Las piezas son grises: se las pasa de 1 para que enciendan de verdad.
-            image.color = (color.to_linear() * (1.0 + 0.5 * lamp.glow)).with_alpha(1.0).into();
+        let color = match lamp.style {
+            Glow::Fill => lamp.color.with_alpha(lamp.glow),
+            Glow::Ink => lamp.color.mix(&DARK, lamp.glow),
+        };
+        if let Some(mut text) = text {
+            text.0 = color;
+        } else if let Some(mut image) = image {
+            image.color = color;
         } else if let Some(mut back) = back {
             back.0 = color;
         }
-        if let Some(mut shadow) = shadow {
-            let halo = lamp.color.with_alpha(0.34 + 0.5 * lamp.glow);
-            *shadow = BoxShadow::new(halo, u(0.0), u(0.0), u(1.0 + 3.0 * lamp.glow), u(10.0 + 8.0 * lamp.glow));
-        }
-        transform.scale = Vec2::splat(1.0 + 0.06 * lamp.glow);
     }
 }
 
@@ -442,7 +515,10 @@ mod tests {
             let Some(topic) = cap.3 else { continue };
             let arrow = "↑←↓→".contains(cap.1);
             let notes = NOTES.iter().find(|(other, _)| *other == topic).unwrap().1;
-            assert!(arrow || notes.iter().any(|(keys, _)| keys.contains(cap.1)), "{}", cap.1);
+            for lang in Lang::ALL {
+                let name = legend(cap.1, lang);
+                assert!(arrow || notes.iter().any(|&(keys, _)| lang.of(keys).contains(name)), "{name}");
+            }
         }
     }
 }

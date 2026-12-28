@@ -13,6 +13,7 @@ use map::{Model, Unit};
 
 use crate::{
     controls::Player,
+    lang::{Lang, Pair},
     vehicle::Turret,
     weapons::{Dice, Impact, projectile},
 };
@@ -22,7 +23,8 @@ pub struct DamagePlugin;
 
 impl Plugin for DamagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<TankHit>()
+        app.init_resource::<Lang>()
+            .add_message::<TankHit>()
             .add_message::<Pierced>()
             .add_systems(FixedUpdate, (apply, burn).chain().after(projectile::fly));
     }
@@ -140,6 +142,7 @@ fn apply(
     mut hits: MessageWriter<TankHit>,
     mut pierced: MessageWriter<Pierced>,
     mut dice: ResMut<Dice>,
+    lang: Res<Lang>,
     mut tanks: Query<(&mut Damage, &GlobalTransform, Has<Player>)>,
 ) {
     for impact in impacts.read() {
@@ -153,26 +156,28 @@ fn apply(
         let before = state(&damage);
         let mut ending = None;
         let events = damage.condition.take(&armor, report, &mut || dice.roll());
-        let mut text = describe(report);
+        let mut text = describe(report, *lang);
         let mut broken_track = None;
         for event in events {
             match event {
                 Event::Broken(i) => {
                     let component = &armor.components[i];
-                    text = format!("{}: {}", broken_label(component.kind), component.name);
+                    text = format!("{}: {}", lang.of(broken_label(component.kind)), lang.part(&component.name));
                     if let Kind::Track(side) = component.kind {
                         broken_track = Some((side, place.affine().inverse().transform_point3(impact.point)));
                     }
                 }
                 Event::Fire => {
-                    text = "Se incendió".into();
-                    ending = Some("Se incendió");
+                    let label = lang.of(("On fire", "Se incendió"));
+                    text = label.into();
+                    ending = Some(label);
                 }
                 // En esta versión el jugador no pierde: queda en las últimas.
                 Event::Doomed(_) if player => damage.condition.spare(),
                 Event::Doomed(fate) => {
-                    text = fate_label(fate).into();
-                    ending = Some(fate_label(fate));
+                    let label = lang.of(fate_label(fate));
+                    text = label.into();
+                    ending = Some(label);
                     commands.entity(tank).insert(Dying::new(fate));
                 }
                 Event::Extinguished => {}
@@ -200,6 +205,7 @@ fn apply(
 fn burn(
     mut commands: Commands,
     time: Res<Time>,
+    lang: Res<Lang>,
     mut dice: ResMut<Dice>,
     mut hits: MessageWriter<TankHit>,
     mut tanks: Query<(Entity, &mut Damage, Has<Player>)>,
@@ -216,38 +222,38 @@ fn burn(
             }
             Some(Event::Doomed(fate)) => {
                 commands.entity(tank).insert(Dying::new(fate));
-                fate_label(fate)
+                lang.of(fate_label(fate))
             }
-            Some(Event::Extinguished) => "Apagaron el incendio",
+            Some(Event::Extinguished) => lang.of(("Fire put out", "Apagaron el incendio")),
             _ => continue,
         };
         hits.write(TankHit { tank, text: text.into(), broken_track: None });
     }
 }
 
-fn describe(report: &Report) -> String {
-    let plate = format!("{}, {:.0} mm", report.plate, report.thickness);
-    match report.verdict {
-        Verdict::Ricochet => format!("Rebotó: {plate}"),
-        Verdict::Stopped | Verdict::Burst => format!("No perforó: {plate}"),
-        Verdict::Partial => format!("Casi perfora: {plate}"),
-        Verdict::Penetrated => format!("Perforó: {plate}"),
-    }
+fn describe(report: &Report, lang: Lang) -> String {
+    let verdict = lang.of(match report.verdict {
+        Verdict::Ricochet => ("Ricochet", "Rebotó"),
+        Verdict::Stopped | Verdict::Burst => ("No penetration", "No perforó"),
+        Verdict::Partial => ("Almost through", "Casi perfora"),
+        Verdict::Penetrated => ("Penetrated", "Perforó"),
+    });
+    format!("{verdict}: {}, {:.0} mm", lang.part(&report.plate), report.thickness)
 }
 
-fn broken_label(kind: Kind) -> &'static str {
+fn broken_label(kind: Kind) -> Pair {
     match kind {
-        Kind::Crew => "Baja",
-        Kind::Track(_) => "Oruga cortada",
-        _ => "Fuera de servicio",
+        Kind::Crew => ("Casualty", "Baja"),
+        Kind::Track(_) => ("Track broken", "Oruga cortada"),
+        _ => ("Out of action", "Fuera de servicio"),
     }
 }
 
-fn fate_label(fate: Fate) -> &'static str {
+fn fate_label(fate: Fate) -> Pair {
     match fate {
-        Fate::Explosion => "¡Explotó!",
-        Fate::CookOff => "¡Arde la munición!",
-        Fate::Burn => "Se quema",
-        Fate::KnockedOut => "Sin tripulación",
+        Fate::Explosion => ("Exploded!", "¡Explotó!"),
+        Fate::CookOff => ("Ammunition on fire!", "¡Arde la munición!"),
+        Fate::Burn => ("Burning out", "Se quema"),
+        Fate::KnockedOut => ("Crew knocked out", "Sin tripulación"),
     }
 }

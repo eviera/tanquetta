@@ -97,6 +97,8 @@ pub struct CapturePlugin {
     sun: Option<Vec3>,
     /// Nivel gráfico; sin esto, el normal.
     pub graphics: Option<String>,
+    /// Idioma, `en` o `es`; sin esto, inglés.
+    pub lang: Option<String>,
     /// Veces que se aprieta la tecla que cambia el nivel gráfico, una por segundo.
     switch: u32,
 }
@@ -125,6 +127,7 @@ impl CapturePlugin {
             record: values("--record").next().map(|path| (path.into(), Recorder::default())),
             sound: args.iter().any(|arg| arg == "--sound"),
             graphics: values("--graphics").next().map(Into::into),
+            lang: values("--lang").next().map(Into::into),
             sun: values("--sun").map(numbers).find(|n| n.len() == 3).map(|n| Vec3::new(n[0], n[1], n[2])),
             switch: values("--switch").find_map(|text| text.parse().ok()).unwrap_or_default(),
             menu: args.iter().any(|arg| arg == "--menu"),
@@ -158,6 +161,8 @@ fn parse_key(text: &str) -> Option<(u32, KeyCode)> {
         KeyCode::Space,
         KeyCode::KeyW,
         KeyCode::KeyF,
+        KeyCode::KeyH,
+        KeyCode::KeyG,
         KeyCode::F5,
     ];
     Some((frame.trim().parse().ok()?, known.into_iter().find(|key| format!("{key:?}") == name.trim())?))

@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use crate::{
     controls::Player,
     damage::Dying,
+    lang::Lang,
     weapons::{Armament, Fired, Impact},
     world::{Restart, Restarting},
 };
@@ -37,19 +38,23 @@ impl Mission {
         self.since.is_some_and(|since| since > SAVOUR)
     }
 
-    fn summary(&self) -> String {
+    fn summary(&self, lang: Lang) -> String {
         let seconds = self.time as u32;
         // Un tiro que rebota puede pegar dos veces.
         let hits = self.hits.min(self.shots);
         let share = 100.0 * hits as f32 / self.shots.max(1) as f32;
-        format!(
-            "{} fuera de combate en {}:{:02}\nTiros de cañón: {}     Aciertos: {hits} ({share:.0} %)\n\n\
-             Enter o Menú: jugar de nuevo",
-            if self.total == 1 { "El Sherman quedó".into() } else { format!("Los {} Sherman quedaron", self.total) },
-            seconds / 60,
-            seconds % 60,
-            self.shots,
-        )
+        let time = format!("{}:{:02}", seconds / 60, seconds % 60);
+        let (total, shots) = (self.total, self.shots);
+        let down = match total {
+            1 => lang.of(("The Sherman was knocked out", "El Sherman quedó fuera de combate")).into(),
+            _ => lang.of((format!("All {total} Shermans knocked out"), format!("Los {total} Sherman quedaron fuera de combate"))),
+        };
+        lang.of((
+            format!("{down} in {time}\nCannon shots: {shots}     Hits: {hits} ({share:.0}%)\n\nEnter or Menu: play again"),
+            format!(
+                "{down} en {time}\nTiros de cañón: {shots}     Aciertos: {hits} ({share:.0} %)\n\nEnter o Menú: jugar de nuevo"
+            ),
+        ))
     }
 }
 
@@ -66,7 +71,8 @@ pub struct MissionHudPlugin;
 
 impl Plugin for MissionHudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_signs).add_systems(Update, update_signs.after(keep_score));
+        app.add_systems(Startup, spawn_signs)
+            .add_systems(Update, (update_signs.after(keep_score), name_victory.run_if(resource_changed::<Lang>)));
     }
 }
 
@@ -111,6 +117,8 @@ fn keep_score(
 struct Tally;
 #[derive(Component)]
 struct Banner;
+#[derive(Component)]
+struct Victory;
 #[derive(Component)]
 struct Summary;
 
@@ -159,16 +167,19 @@ fn spawn_signs(mut commands: Commands) {
                     },
                 ))
                 .with_children(|panel| {
-                    let mut title = text(46.0, Color::srgb(1.0, 0.82, 0.38));
-                    title.0.0 = "VICTORIA".into();
-                    panel.spawn(title);
+                    panel.spawn((Victory, text(46.0, Color::srgb(1.0, 0.82, 0.38))));
                     panel.spawn((Summary, text(18.0, white), TextLayout::justify(Justify::Center)));
                 });
         });
 }
 
+fn name_victory(lang: Res<Lang>, mut title: Single<&mut Text, With<Victory>>) {
+    title.0 = lang.of(("VICTORY", "VICTORIA")).into();
+}
+
 fn update_signs(
     mission: Res<Mission>,
+    lang: Res<Lang>,
     player: Query<&Armament, With<Player>>,
     mut tally: Single<&mut Text, (With<Tally>, Without<Summary>)>,
     mut banner: Single<&mut Visibility, With<Banner>>,
@@ -177,16 +188,19 @@ fn update_signs(
     let dry = player.iter().any(|armament| (0..armament.slots() - 1).all(|slot| armament.remaining(slot) == 0));
     // Un mapa puede no tener enemigos: es para recorrerlo.
     let mut line = match mission.total {
-        0 => "Sin enemigos: recorrido libre".into(),
-        total => format!("Sherman fuera de combate: {} de {total}", mission.destroyed),
+        0 => lang.of(("No enemies: free roam", "Sin enemigos: recorrido libre")).into(),
+        total => {
+            let down = mission.destroyed;
+            lang.of((format!("Shermans knocked out: {down} of {total}"), format!("Sherman fuera de combate: {down} de {total}")))
+        }
     };
     if dry && mission.since.is_none() {
-        line += "\nCañón sin munición. F5: empezar de nuevo";
+        line += lang.of(("\nOut of cannon ammunition. F5: restart", "\nCañón sin munición. F5: empezar de nuevo"));
     }
     tally.set_if_neq(Text(line));
     let shown = if mission.won() { Visibility::Inherited } else { Visibility::Hidden };
     if banner.set_if_neq(shown) && mission.won() {
-        summary.0 = mission.summary();
+        summary.0 = mission.summary(*lang);
     }
 }
 

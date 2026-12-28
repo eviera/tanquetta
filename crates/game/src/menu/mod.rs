@@ -17,6 +17,7 @@ use bevy::{
 use crate::{
     camera::Orbit,
     controls::{CameraInput, RESTART_HOLD},
+    lang::Lang,
     mission::Mission,
     tank::{Models, TankMaterials},
     world::Restart,
@@ -26,6 +27,7 @@ use crate::{
 pub enum Page {
     Main,
     Pause,
+    Settings,
     Help,
     /// ¿Salir del juego?
     Quit,
@@ -36,6 +38,9 @@ pub enum Page {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Choice {
     NewGame,
+    Settings,
+    Language(Lang),
+    Back,
     Help,
     Quit,
     Resume,
@@ -46,10 +51,13 @@ enum Choice {
 }
 
 impl Choice {
-    /// Nombre de su imagen, `textures/menu/label_*.png`.
+    /// Nombre de su imagen, `textures/menu/label_*_en.png` y `_es.png`.
     fn label(self) -> &'static str {
         match self {
             Self::NewGame => "new_game",
+            Self::Settings => "settings",
+            Self::Language(lang) => lang.of(("english", "spanish")),
+            Self::Back => "back",
             Self::Help => "help",
             Self::Quit => "quit",
             Self::Resume => "resume",
@@ -64,8 +72,9 @@ impl Choice {
 impl Page {
     fn choices(self) -> &'static [Choice] {
         match self {
-            Self::Main => &[Choice::NewGame, Choice::Help, Choice::Quit],
+            Self::Main => &[Choice::NewGame, Choice::Settings, Choice::Help, Choice::Quit],
             Self::Pause => &[Choice::Resume, Choice::Restart, Choice::Help, Choice::MainMenu],
+            Self::Settings => &[Choice::Language(Lang::English), Choice::Language(Lang::Spanish), Choice::Back],
             Self::Help => &[],
             Self::Quit | Self::Leave => &[Choice::Yes, Choice::No],
         }
@@ -75,6 +84,7 @@ impl Page {
         match self {
             Self::Main => None,
             Self::Pause => Some("pause"),
+            Self::Settings => Some("settings"),
             Self::Help => Some("help"),
             Self::Quit => Some("ask_quit"),
             Self::Leave => Some("ask_leave"),
@@ -111,6 +121,8 @@ pub enum Blip {
 pub struct Menu {
     /// Las pantallas abiertas, una encima de la otra, con la opción elegida en cada una. Sin ninguna, se está jugando.
     pages: Vec<(Page, usize)>,
+    /// Idioma elegido.
+    lang: Lang,
     order: Option<Order>,
     /// Lo último que se tocó fue el control.
     pad: bool,
@@ -127,10 +139,10 @@ pub struct Menu {
 }
 
 impl Menu {
-    fn new(on_title: bool) -> Self {
+    fn new(on_title: bool, lang: Lang) -> Self {
         let pages = if on_title { vec![(Page::Main, 0)] } else { Vec::new() };
         let veil = if on_title { 1.0 } else { 0.0 };
-        Self { pages, order: None, pad: false, help_pad: false, fresh: true, ready: false, veil, hold: 0 }
+        Self { pages, lang, order: None, pad: false, help_pad: false, fresh: true, ready: false, veil, hold: 0 }
     }
 
     pub fn open(&self) -> bool {
@@ -151,8 +163,13 @@ impl Menu {
     }
 
     fn show(&mut self, page: Page) {
-        // En las preguntas viene elegido el «No»: un toque de más no hace perder nada.
-        self.pages.push((page, matches!(page, Page::Quit | Page::Leave) as usize));
+        let cursor = match page {
+            // En las preguntas viene elegido el «No»: un toque de más no hace perder nada.
+            Page::Quit | Page::Leave => 1,
+            Page::Settings => self.lang as usize,
+            _ => 0,
+        };
+        self.pages.push((page, cursor));
         if page == Page::Help {
             self.help_pad = self.pad;
         }
@@ -182,11 +199,14 @@ impl Menu {
             Choice::NewGame => self.order = Some(Order::Play),
             Choice::Resume => self.order = Some(Order::Resume),
             Choice::Restart => self.order = Some(Order::Restart),
+            Choice::Settings => self.show(Page::Settings),
+            // Se queda en la pantalla, que ya aparece en ese idioma.
+            Choice::Language(lang) => self.lang = *lang,
             Choice::Help => self.show(Page::Help),
             Choice::Quit => self.show(Page::Quit),
             Choice::MainMenu => self.show(Page::Leave),
             Choice::Yes => self.order = Some(if page == Page::Quit { Order::Exit } else { Order::Title }),
-            Choice::No => return self.back(),
+            Choice::No | Choice::Back => return self.back(),
         }
         Some(Blip::Accept)
     }
@@ -196,7 +216,7 @@ impl Menu {
         match page {
             Page::Main => self.show(Page::Quit),
             Page::Pause => self.order = Some(Order::Resume),
-            Page::Help | Page::Quit | Page::Leave => _ = self.pages.pop(),
+            Page::Settings | Page::Help | Page::Quit | Page::Leave => _ = self.pages.pop(),
         }
         Some(Blip::Back)
     }
@@ -233,7 +253,8 @@ struct Compiling(usize);
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Menu::new(self.on_title))
+        let lang = app.world().get_resource::<Lang>().copied().unwrap_or_default();
+        app.insert_resource(Menu::new(self.on_title, lang))
             .insert_resource(Scripted(self.scripted))
             .init_resource::<Compiling>()
             .add_message::<Blip>()
@@ -242,7 +263,7 @@ impl Plugin for MenuPlugin {
                     time.pause();
                 }
             })
-            .add_systems(Update, (watch_loading, steer, carry_out).chain())
+            .add_systems(Update, (watch_loading, steer, change_language, carry_out).chain())
             .add_plugins(view::ViewPlugin);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(ExtractSchedule, |mut main: ResMut<MainWorld>, cache: Res<PipelineCache>| {
@@ -402,6 +423,10 @@ fn steer(
     }
 }
 
+fn change_language(menu: Res<Menu>, mut lang: ResMut<Lang>) {
+    lang.set_if_neq(menu.lang);
+}
+
 /// Segundos que tarda en irse a negro y en volver.
 const FADE_OUT: f32 = 0.35;
 const FADE_IN: f32 = 0.7;
@@ -488,7 +513,7 @@ mod tests {
 
     #[test]
     fn the_title_starts_a_game_and_asks_before_leaving() {
-        let mut menu = Menu::new(true);
+        let mut menu = Menu::new(true, Lang::English);
         assert!(menu.open() && menu.on_title());
         assert_eq!(menu.step(-1), Some(Blip::Move));
         assert_eq!(menu.accept(), Some(Blip::Accept));
@@ -501,7 +526,7 @@ mod tests {
         menu.accept();
         assert_eq!(menu.order, Some(Order::Exit));
 
-        let mut menu = Menu::new(true);
+        let mut menu = Menu::new(true, Lang::English);
         menu.accept();
         assert_eq!(menu.order, Some(Order::Play));
         // Mientras se va a negro no atiende nada más.
@@ -509,8 +534,25 @@ mod tests {
     }
 
     #[test]
+    fn the_language_is_chosen_in_the_settings() {
+        let mut menu = Menu::new(true, Lang::English);
+        menu.step(1);
+        menu.accept();
+        assert_eq!((menu.page(), menu.cursor()), (Some(Page::Settings), 0));
+        menu.step(1);
+        assert_eq!(menu.accept(), Some(Blip::Accept));
+        assert_eq!((menu.lang, menu.page()), (Lang::Spanish, Some(Page::Settings)));
+        menu.step(1);
+        assert_eq!(menu.accept(), Some(Blip::Back));
+        assert_eq!((menu.page(), menu.cursor()), (Some(Page::Main), 1));
+        // Al volver a entrar, viene marcado el que se usa.
+        menu.accept();
+        assert_eq!(menu.cursor(), 1);
+    }
+
+    #[test]
     fn escape_goes_back_one_page_at_a_time() {
-        let mut menu = Menu::new(false);
+        let mut menu = Menu::new(false, Lang::English);
         assert!(!menu.open());
         menu.show(Page::Pause);
         menu.point(3);

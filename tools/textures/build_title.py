@@ -10,7 +10,7 @@ FOTO sale del propio juego:
 TIPOGRAFÍAS es una carpeta con `UnifrakturCook-Bold.ttf` y `GermaniaOne-Regular.ttf`, de Google Fonts. Su licencia (OFL) permite usar
 libremente lo que se dibuja con ellas; los archivos no se incluyen en el juego.
 
-Genera `assets/textures/menu/{background,title,label_*}.png`.
+Sin FOTO (con un guion en su lugar) rehace solo las letras. Genera `assets/textures/menu/{background,title,check,label_*}.png`.
 """
 
 import sys
@@ -24,20 +24,25 @@ OUT = Path(__file__).resolve().parents[2] / "assets" / "textures" / "menu"
 WIDTH, HEIGHT = 1920, 1200
 # Parte de la foto que se usa. Sobra a la derecha, así el tanque queda corrido y el menú tiene lugar a la izquierda.
 CROP = (0.0, 0.045, 0.82, 0.891)
-# Nombre de archivo y texto de cada opción.
+# Nombre de archivo y texto de cada opción, en inglés y en español.
 LABELS = {
-    "new_game": "Nuevo juego",
-    "help": "Ayuda",
-    "quit": "Salir",
-    "resume": "Seguir jugando",
-    "restart": "Empezar de nuevo",
-    "main_menu": "Menú principal",
-    "yes": "Sí",
-    "no": "No",
-    "ask_quit": "¿Salir del juego?",
-    "ask_leave": "¿Dejar esta partida?",
-    "pause": "Pausa",
-    "loading": "Cargando…",
+    "new_game": ("New game", "Nuevo juego"),
+    "settings": ("Settings", "Configuración"),
+    "language": ("Language", "Idioma"),
+    "english": ("English", "English"),
+    "spanish": ("Español", "Español"),
+    "back": ("Back", "Volver"),
+    "help": ("Help", "Ayuda"),
+    "quit": ("Quit", "Salir"),
+    "resume": ("Resume", "Seguir jugando"),
+    "restart": ("Restart", "Empezar de nuevo"),
+    "main_menu": ("Main menu", "Menú principal"),
+    "yes": ("Yes", "Sí"),
+    "no": ("No", "No"),
+    "ask_quit": ("Quit the game?", "¿Salir del juego?"),
+    "ask_leave": ("Leave this battle?", "¿Dejar esta partida?"),
+    "pause": ("Paused", "Pausa"),
+    "loading": ("Loading…", "Cargando…"),
 }
 
 
@@ -144,7 +149,10 @@ def labels(fonts):
     font = ImageFont.truetype(str(fonts / "GermaniaOne-Regular.ttf"), 200)
     top, bottom = font.getbbox("¿ÍÚ")[1], font.getbbox("gjp¿")[3]
     sizes = {}
-    for name, text in LABELS.items():
+    for old in OUT.glob("label_*.png"):
+        old.unlink()
+    texts = {f"{name}_{lang}": text for name, pair in LABELS.items() for lang, text in zip(("en", "es"), pair)}
+    for name, text in texts.items():
         left, _, right, _ = font.getbbox(text)
         big = Image.new("LA", (int(right - left) + 16, bottom - top + 16), (255, 0))
         mask = Image.new("L", big.size)
@@ -157,8 +165,18 @@ def labels(fonts):
     return sizes
 
 
+def check():
+    """La tilde que marca el idioma en uso."""
+    image = Image.new("L", (400, 400))
+    ImageDraw.Draw(image).polygon([(40, 215), (95, 160), (160, 225), (300, 60), (360, 110), (165, 340)], fill=255)
+    alpha = image.resize((80, 80), Image.Resampling.LANCZOS)
+    Image.merge("RGBA", [Image.new("L", alpha.size, 255)] * 3 + [alpha]).save(OUT / "check.png", optimize=True)
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    background(sys.argv[1])
+    if sys.argv[1] != "-":
+        background(sys.argv[1])
     print("título", title(Path(sys.argv[2])))
+    check()
     print("opciones", labels(Path(sys.argv[2])))

@@ -47,7 +47,10 @@ cargador están en su mayor parte sintetizados en ese script.
   `tools/textures/build_hud_icons.py`. CC0.
 - Mira (`textures/hud/sight_*`): dibujada para el juego con `tools/textures/build_sight.py`. CC0. Fuentes en el script.
 - Presentación (`textures/menu/*`): el fondo es una captura del propio juego, retocada con `tools/textures/build_title.py`; usa el
-  modelo del Panzer II de vmatthew (CC-BY 4.0, ver arriba). El control y el mouse los dibuja `tools/textures/build_controls.py`. CC0.
+  modelo del Panzer II de vmatthew (CC-BY 4.0, ver arriba). El mouse lo dibuja `tools/textures/build_controls.py`. CC0.
   Las letras se dibujaron con [UnifrakturCook](https://fonts.google.com/specimen/UnifrakturCook) y
   [Germania One](https://fonts.google.com/specimen/Germania+One), con licencia OFL. Los archivos de las tipografías no se incluyen.
+- Contorno del control de Xbox (`textures/menu/gamepad.png` y `pad_*.png`): de
+  [Xelu's FREE Controller Prompts](https://thoseawesomeguys.com/prompts/), de Nicolae (Xelu) Berbece. CC0. Se separó en piezas y se le
+  quitó el logo de Xbox.
 - Viento (`audio/wind_1.ogg`): sintetizado con `tools/audio/build_wind.py`. CC0.

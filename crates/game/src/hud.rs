@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use crate::{
     camera::{CameraSet, Orbit, aim_direction},
     controls::Player,
+    lang::{Lang, Pair},
     menu::{Menu, playing},
     mission::Mission,
     sight::Sight,
@@ -36,7 +37,20 @@ struct Crosshair;
 #[derive(Component)]
 struct GunMarker;
 
-const HELP: &str = "CONTROLES (H para ocultar)
+const HELP: Pair = (
+    "CONTROLS (H to hide)
+Forward, reverse, turn: W A S D / left stick
+Brake: push back; hold it to reverse
+Camera and turret: mouse or arrows / right stick
+Fire the selected weapon: click or Space / RT     Reload: R / X
+Select: 1, 2, 3, 4 / LB or D-pad ← →
+Machine gun, without selecting it: F / RB
+Gunsight: right click or Q / LT (on and off)     Range: wheel or Z / X, D-pad ↑ ↓
+White dot: where you want to aim. Circle: where the shot will land
+Camera back in place: C / press the right stick
+Set upright if you roll over: Backspace / View button     Restart: F5 / hold Menu
+Pause: Esc / tap Menu     Graphics level: G     Show collision shapes: F3",
+    "CONTROLES (H para ocultar)
 Avanzar, retroceder, girar: W A S D / stick izquierdo
 Frenar: empujar hacia atrás; si seguís, retrocede
 Cámara y torreta: mouse o flechas / stick derecho
@@ -47,7 +61,8 @@ Mira: L2 o clic derecho o Q (entrar y salir)     Distancia: cruceta ↑ ↓, rue
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
-Pausa: Esc / tocar Menú     Nivel gráfico: G     Ver las formas de choque: F3";
+Pausa: Esc / tocar Menú     Nivel gráfico: G     Ver las formas de choque: F3",
+);
 
 /// Imagen, nombre e icono de lo que hace de cada recuadro, en el orden de `Armament`.
 const SLOTS: [(&str, &str, Option<&str>); 4] = [
@@ -67,7 +82,13 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, (spawn_hud, spawn_slots)).add_systems(
             Update,
-            (update_dashboard, update_slots, toggle_help.run_if(playing), (make_room, place_markers).after(CameraSet)),
+            (
+                update_dashboard,
+                update_slots,
+                toggle_help.run_if(playing),
+                write_help.run_if(resource_changed::<Lang>),
+                (make_room, place_markers).after(CameraSet),
+            ),
         );
     }
 }
@@ -83,7 +104,8 @@ fn spawn_hud(mut commands: Commands) {
         )
     };
     commands.spawn((Dashboard, Text::default(), panel(Node { bottom: px(12), left: px(12), ..default() })));
-    commands.spawn((Help, Text::new(HELP), panel(Node { top: px(12), left: px(12), ..default() })));
+    // Aparece recién al tocar H.
+    commands.spawn((Help, Text::default(), Visibility::Hidden, panel(Node { top: px(12), left: px(12), ..default() })));
     // Mira: a dónde se quiere apuntar.
     commands.spawn((
         Crosshair,
@@ -112,7 +134,11 @@ fn spawn_hud(mut commands: Commands) {
     ));
 }
 
-fn update_dashboard(player: Query<(&VehicleState, &Transform), With<Player>>, mut text: Single<&mut Text, With<Dashboard>>) {
+fn update_dashboard(
+    lang: Res<Lang>,
+    player: Query<(&VehicleState, &Transform), With<Player>>,
+    mut text: Single<&mut Text, With<Dashboard>>,
+) {
     let Ok((state, transform)) = player.single() else { return };
     let gear = match state.drivetrain.gear {
         0 => "N".into(),
@@ -120,11 +146,16 @@ fn update_dashboard(player: Query<(&VehicleState, &Transform), With<Player>>, mu
         gear => gear.to_string(),
     };
     let slope = (transform.rotation * Vec3::NEG_Z).y.asin().to_degrees();
+    let (gear_name, slope_name) = lang.of((("gear", "slope"), ("marcha", "pendiente")));
     text.0 = format!(
-        "{:.0} km/h   marcha {gear}   {:.0} rpm   pendiente {slope:+.0}°",
+        "{:.0} km/h   {gear_name} {gear}   {:.0} rpm   {slope_name} {slope:+.0}°",
         (state.motion.speed * 3.6).abs(),
         (state.drivetrain.rpm / 50.0).round() * 50.0,
     );
+}
+
+fn write_help(lang: Res<Lang>, mut help: Single<&mut Text, With<Help>>) {
+    help.0 = lang.of(HELP).into();
 }
 
 fn toggle_help(keys: Res<ButtonInput<KeyCode>>, mut help: Single<&mut Visibility, With<Help>>) {
@@ -286,6 +317,7 @@ fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
 }
 
 fn update_slots(
+    lang: Res<Lang>,
     player: Query<&Armament, With<Player>>,
     mut frames: Query<(&Slot, &mut BorderColor)>,
     mut ready: Query<(&SlotReady, &mut Node)>,
@@ -318,7 +350,7 @@ fn update_slots(
     for (&SlotCount(i), mut text) in &mut counts {
         // Puestos y guardados; las municiones que no están en el cañón muestran solo el total.
         let label = match gun(i) {
-            _ if armament.remaining(i) == 0 => "agotada".into(),
+            _ if armament.remaining(i) == 0 => lang.of(("empty", "agotada")).into(),
             Some(gun) => format!("{} / {}", gun.loaded(), armament.remaining(i) - gun.loaded()),
             None => armament.remaining(i).to_string(),
         };

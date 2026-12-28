@@ -21,6 +21,7 @@ use super::{Damage, Pierced, marks::Mark, part_of};
 use crate::{
     camera::CameraSet,
     controls::Player,
+    lang::Lang,
     tank::Simplified,
     vehicle::{Tank, Turret},
     world::Restart,
@@ -301,6 +302,7 @@ fn stage(
     mut pierced: MessageReader<Pierced>,
     mut show: ResMut<Show>,
     kit: Res<Kit>,
+    lang: Res<Lang>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<XrayMaterial>>,
     tanks: Query<(&Damage, &Tank, &Turret, &GlobalTransform), Without<Player>>,
@@ -388,7 +390,7 @@ fn stage(
             }
         });
 
-        let texts = summary(&damage.armor, hit, &show.before);
+        let texts = summary(&damage.armor, hit, &show.before, *lang);
         for (line, mut text, mut node) in &mut lines {
             let wanted = texts.get(line.0).cloned().unwrap_or_default();
             node.display = if wanted.is_empty() { Display::None } else { Display::Flex };
@@ -412,9 +414,11 @@ fn belongs(mut entity: Entity, names: &Query<(&Name, Option<&ChildOf>)>) -> bool
 }
 
 /// Título y renglones: qué chapa pasó y qué rompió adentro.
-fn summary(armor: &Armor, hit: &Pierced, before: &[f32]) -> Vec<String> {
+fn summary(armor: &Armor, hit: &Pierced, before: &[f32], lang: Lang) -> Vec<String> {
     let report = &hit.report;
-    let mut lines = vec![format!("Perforó: {}, {:.0} mm, a {:.0} m", report.plate, report.thickness, hit.travelled)];
+    let (pierced, away) = lang.of((("Penetrated", "at"), ("Perforó", "a")));
+    let plate = lang.part(&report.plate);
+    let mut lines = vec![format!("{pierced}: {plate}, {:.0} mm, {away} {:.0} m", report.thickness, hit.travelled)];
     let mut hurt: Vec<(f32, usize)> = (0..armor.components.len()).map(|i| (before[i] - hit.after[i], i)).collect();
     hurt.retain(|&(lost, _)| lost > 0.005);
     hurt.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -426,23 +430,26 @@ fn summary(armor: &Armor, hit: &Pierced, before: &[f32]) -> Vec<String> {
     let shown = if hurt.len() > room { room - 1 } else { hurt.len() };
     lines.extend(hurt[..shown].iter().map(|&(_, i)| {
         let (module, health) = (&armor.components[i], hit.after[i]);
-        let mut name = module.name.clone();
+        let mut name = lang.part(&module.name).to_string();
         if let Some(first) = name.get(..1) {
             name = first.to_uppercase() + &name[1..];
         }
-        match (module.kind, health <= 0.0) {
-            (Kind::Crew, true) => format!("{name}: baja"),
-            (Kind::Crew, false) => format!("{name}: herido"),
-            (Kind::Ammo, true) => format!("{name}: destruida"),
-            (_, true) => format!("{name}: fuera de servicio"),
-            (_, false) => format!("{name}: al {:.0} %", (health * 100.0).ceil()),
-        }
+        let left = (health * 100.0).ceil();
+        let state = match (module.kind, health <= 0.0) {
+            (Kind::Crew, true) => lang.of(("casualty", "baja")).into(),
+            (Kind::Crew, false) => lang.of(("wounded", "herido")).into(),
+            (Kind::Ammo, true) => lang.of(("destroyed", "destruida")).into(),
+            (_, true) => lang.of(("out of action", "fuera de servicio")).into(),
+            (_, false) => lang.of((format!("at {left:.0}%"), format!("al {left:.0} %"))),
+        };
+        format!("{name}: {state}")
     }));
     if hurt.len() > shown {
-        lines.push(format!("y {} más", hurt.len() - shown));
+        let rest = hurt.len() - shown;
+        lines.push(lang.of((format!("and {rest} more"), format!("y {rest} más"))));
     }
     if hurt.is_empty() && hit.ending.is_none() {
-        lines.push("No alcanzó nada importante".into());
+        lines.push(lang.of(("Hit nothing vital", "No alcanzó nada importante")).into());
     }
     lines
 }
@@ -658,12 +665,14 @@ mod tests {
             after,
             ending: None,
         };
-        let lines = summary(&armor, &pierced, &whole);
+        let lines = summary(&armor, &pierced, &whole, Lang::English);
+        assert_eq!(lines, ["Penetrated: side, 38 mm, at 120 m", "Right ammo rack: destroyed", "Left ammo rack: at 40%"]);
+        let lines = summary(&armor, &pierced, &whole, Lang::Spanish);
         assert_eq!(lines, ["Perforó: costado, 38 mm, a 120 m", "Munición derecha: destruida", "Munición izquierda: al 40 %"]);
 
         pierced.after = vec![0.0; armor.components.len()];
         pierced.ending = Some("¡Explotó!");
-        let lines = summary(&armor, &pierced, &whole);
+        let lines = summary(&armor, &pierced, &whole, Lang::Spanish);
         assert!(lines.len() == LINES + 1 && lines[1] == "¡Explotó!" && lines[LINES].ends_with("más"));
     }
 }
