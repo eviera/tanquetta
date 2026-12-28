@@ -7,7 +7,8 @@ use eframe::egui::{
 use map::{Map, Motion, SIZE, Who};
 
 use crate::{
-    editor::{Card, Editor, Request, Tool, file_name},
+    canvas::handle,
+    editor::{Card, Editor, Measure, Request, Tool, file_name},
     theme,
     view::{View, bearing, coordinates, square},
 };
@@ -327,7 +328,7 @@ fn swipe(bench: &mut Bench, from: Pos2, climb: f32, dragging: bool) {
 }
 
 #[test]
-fn three_fingers_zoom_over_the_terrain() {
+fn three_fingers_zoom_with_any_tool() {
     for dragging in [false, true] {
         for tool in [Tool::Select, Tool::Enemy, Tool::Ruler] {
             let mut bench = Bench::new();
@@ -347,11 +348,19 @@ fn three_fingers_zoom_over_the_terrain() {
     }
 }
 
+/// Ni el tanque, ni su punto de girar, ni la punta de una medición se mueven.
 #[test]
-fn three_fingers_still_drag_a_tank() {
+fn three_fingers_zoom_over_anything() {
     let mut bench = Bench::new();
-    let (tank, scale) = (bench.at(0.0, 0.0), bench.editor.view.scale);
-    swipe(&mut bench, tank, 0.4, true);
-    assert_eq!(bench.editor.view.scale, scale);
-    assert!(bench.editor.map.player.at.1 < -20.0, "{:?}", bench.editor.map.player.at);
+    bench.editor.selected = Some(Who::Player);
+    bench.editor.measures.push(Measure { from: vec2(-300.0, 0.0), to: vec2(-300.0, 300.0), round: false });
+    let (map, measures) = (bench.editor.map.clone(), bench.editor.measures.clone());
+    let turning = handle(&map.player, bench.editor.view);
+    for from in [bench.at(0.0, 0.0), turning, bench.at(-300.0, 300.0), bench.at(400.0, -400.0)] {
+        let scale = bench.editor.view.scale;
+        swipe(&mut bench, from, 0.4, true);
+        assert!(bench.editor.view.scale > 2.0 * scale);
+        swipe(&mut bench, from, -0.4, true);
+        assert_eq!((&bench.editor.map, &bench.editor.measures, bench.editor.selected), (&map, &measures, Some(Who::Player)));
+    }
 }

@@ -765,7 +765,7 @@ fn help(editor: &mut Editor, ctx: &Context) {
         ui.label(RichText::new(lang.of(("How to use it", "Cómo se usa"))).strong().size(16.0).color(ACCENT));
         Grid::new("ayuda").num_columns(2).spacing(vec2(18.0, 7.0)).show(ui, |ui| {
             for (what, how) in [
-                (lang.of(("Zoom in and out", "Acercar y alejar")), lang.of(("Mouse wheel, + and −; on the trackpad, pinch or\nswipe three fingers up or down on the terrain", "Rueda del mouse, + y −; en el pad, pellizcar o deslizar\ntres dedos sobre el terreno, hacia arriba o abajo"))),
+                (lang.of(("Zoom in and out", "Acercar y alejar")), lang.of(("Mouse wheel, + and −; on the trackpad, pinch or\nswipe three fingers up or down", "Rueda del mouse, + y −; en el pad, pellizcar o deslizar\ntres dedos hacia arriba o abajo"))),
                 (
                     lang.of(("Pan the map", "Correr el mapa")),
                     lang.of(("Drag the background, two fingers on the trackpad, or the arrows.\nWith another tool: space and drag", "Arrastrar el fondo, dos dedos en el pad, o las flechas.\nCon otra herramienta: espacio y arrastrar")),

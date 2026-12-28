@@ -128,16 +128,15 @@ fn navigate(editor: &mut Editor, ui: &Ui, response: &Response) {
     }
 }
 
-/// Tres dedos sobre el pad: hacia arriba acerca y hacia abajo aleja, con cualquier herramienta.
+/// Tres dedos sobre el pad: hacia arriba acerca y hacia abajo aleja, con cualquier herramienta y también sobre un tanque.
 ///
-/// Con «arrastrar con tres dedos» activado, macOS manda a la vez un arrastre de mouse. Sobre un tanque o la punta de una medición
-/// sigue sirviendo para moverlos; en el resto del mapa se ignora mientras dure el gesto.
+/// Con «arrastrar con tres dedos» activado, macOS manda a la vez un arrastre de mouse: se ignora mientras dure el gesto.
 fn swipe(editor: &mut Editor, ui: &Ui, response: &Response) {
     let (climb, three) = (editor.trackpad.take(), editor.trackpad.three());
     let (pointer, down) = ui.input(|input| (input.pointer.interact_pos(), input.pointer.primary_down()));
     if editor.swipe.is_none() && three {
         let free = matches!(editor.gesture, Gesture::None | Gesture::Stretch { loose: true, .. });
-        editor.swipe = pointer.filter(|at| response.contains_pointer() && free && !graspable(editor, *at));
+        editor.swipe = pointer.filter(|_| response.contains_pointer() && free);
     } else if !three && !down {
         editor.swipe = None;
     }
@@ -148,13 +147,6 @@ fn swipe(editor: &mut Editor, ui: &Ui, response: &Response) {
     }
 }
 
-/// Si en ese punto hay algo para arrastrar.
-fn graspable(editor: &Editor, at: Pos2) -> bool {
-    let turning =
-        editor.selected.and_then(|who| editor.map.unit(who)).is_some_and(|unit| handle(unit, editor.view).distance(at) < REACH);
-    turning || unit_at(editor, at).is_some() || matches!(measure_at(editor, at), Some((_, true)))
-}
-
 /// Largo y ancho con los que se dibuja un tanque, en puntos.
 fn drawn_size(unit: &Unit, scale: f32) -> (f32, f32) {
     let (length, width) = unit.model.sheet().size;
@@ -163,7 +155,7 @@ fn drawn_size(unit: &Unit, scale: f32) -> (f32, f32) {
 }
 
 /// Lugar de la manija para girar el tanque elegido.
-fn handle(unit: &Unit, view: View) -> Pos2 {
+pub fn handle(unit: &Unit, view: View) -> Pos2 {
     view.to_screen(unit.at.into()) + direction(unit.heading) * (0.5 * drawn_size(unit, view.scale).0 + 24.0)
 }
 
