@@ -167,9 +167,6 @@ fn change_page(
             for (index, choice) in page.choices().iter().enumerate() {
                 let row = Node { height: u(62.0), align_items: AlignItems::Center, ..default() };
                 column.spawn((Item { index, glow: 0.0 }, Press::Choice(index), row)).with_children(|row| {
-                    // Crece hasta empujar la palabra elegida.
-                    let mark = Node { width: u(0.0), height: u(5.0), border_radius: BorderRadius::all(u(2.0)), ..default() };
-                    row.spawn((ItemLabel(index), mark, BackgroundColor(AMBER)));
                     label(row, &assets, choice.label(), 58.0, CREAM, ItemLabel(index));
                 });
             }
@@ -236,20 +233,18 @@ fn dim(
 fn light_items(
     time: Res<Time<Real>>,
     menu: Res<Menu>,
-    mut items: Query<&mut Item>,
+    mut items: Query<(&mut Item, &mut Node)>,
     mut words: Query<(&ItemLabel, &mut ImageNode)>,
-    mut marks: Query<(&ItemLabel, &mut Node), Without<ImageNode>>,
 ) {
     let ease = 1.0 - (-time.delta_secs() * 14.0).exp();
-    for mut item in &mut items {
+    for (mut item, mut row) in &mut items {
         let wanted = (item.index == menu.cursor()) as u32 as f32;
         item.glow += (wanted - item.glow) * ease;
         let glow = item.glow;
         for (_, mut image) in words.iter_mut().filter(|(label, _)| label.0 == item.index) {
             image.color = CREAM.with_alpha(0.86).mix(&AMBER, glow);
         }
-        for (_, mut node) in marks.iter_mut().filter(|(label, _)| label.0 == item.index) {
-            (node.width, node.margin) = (u(34.0 * glow), UiRect::right(u(14.0 * glow)));
-        }
+        // La elegida se corre un poco a la derecha.
+        row.padding.left = u(16.0 * glow);
     }
 }
