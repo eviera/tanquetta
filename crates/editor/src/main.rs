@@ -14,6 +14,7 @@ mod view;
 
 use std::path::PathBuf;
 
+use common::Lang;
 use eframe::egui::{self, ColorImage, ScreenshotCallback, ViewportBuilder, ViewportCommand, vec2};
 use map::Map;
 
@@ -59,7 +60,7 @@ impl eframe::App for App {
 
 /// Opciones de las capturas: `--style relieve|satelite|pendientes`, `--look este,sur,escala`, `--select n` (0 es el jugador),
 /// `--card n` abre la ficha de un tanque, `--measure x,z,x,z` y `--ring x,z,radio`, `--seed n` genera otro terreno, `--help-card`
-/// `--save archivo` guarda el mapa y `--play` abre el juego.
+/// `--save archivo` guarda el mapa, `--play` abre el juego y `--lang en|es` elige el idioma.
 fn scripted(editor: &mut Editor, ctx: &egui::Context) {
     let args: Vec<String> = std::env::args().collect();
     let values = |flag: &str| args.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1].clone()).collect::<Vec<_>>();
@@ -106,12 +107,17 @@ fn scripted(editor: &mut Editor, ctx: &egui::Context) {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let forced = args.iter().position(|arg| arg == "--lang").and_then(|i| Lang::from_code(args.get(i + 1)?));
     let wanted = args.first().filter(|arg| !arg.starts_with('-'));
+    let screenshot = args.iter().position(|arg| arg == "--screenshot").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    // Las capturas no dependen de lo que haya elegido quien usa el editor.
+    let lang = forced.unwrap_or_else(|| if screenshot.is_some() { Lang::default() } else { Lang::saved() });
+    let lang_file = if screenshot.is_some() { None } else { Lang::file() };
     let (map, path) = match wanted {
         None => (Map::demo(), None),
         Some(name) => {
             let map = Map::find(name).unwrap_or_else(|error| {
-                eprintln!("No se puede abrir ese mapa: {error}");
+                eprintln!("{}: {}", lang.of(("That map cannot be opened", "No se puede abrir ese mapa")), lang.read(&error));
                 std::process::exit(1);
             });
             // Así, al guardar vuelve al mismo archivo.
@@ -119,7 +125,6 @@ fn main() -> eframe::Result {
             (map, [PathBuf::from(name), inside].into_iter().find(|path| path.is_file()))
         }
     };
-    let screenshot = args.iter().position(|arg| arg == "--screenshot").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let capture = screenshot.map(|path| Capture { path, frame: 0 });
     let viewport = ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_min_inner_size([900.0, 560.0]);
     let options = eframe::NativeOptions {
@@ -133,11 +138,13 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Editor de mapas de Tanquetta",
+        lang.of(editor::TITLE),
         options,
         Box::new(|creation| {
             theme::apply(&creation.egui_ctx);
-            Ok(Box::new(App { editor: Editor::new(&creation.egui_ctx, map, path), capture }))
+            let mut editor = Editor::new(&creation.egui_ctx, map, path);
+            (editor.lang, editor.lang_file) = (lang, lang_file);
+            Ok(Box::new(App { editor, capture }))
         }),
     )
 }

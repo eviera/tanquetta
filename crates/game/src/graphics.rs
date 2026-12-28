@@ -13,6 +13,7 @@ use bevy::{
     render::render_resource::TextureFormat,
     window::{PrimaryWindow, WindowRef},
 };
+use common::{Message, prefs};
 use serde::Deserialize;
 
 use crate::{
@@ -20,7 +21,6 @@ use crate::{
     lang::Lang,
     menu::playing,
     particles::Particles,
-    prefs,
 };
 
 /// Nivel con el que se juega por primera vez.
@@ -34,7 +34,7 @@ struct Profile {
     /// Con el que se guarda y se pide.
     name: String,
     /// Lo que se muestra, en inglés y en español.
-    label: (String, String),
+    label: Message,
     render_scale: f32,
     sharpening: f32,
     shadow_map: usize,
@@ -87,7 +87,9 @@ impl Graphics {
     }
 
     fn save(&self) {
-        prefs::write(self.file.as_deref(), &self.current().name);
+        if let Err(error) = prefs::write(self.file.as_deref(), &self.current().name) {
+            warn!("{error}");
+        }
     }
 }
 
@@ -168,8 +170,7 @@ fn choose(
     graphics.save();
     let (notice, text, visibility) = &mut *notice;
     notice.0.reset();
-    let (english, spanish) = &graphics.current().label;
-    text.0 = lang.of((format!("Graphics: {english}"), format!("Gráficos: {spanish}")));
+    text.0 = format!("{}: {}", lang.of(("Graphics", "Gráficos")), lang.read(&graphics.current().label));
     **visibility = Visibility::Inherited;
 }
 

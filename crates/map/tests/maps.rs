@@ -87,7 +87,7 @@ fn a_map_survives_being_saved() {
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "quedó algún archivo a medias");
     std::fs::remove_file(&path).unwrap();
     std::fs::remove_dir(&folder).unwrap();
-    assert!(Map::load(&path).unwrap_err().contains("kasserine.ron"));
+    assert!(Map::load(&path).unwrap_err().0.contains("kasserine.ron"));
     assert!(Map::parse("(version: 1, name: 3)").is_err());
 }
 
@@ -130,6 +130,6 @@ fn problems_are_pointed_out() {
     map.enemies.retain(|unit| !unit.counts());
     map.enemies[0].at = (2.0, 1.0);
     let problems = map.problems(&Ground::new(&map.land));
-    assert!(problems.iter().any(|problem| problem.who.is_none() && problem.text.contains("ningún enemigo")));
-    assert!(problems.iter().any(|problem| problem.who == Some(Who::Player) && problem.text.contains("encima")));
+    assert!(problems.iter().any(|problem| problem.who.is_none() && problem.text.1.contains("ningún enemigo")));
+    assert!(problems.iter().any(|problem| problem.who == Some(Who::Player) && problem.text.1.contains("encima")));
 }

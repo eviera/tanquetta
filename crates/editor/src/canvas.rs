@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use common::Lang;
 use eframe::egui::{
     Align2, Color32, CursorIcon, Event, FontId, Key, MouseWheelUnit, Painter, PointerButton, Pos2, Rect, Response, Sense, Shape,
     Stroke, StrokeKind, TextureOptions, Ui, Vec2, pos2, vec2,
@@ -537,7 +538,7 @@ fn units(editor: &Editor, painter: &Painter) {
         }
         let mut name = editor.name_of(who);
         if unit.wrecked() {
-            name += " (carcasa)";
+            name += editor.lang.of((" (wreck)", " (carcasa)"));
         } else if who != Who::Player && !unit.objective {
             name += " (extra)";
         }
@@ -572,14 +573,18 @@ fn tag(painter: &Painter, at: Pos2, align: Align2, text: &str, color: Color32) {
 }
 
 /// Lo que dice una medición.
-pub fn describe(measure: &Measure, field: &Field) -> String {
+pub fn describe(measure: &Measure, field: &Field, lang: Lang) -> String {
     let distance = measure.from.distance(measure.to);
     if measure.round {
-        return format!("radio {distance:.0} m");
+        return format!("{} {distance:.0} m", lang.of(("radius", "radio")));
     }
     let height = |at: Vec2| field.ground.height(at.x, at.y);
     let climb = height(measure.to) - height(measure.from);
-    format!("{distance:.0} m · rumbo {:03.0}° · {climb:+.0} m de altura", bearing(measure.from, measure.to).round() % 360.0)
+    let way = bearing(measure.from, measure.to).round() % 360.0;
+    lang.of((
+        format!("{distance:.0} m · heading {way:03.0}° · {climb:+.0} m in height"),
+        format!("{distance:.0} m · rumbo {way:03.0}° · {climb:+.0} m de altura"),
+    ))
 }
 
 fn measures(editor: &Editor, painter: &Painter) {
@@ -596,7 +601,7 @@ fn measures(editor: &Editor, painter: &Painter) {
             painter.circle_filled(to, dot, stroke.color);
         }
         let middle = from + (to - from) / 2.0;
-        tag(painter, middle - vec2(0.0, 9.0), Align2::CENTER_BOTTOM, &describe(measure, &editor.field), color);
+        tag(painter, middle - vec2(0.0, 9.0), Align2::CENTER_BOTTOM, &describe(measure, &editor.field, editor.lang), color);
     }
     // Mira para poner cosas con precisión.
     if let (Some(at), Tool::Ruler | Tool::Circle | Tool::Enemy | Tool::Player) = (editor.hover, editor.tool) {

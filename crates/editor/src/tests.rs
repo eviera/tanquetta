@@ -1,5 +1,6 @@
 //! El editor entero, sin ventana, manejado con un mouse simulado.
 
+use common::Lang;
 use eframe::egui::{
     Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2, pos2, vec2,
 };
@@ -271,5 +272,29 @@ fn squares_and_coordinates() {
     let there = view.to_world(view.to_screen(vec2(123.0, -456.0)));
     assert!((there - vec2(123.0, -456.0)).length() < 0.01);
     assert_eq!(file_name("Paso de Kasserine, año 43"), "paso-de-kasserine-ano-43");
-    assert_eq!(file_name("¿?"), "mapa");
+    assert_eq!(file_name("¿?"), "map");
+}
+
+/// Todo se dibuja en los dos idiomas, y el elegido llega a los nombres y a los avisos.
+#[test]
+fn the_language_changes_on_the_spot() {
+    let mut bench = Bench::new();
+    let ctx = bench.ctx.clone();
+    let file = std::env::temp_dir().join(format!("tanquetta-editor-idioma-{}.txt", std::process::id()));
+    bench.editor.lang_file = Some(file.clone());
+    assert_eq!((bench.editor.lang, bench.editor.name_of(Who::Player)), (Lang::English, "Panzer II (you)".into()));
+    bench.editor.speak(&ctx, Lang::Spanish);
+    assert_eq!(bench.editor.name_of(Who::Player), "Panzer II (vos)");
+    assert_eq!(common::prefs::read(Some(&file)).as_deref(), Some("es"));
+    std::fs::remove_file(file).unwrap();
+    for lang in Lang::ALL {
+        bench.editor.lang = lang;
+        bench.editor.fulfil(&ctx, Request::New);
+        assert_eq!(bench.editor.map.name, lang.of(map::UNTITLED));
+        let at = bench.at(0.0, 0.0);
+        bench.editor.open_card(Card::Unit(Who::Player), at);
+        bench.editor.help = true;
+        bench.frame(vec![]);
+        bench.editor.help = false;
+    }
 }

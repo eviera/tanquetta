@@ -12,7 +12,7 @@ están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se 
 - Al terminar cada fase: commit, push y **frenar** hasta que Emi la revise y dé el visto bueno.
 - Comunicación, documentación y comentarios en español argentino. Identificadores de código en inglés.
 - Prioridad ante un conflicto: **física balística > jugabilidad > gráficos > cantidad de contenido**.
-- **Todo texto que ve el jugador va en inglés y en español**, con `lang.of(("Range", "Distancia"))`. El juego arranca en inglés.
+- **Todo texto del juego y del editor va en inglés y en español**, con `lang.of(("Range", "Distancia"))`. Los dos arrancan en inglés.
 - Unidades SI en todo el código: metros, kilogramos, segundos, radianes. 1 unidad de Bevy = 1 m.
   Los milímetros de blindaje y los grados aparecen solo en archivos de datos y en la interfaz.
 - Ejes: +X este, +Y arriba, −Z norte. Hacen falta fijos para el viento y Coriolis.
@@ -89,6 +89,7 @@ se retome Windows, el CI verifica que compile, pero rendimiento y aspecto los ti
 ```
 crates/ballistics/   Trayectorias, atmósfera, arrastre, tablas de tiro. Sin Bevy.
 crates/armor/        Perforación, rebote, esquirlas, módulos y tripulación. Sin Bevy.
+crates/common/       Idioma y preferencias que se recuerdan. Sin Bevy; lo usan el juego, el editor y los mapas.
 crates/map/          Mapas: terreno, plantas, tanques y su archivo. Sin Bevy; lo usan el juego y el editor.
 crates/editor/       Editor de mapas, un programa aparte.
 crates/game/         Bevy: vehículos, cámara, entrada, IA, terreno, efectos, HUD, audio.
@@ -404,9 +405,9 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   configuración, ayuda y salir, que pregunta antes y viene con el «No» elegido. Todo anda con teclado, mouse y control.
 - **Pausa** (Esc o tocar Menú): seguir, empezar de nuevo, ayuda y volver a la presentación. Con un menú abierto no corre el tiempo
   del juego (`Time<Virtual>`), no se oye la partida y los controles no llegan al tanque (`menu::playing`).
-- **Configuración:** por ahora, el idioma (`lang.rs`): inglés, que es el inicial, o español. Se recuerda como el nivel gráfico (`prefs.rs`).
-  Los nombres de chapas y piezas están en español en los datos y se traducen en `PARTS`; un test avisa si falta alguno. El editor de
-  mapas sigue solo en español.
+- **Configuración:** por ahora, el idioma (`crates/common`): inglés, que es el inicial, o español. Se recuerda como el nivel gráfico.
+  Los nombres de chapas y piezas están en español en los datos y se traducen en `PARTS`; un test avisa si falta alguno. El idioma
+  es uno solo para el juego y el editor (menú «Language»): al cambiarlo en uno, el otro abre igual.
 - **Ayuda:** solo el contorno del control, el teclado y el mouse, en gris y sin relleno (pedido de Emi); lo que se usa lleva el color de
   su tema, y se rellena al apretarlo. En la partida, el cartel de controles está oculto hasta tocar H.
 - **Imágenes** (`textures/menu/`): el fondo es una foto sacada con el propio juego (`title_map.ron`). El nombre y las opciones están

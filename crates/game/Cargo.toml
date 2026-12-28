@@ -18,6 +18,7 @@ armor = { path = "../armor" }
 avian3d = { version = "0.8.0", default-features = false, features = ["3d", "parry-f32", "parallel", "xpbd_joints", "debug-plugin"] }
 ballistics = { path = "../ballistics" }
 bevy.workspace = true
+common = { path = "../common", features = ["bevy"] }
 # Solo para preguntar la frecuencia de la placa. Es la versión que ya usa Bevy.
 cpal = "0.17.3"
 map = { path = "../map" }

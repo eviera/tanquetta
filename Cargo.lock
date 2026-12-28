@@ -2646,6 +2646,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "common"
+version = "0.1.0"
+dependencies = [
+ "armor",
+ "bevy_ecs",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3037,6 +3045,7 @@ dependencies = [
 name = "editor"
 version = "0.1.0"
 dependencies = [
+ "common",
  "eframe",
  "map",
  "rfd",
@@ -3596,6 +3605,7 @@ dependencies = [
  "avian3d",
  "ballistics",
  "bevy",
+ "common",
  "cpal",
  "map",
  "ron",
@@ -4609,6 +4619,7 @@ dependencies = [
 name = "map"
 version = "0.1.0"
 dependencies = [
+ "common",
  "glam",
  "ron",
  "serde",

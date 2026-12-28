@@ -14,7 +14,6 @@ mod menu;
 mod mission;
 mod particles;
 mod physics;
-mod prefs;
 mod scatter;
 mod sight;
 mod tank;
@@ -33,12 +32,16 @@ use bevy::{
     time::common_conditions::on_timer,
     window::{PresentMode, WindowResolution},
 };
+use common::{Lang, Message};
 use map::Map;
 
 /// Mapa pedido al abrir el juego: `--map nombre`, o el nombre solo. Sin nada, el de la demo.
-fn chosen_map() -> Result<Map, String> {
+fn chosen_map() -> Result<Map, Message> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let flagged = args.iter().position(|arg| arg == "--map").map(|i| args.get(i + 1).ok_or("falta el nombre del mapa"));
+    let flagged = args
+        .iter()
+        .position(|arg| arg == "--map")
+        .map(|i| args.get(i + 1).ok_or_else(|| ("the map name is missing".into(), "falta el nombre del mapa".into())));
     let bare = args.first().filter(|arg| !arg.starts_with('-'));
     match flagged.transpose()?.or(bare) {
         Some(name) => Map::find(name),
@@ -48,7 +51,8 @@ fn chosen_map() -> Result<Map, String> {
 
 fn main() {
     let map = chosen_map().unwrap_or_else(|error| {
-        eprintln!("No se puede jugar ese mapa: {error}");
+        let lang = Lang::saved();
+        eprintln!("{}: {}", lang.of(("That map cannot be played", "No se puede jugar ese mapa")), lang.read(&error));
         std::process::exit(1);
     });
     let title = format!("Tanquetta: {}", map.name);

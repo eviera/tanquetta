@@ -1,8 +1,6 @@
-//! Lo que el juego recuerda de una vez para la otra: archivos de una palabra en la carpeta de preferencias del sistema.
+//! Lo que se recuerda de una vez para la otra: archivos de una palabra en la carpeta de preferencias del sistema.
 
 use std::path::{Path, PathBuf};
-
-use bevy::log::warn;
 
 /// Dónde se guarda una preferencia en cada sistema.
 pub fn file(name: &str) -> Option<PathBuf> {
@@ -20,10 +18,9 @@ pub fn read(file: Option<&Path>) -> Option<String> {
     Some(std::fs::read_to_string(file?).ok()?.trim().into())
 }
 
-pub fn write(file: Option<&Path>, text: &str) {
-    let Some(file) = file else { return };
+/// Sin archivo no hace nada: es como se pide que algo no se recuerde.
+pub fn write(file: Option<&Path>, text: &str) -> Result<(), String> {
+    let Some(file) = file else { return Ok(()) };
     let saved = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(file, text));
-    if let Err(error) = saved {
-        warn!("no se pudo guardar {}: {error}", file.display());
-    }
+    saved.map_err(|error| format!("no se pudo guardar {}: {error}", file.display()))
 }

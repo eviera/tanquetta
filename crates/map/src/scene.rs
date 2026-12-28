@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use common::{Message, Pair};
 use glam::Vec2;
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,8 @@ const VERSION: u32 = 1;
 const DEMO: &str = include_str!("../../../assets/data/maps/demo.ron");
 const HEADER: &str = "// Mapa de Tanquetta. Se edita con: cargo run -p editor --release\n\
     // Posiciones en metros desde el centro: (este, sur). Rumbos en grados desde el norte, hacia el este.\n";
-pub const UNTITLED: &str = "Sin título";
+/// Nombre de un mapa al que todavía no se le puso ninguno.
+pub const UNTITLED: Pair = ("Untitled", "Sin título");
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -88,7 +90,7 @@ pub enum Who {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
     pub who: Option<Who>,
-    pub text: String,
+    pub text: Message,
 }
 
 impl Unit {
@@ -171,7 +173,7 @@ impl Unit {
 impl Map {
     /// El mapa de la demo.
     pub fn demo() -> Self {
-        Self::parse(DEMO).unwrap_or_else(|error| panic!("demo.ron: {error}"))
+        Self::parse(DEMO).unwrap_or_else(|error| panic!("demo.ron: {}", error.0))
     }
 
     /// Un mapa nuevo: solo el jugador, en el centro.
@@ -180,7 +182,7 @@ impl Map {
         land.reseed(seed);
         Self {
             version: VERSION,
-            name: UNTITLED.into(),
+            name: UNTITLED.0.into(),
             land,
             player: Unit::new(Model::PanzerII, Vec2::ZERO, 0.0),
             enemies: Vec::new(),
@@ -212,13 +214,17 @@ impl Map {
         self.units().map(|(_, unit)| (unit.position(), 5.5)).collect()
     }
 
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let mut map: Self = ron::from_str(text).map_err(|error| format!("no se entiende el archivo ({error})"))?;
+    pub fn parse(text: &str) -> Result<Self, Message> {
+        let mut map: Self = ron::from_str(text)
+            .map_err(|error| (format!("the file makes no sense ({error})"), format!("no se entiende el archivo ({error})")))?;
         if map.version > VERSION {
-            return Err("lo guardó una versión más nueva del editor".into());
+            return Err(both(("it was saved by a newer version of the editor", "lo guardó una versión más nueva del editor")));
         }
         if map.player.model != Model::PanzerII {
-            return Err("por ahora el jugador solo puede manejar el Panzer II".into());
+            return Err(both((
+                "for now the player can only drive the Panzer II",
+                "por ahora el jugador solo puede manejar el Panzer II",
+            )));
         }
         std::iter::once(&mut map.player).chain(&mut map.enemies).for_each(Unit::tidy);
         // El jugador siempre empieza en condiciones de jugar.
@@ -231,25 +237,30 @@ impl Map {
         Ok(map)
     }
 
-    pub fn load(path: &Path) -> Result<Self, String> {
-        let text = fs::read_to_string(path).map_err(|error| format!("no se pudo abrir {}: {error}", path.display()))?;
-        Self::parse(&text).map_err(|error| format!("{}: {error}", path.display()))
+    pub fn load(path: &Path) -> Result<Self, Message> {
+        let place = path.display();
+        let text = fs::read_to_string(path)
+            .map_err(|error| (format!("could not open {place}: {error}"), format!("no se pudo abrir {place}: {error}")))?;
+        Self::parse(&text).map_err(|(english, spanish)| (format!("{place}: {english}"), format!("{place}: {spanish}")))
     }
 
     /// Lo guarda entero o no toca nada: primero escribe al lado y después reemplaza.
-    pub fn save(&self, path: &Path) -> Result<(), String> {
+    pub fn save(&self, path: &Path) -> Result<(), Message> {
         let style = PrettyConfig::new().depth_limit(4).struct_names(false);
-        let text = ron::ser::to_string_pretty(self, style).map_err(|error| error.to_string())?;
+        let text = ron::ser::to_string_pretty(self, style).map_err(|error| (error.to_string(), error.to_string()))?;
         let draft = path.with_extension("ron.tmp");
         path.parent()
             .map_or(Ok(()), fs::create_dir_all)
             .and_then(|()| fs::write(&draft, format!("{HEADER}{text}\n")))
             .and_then(|()| fs::rename(&draft, path))
-            .map_err(|error| format!("no se pudo guardar {}: {error}", path.display()))
+            .map_err(|error| {
+                let place = path.display();
+                (format!("could not save {place}: {error}"), format!("no se pudo guardar {place}: {error}"))
+            })
     }
 
     /// Busca un mapa por su nombre, el de su archivo o una ruta.
-    pub fn find(wanted: &str) -> Result<Self, String> {
+    pub fn find(wanted: &str) -> Result<Self, Message> {
         if wanted.eq_ignore_ascii_case("demo") {
             return Ok(Self::demo());
         }
@@ -267,18 +278,25 @@ impl Map {
             return Ok(map);
         }
         let names: Vec<_> = maps.iter().filter_map(|path| Some(path.file_stem()?.to_string_lossy().into_owned())).collect();
-        let names = if names.is_empty() { "ninguno".into() } else { names.join(", ") };
-        Err(format!("no hay ningún mapa «{wanted}» en {}. Hay: demo (el de siempre); guardados: {names}", folder.display()))
+        let list = |none: &str| if names.is_empty() { none.into() } else { names.join(", ") };
+        let (folder, english, spanish) = (folder.display(), list("none"), list("ninguno"));
+        Err((
+            format!("there is no map called “{wanted}” in {folder}. There is: demo (the usual one); saved: {english}"),
+            format!("no hay ningún mapa «{wanted}» en {folder}. Hay: demo (el de siempre); guardados: {spanish}"),
+        ))
     }
 
     /// Lo que conviene revisar antes de jugarlo.
     pub fn problems(&self, ground: &Ground) -> Vec<Problem> {
         let mut problems = Vec::new();
         for (who, unit) in self.units() {
-            let mut warn = |text: String| problems.push(Problem { who: Some(who), text });
+            let mut warn = |text: Message| problems.push(Problem { who: Some(who), text });
             let slope = ground.slope(unit.at.0, unit.at.1, 2.5);
             if slope > 25.0 && !unit.wrecked() {
-                warn(format!("está en una pendiente de {slope:.0}°: puede patinar o volcar"));
+                warn((
+                    format!("it is on a {slope:.0}° slope: it may slide or roll over"),
+                    format!("está en una pendiente de {slope:.0}°: puede patinar o volcar"),
+                ));
             }
             if let (Motion::Patrol(radius), false) = (unit.motion, unit.wrecked()) {
                 let points = (0..60).map(|i| {
@@ -288,23 +306,33 @@ impl Map {
                 // El conductor no toma tramos de más de 14°.
                 let gentle = points.filter(|at| at.abs().max_element() < EDGE && ground.slope(at.x, at.y, 2.5) < 14.0);
                 if gentle.count() < 24 {
-                    warn("casi toda su zona es demasiado empinada para patrullar".into());
+                    warn(both((
+                        "almost all of its area is too steep to patrol",
+                        "casi toda su zona es demasiado empinada para patrullar",
+                    )));
                 }
             }
             let near = |(other, place): (Who, &Unit)| other != who && place.position().distance(unit.position()) < 6.5;
             if self.units().any(near) {
-                warn("está encima de otro tanque".into());
+                warn(both(("it is on top of another tank", "está encima de otro tanque")));
             }
             if who == Who::Player && unit.shells() == 0 {
-                warn("no lleva munición para el cañón".into());
+                warn(both(("it has no ammunition for the cannon", "no lleva munición para el cañón")));
             }
         }
         if !self.enemies.iter().any(Unit::counts) {
-            let text = "no hay ningún enemigo que destruir: se puede recorrer, pero no ganar".into();
+            let text = both((
+                "there is no enemy to destroy: you can drive around, but not win",
+                "no hay ningún enemigo que destruir: se puede recorrer, pero no ganar",
+            ));
             problems.push(Problem { who: None, text });
         }
         problems
     }
+}
+
+fn both((english, spanish): Pair) -> Message {
+    (english.into(), spanish.into())
 }
 
 /// Carpeta de los mapas guardados: `maps`, al lado de `assets`.

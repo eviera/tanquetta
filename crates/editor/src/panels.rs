@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use common::Lang;
 use eframe::egui::{
     Align, Align2, Area, Button, CentralPanel, Checkbox, Color32, Context, DragValue, Frame, Grid, Id, Layout, Margin, Modal,
     Panel, Pos2, RichText, ScrollArea, Slider, TextEdit, Ui, Vec2, Window, vec2,
@@ -22,24 +23,25 @@ fn title(ui: &mut Ui, text: &str) {
 }
 
 pub fn menu_bar(editor: &mut Editor, ui: &mut Ui) {
+    let lang = editor.lang;
     let ctx = ui.ctx().clone();
     let mac = cfg!(target_os = "macos");
     let keys = |key: &str| if mac { format!("⌘{key}") } else { format!("Ctrl+{key}") };
     Panel::top("menú").frame(bar_frame()).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("EDITOR DE MAPAS").strong().size(14.0).color(ACCENT));
+            ui.label(RichText::new(lang.of(("MAP EDITOR", "EDITOR DE MAPAS"))).strong().size(14.0).color(ACCENT));
             ui.add_space(12.0);
-            ui.menu_button("Archivo", |ui| {
-                if ui.add(Button::new("Nuevo").shortcut_text(keys("N"))).clicked() {
+            ui.menu_button(lang.of(("File", "Archivo")), |ui| {
+                if ui.add(Button::new(lang.of(("New", "Nuevo"))).shortcut_text(keys("N"))).clicked() {
                     editor.request(&ctx, Request::New);
                 }
-                if ui.add(Button::new("Abrir…").shortcut_text(keys("O"))).clicked() {
+                if ui.add(Button::new(lang.of(("Open…", "Abrir…"))).shortcut_text(keys("O"))).clicked() {
                     editor.request(&ctx, Request::Open);
                 }
-                ui.menu_button("Abrir guardado", |ui| {
+                ui.menu_button(lang.of(("Open saved", "Abrir guardado")), |ui| {
                     let maps = map::saved();
                     if maps.is_empty() {
-                        ui.weak("Todavía no hay mapas guardados");
+                        ui.weak(lang.of(("There are no saved maps yet", "Todavía no hay mapas guardados")));
                     }
                     for path in maps {
                         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
@@ -48,63 +50,104 @@ pub fn menu_bar(editor: &mut Editor, ui: &mut Ui) {
                         }
                     }
                 });
-                if ui.button("Abrir una copia del mapa de la demo").clicked() {
+                if ui.button(lang.of(("Open a copy of the demo map", "Abrir una copia del mapa de la demo"))).clicked() {
                     editor.request(&ctx, Request::OpenDemo);
                 }
                 ui.separator();
-                if ui.add(Button::new("Guardar").shortcut_text(keys("S"))).clicked() {
+                if ui.add(Button::new(lang.of(("Save", "Guardar"))).shortcut_text(keys("S"))).clicked() {
                     editor.save(&ctx, false);
                 }
-                if ui.add(Button::new("Guardar como…").shortcut_text(keys(if mac { "⇧S" } else { "Mayús+S" }))).clicked() {
+                if ui
+                    .add(Button::new(lang.of(("Save as…", "Guardar como…"))).shortcut_text(keys(if mac {
+                        "⇧S"
+                    } else {
+                        lang.of(("Shift+S", "Mayús+S"))
+                    })))
+                    .clicked()
+                {
                     editor.save(&ctx, true);
                 }
                 ui.separator();
-                if ui.add(Button::new("Salir").shortcut_text(keys("Q"))).clicked() {
+                if ui.add(Button::new(lang.of(("Quit", "Salir"))).shortcut_text(keys("Q"))).clicked() {
                     editor.request(&ctx, Request::Quit);
                 }
             });
-            ui.menu_button("Editar", |ui| {
-                if ui.add_enabled(editor.can_undo(), Button::new("Deshacer").shortcut_text(keys("Z"))).clicked() {
+            ui.menu_button(lang.of(("Edit", "Editar")), |ui| {
+                if ui
+                    .add_enabled(editor.can_undo(), Button::new(lang.of(("Undo", "Deshacer"))).shortcut_text(keys("Z")))
+                    .clicked()
+                {
                     editor.undo();
                 }
-                let redo = Button::new("Rehacer").shortcut_text(keys(if mac { "⇧Z" } else { "Y" }));
+                let redo = Button::new(lang.of(("Redo", "Rehacer"))).shortcut_text(keys(if mac { "⇧Z" } else { "Y" }));
                 if ui.add_enabled(editor.can_redo(), redo).clicked() {
                     editor.redo();
                 }
                 ui.separator();
                 let enemy = editor.selected.filter(|who| *who != Who::Player);
-                if ui.add_enabled(enemy.is_some(), Button::new("Duplicar tanque").shortcut_text(keys("D"))).clicked()
+                if ui
+                    .add_enabled(
+                        enemy.is_some(),
+                        Button::new(lang.of(("Duplicate tank", "Duplicar tanque"))).shortcut_text(keys("D")),
+                    )
+                    .clicked()
                     && let Some(who) = enemy
                 {
                     editor.duplicate(who);
                 }
-                if ui.add_enabled(enemy.is_some(), Button::new("Borrar tanque").shortcut_text("Supr")).clicked()
+                if ui
+                    .add_enabled(
+                        enemy.is_some(),
+                        Button::new(lang.of(("Delete tank", "Borrar tanque"))).shortcut_text(lang.of(("Del", "Supr"))),
+                    )
+                    .clicked()
                     && let Some(who) = enemy
                 {
                     editor.remove(who);
                 }
-                if ui.add_enabled(!editor.measures.is_empty(), Button::new("Borrar mediciones")).clicked() {
+                if ui
+                    .add_enabled(!editor.measures.is_empty(), Button::new(lang.of(("Delete measurements", "Borrar mediciones"))))
+                    .clicked()
+                {
                     editor.measures.clear();
                     editor.gesture = crate::canvas::Gesture::None;
                 }
             });
-            ui.menu_button("Ver", |ui| {
-                if ui.add(Button::new("Mapa entero").shortcut_text("F")).clicked() {
+            ui.menu_button(lang.of(("View", "Ver")), |ui| {
+                if ui.add(Button::new(lang.of(("Whole map", "Mapa entero"))).shortcut_text("F")).clicked() {
                     editor.view.fit();
                 }
                 ui.separator();
-                ui.checkbox(&mut editor.show_grid, "Cuadrícula");
-                ui.checkbox(&mut editor.show_plants, "Rocas y plantas");
+                ui.checkbox(&mut editor.show_grid, lang.of(("Grid", "Cuadrícula")));
+                ui.checkbox(&mut editor.show_plants, lang.of(("Rocks and plants", "Rocas y plantas")));
                 ui.separator();
-                ui.checkbox(&mut editor.fingers_zoom, "Dos dedos en el pad: acercar en vez de correr");
+                ui.checkbox(
+                    &mut editor.fingers_zoom,
+                    lang.of((
+                        "Two fingers on the trackpad: zoom instead of pan",
+                        "Dos dedos en el pad: acercar en vez de correr",
+                    )),
+                );
             });
-            if ui.button("Ayuda").clicked() {
+            ui.menu_button(lang.of(("Language", "Idioma")), |ui| {
+                for (choice, name) in [(Lang::English, "English"), (Lang::Spanish, "Español")] {
+                    if ui.radio(lang == choice, name).clicked() {
+                        editor.speak(&ctx, choice);
+                        ui.close();
+                    }
+                }
+            });
+            if ui.button(lang.of(("Help", "Ayuda"))).clicked() {
                 editor.help = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let name = editor.path.as_ref().and_then(|path| path.file_name()).map(|name| name.to_string_lossy().into_owned());
-                let name = name.unwrap_or_else(|| "todavía sin archivo".into());
-                ui.weak(if editor.changed() { format!("{name} · cambios sin guardar") } else { name });
+                let name = name.unwrap_or_else(|| lang.of(("no file yet", "todavía sin archivo")).into());
+                ui.weak(if editor.changed() {
+                    format!("{name} · {}", lang.of(("unsaved changes", "cambios sin guardar")))
+                } else {
+                    name
+                });
             });
         });
     });
@@ -115,12 +158,28 @@ fn bar_frame() -> Frame {
 }
 
 pub fn status_bar(editor: &mut Editor, ui: &mut Ui) {
+    let lang = editor.lang;
     Panel::bottom("estado").frame(bar_frame()).show(ui, |ui| {
         ui.horizontal(|ui| {
             for (style, name, hint) in [
-                (Style::Relief, "Relieve", "Colores según la altura, con curvas de nivel"),
-                (Style::Satellite, "Satélite", "Parecido a como se ve en el juego"),
-                (Style::Slopes, "Pendientes", "Verde: se anda bien. Amarillo: cuesta. Rojo: un tanque no sube"),
+                (
+                    Style::Relief,
+                    lang.of(("Relief", "Relieve")),
+                    lang.of(("Colored by height, with contour lines", "Colores según la altura, con curvas de nivel")),
+                ),
+                (
+                    Style::Satellite,
+                    lang.of(("Satellite", "Satélite")),
+                    lang.of(("Close to what you see in the game", "Parecido a como se ve en el juego")),
+                ),
+                (
+                    Style::Slopes,
+                    lang.of(("Slopes", "Pendientes")),
+                    lang.of((
+                        "Green: easy going. Yellow: hard going. Red: a tank cannot climb it",
+                        "Verde: se anda bien. Amarillo: cuesta. Rojo: un tanque no sube",
+                    )),
+                ),
             ] {
                 ui.selectable_value(&mut editor.style, style, name).on_hover_text(hint);
             }
@@ -135,19 +194,22 @@ pub fn status_bar(editor: &mut Editor, ui: &mut Ui) {
             };
             if let Some(at) = editor.hover {
                 let ((east, north), (height, slope)) = (coordinates(at), probe(&editor.field, at));
-                cell(ui, 78.0, "Cuadro", square(at));
+                cell(ui, 78.0, lang.of(("Square", "Cuadro")), square(at));
                 cell(ui, 142.0, "Coord.", format!("{east:04.0} E {north:04.0} N"));
-                cell(ui, 82.0, "Altura", format!("{height:.0} m"));
-                cell(ui, 92.0, "Pendiente", format!("{slope:.0}°"));
+                cell(ui, 82.0, lang.of(("Height", "Altura")), format!("{height:.0} m"));
+                cell(ui, 92.0, lang.of(("Slope", "Pendiente")), format!("{slope:.0}°"));
             } else {
-                ui.weak("Pasá el puntero por el mapa para ver las coordenadas");
+                ui.weak(lang.of((
+                    "Move the pointer over the map to see the coordinates",
+                    "Pasá el puntero por el mapa para ver las coordenadas",
+                )));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if editor.workshop.busy() {
                     ui.spinner();
-                    ui.weak("Generando el terreno…");
+                    ui.weak(lang.of(("Generating the terrain…", "Generando el terreno…")));
                 } else if editor.style != Style::Satellite {
-                    ui.weak(format!("Curvas cada {:.0} m", contour_step(editor.view.scale)));
+                    ui.weak(format!("{} {:.0} m", lang.of(("Contours every", "Curvas cada")), contour_step(editor.view.scale)));
                 }
             });
         });
@@ -155,6 +217,7 @@ pub fn status_bar(editor: &mut Editor, ui: &mut Ui) {
 }
 
 pub fn tool_bar(editor: &mut Editor, ui: &mut Ui) {
+    let lang = editor.lang;
     let ctx = ui.ctx().clone();
     let frame = Frame::new().fill(theme::PANEL).inner_margin(Margin::symmetric(8, 6));
     Panel::left("herramientas").resizable(false).exact_size(50.0).frame(frame).show(ui, |ui| {
@@ -166,55 +229,94 @@ pub fn tool_bar(editor: &mut Editor, ui: &mut Ui) {
                     ui.add_space(3.0);
                     ui.add(eframe::egui::Label::new(RichText::new(name).size(8.5).color(DIM)).extend());
                 };
-                group(ui, "MAPA");
-                if icon_button(ui, Icon::New, false, true, "Mapa nuevo").clicked() {
+                group(ui, lang.of(("MAP", "MAPA")));
+                if icon_button(ui, Icon::New, false, true, lang.of(("New map", "Mapa nuevo"))).clicked() {
                     editor.request(&ctx, Request::New);
                 }
-                if icon_button(ui, Icon::Open, false, true, "Abrir un mapa").clicked() {
+                if icon_button(ui, Icon::Open, false, true, lang.of(("Open a map", "Abrir un mapa"))).clicked() {
                     editor.request(&ctx, Request::Open);
                 }
-                if icon_button(ui, Icon::Save, false, true, "Guardar").clicked() {
+                if icon_button(ui, Icon::Save, false, true, lang.of(("Save", "Guardar"))).clicked() {
                     editor.save(&ctx, false);
                 }
-                if icon_button(ui, Icon::Dice, false, true, "Generar otro terreno al azar (G)").clicked() {
+                if icon_button(
+                    ui,
+                    Icon::Dice,
+                    false,
+                    true,
+                    lang.of(("Generate another random terrain (G)", "Generar otro terreno al azar (G)")),
+                )
+                .clicked()
+                {
                     editor.generate();
                 }
-                group(ui, "TANQUES");
+                group(ui, lang.of(("TANKS", "TANQUES")));
                 for (icon, tool, hint) in [
-                    (Icon::Pointer, Tool::Select, "Elegir, mover y girar (V)\nArrastrar el fondo corre el mapa"),
-                    (Icon::OwnTank, Tool::Player, "Ubicar mi tanque (P)\nClic para ponerlo; arrastrando, se orienta"),
-                    (Icon::EnemyTank, Tool::Enemy, "Agregar enemigos (E)\nClic para poner cada uno; arrastrando, se orienta"),
+                    (
+                        Icon::Pointer,
+                        Tool::Select,
+                        lang.of((
+                            "Select, move and turn (V)\nDrag the background to pan the map",
+                            "Elegir, mover y girar (V)\nArrastrar el fondo corre el mapa",
+                        )),
+                    ),
+                    (
+                        Icon::OwnTank,
+                        Tool::Player,
+                        lang.of((
+                            "Place my tank (P)\nClick to place it; drag to set its heading",
+                            "Ubicar mi tanque (P)\nClic para ponerlo; arrastrando, se orienta",
+                        )),
+                    ),
+                    (
+                        Icon::EnemyTank,
+                        Tool::Enemy,
+                        lang.of((
+                            "Add enemies (E)\nClick to place each one; drag to set its heading",
+                            "Agregar enemigos (E)\nClic para poner cada uno; arrastrando, se orienta",
+                        )),
+                    ),
                 ] {
                     if icon_button(ui, icon, editor.tool == tool, true, hint).clicked() {
                         editor.tool = tool;
                     }
                 }
                 let enemy = editor.selected.filter(|who| *who != Who::Player);
-                if icon_button(ui, Icon::Trash, false, enemy.is_some(), "Borrar el enemigo elegido (Supr)").clicked()
+                if icon_button(
+                    ui,
+                    Icon::Trash,
+                    false,
+                    enemy.is_some(),
+                    lang.of(("Delete the selected enemy (Del)", "Borrar el enemigo elegido (Supr)")),
+                )
+                .clicked()
                     && let Some(who) = enemy
                 {
                     editor.remove(who);
                 }
-                group(ui, "MEDIR");
-                for (icon, tool, hint) in
-                    [(Icon::Ruler, Tool::Ruler, "Medir una distancia (R)"), (Icon::Circle, Tool::Circle, "Medir un radio (C)")]
-                {
+                group(ui, lang.of(("MEASURE", "MEDIR")));
+                for (icon, tool, hint) in [
+                    (Icon::Ruler, Tool::Ruler, lang.of(("Measure a distance (R)", "Medir una distancia (R)"))),
+                    (Icon::Circle, Tool::Circle, lang.of(("Measure a radius (C)", "Medir un radio (C)"))),
+                ] {
                     if icon_button(ui, icon, editor.tool == tool, true, hint).clicked() {
                         editor.tool = tool;
                     }
                 }
-                group(ui, "VER");
-                if icon_button(ui, Icon::Fit, false, true, "Ver el mapa entero (F)").clicked() {
+                group(ui, lang.of(("VIEW", "VER")));
+                if icon_button(ui, Icon::Fit, false, true, lang.of(("See the whole map (F)", "Ver el mapa entero (F)"))).clicked()
+                {
                     editor.view.fit();
                 }
-                if icon_button(ui, Icon::Undo, false, editor.can_undo(), "Deshacer").clicked() {
+                if icon_button(ui, Icon::Undo, false, editor.can_undo(), lang.of(("Undo", "Deshacer"))).clicked() {
                     editor.undo();
                 }
-                if icon_button(ui, Icon::Redo, false, editor.can_redo(), "Rehacer").clicked() {
+                if icon_button(ui, Icon::Redo, false, editor.can_redo(), lang.of(("Redo", "Rehacer"))).clicked() {
                     editor.redo();
                 }
-                group(ui, "JUGAR");
-                if icon_button(ui, Icon::Play, false, !editor.playing(), "Jugar este mapa").clicked() {
+                group(ui, lang.of(("PLAY", "JUGAR")));
+                if icon_button(ui, Icon::Play, false, !editor.playing(), lang.of(("Play this map", "Jugar este mapa"))).clicked()
+                {
                     editor.play(&ctx);
                 }
             },
@@ -223,11 +325,16 @@ pub fn tool_bar(editor: &mut Editor, ui: &mut Ui) {
 }
 
 pub fn side_panel(editor: &mut Editor, ui: &mut Ui) {
+    let lang = editor.lang;
     let ctx = ui.ctx().clone();
     let frame = Frame::new().fill(theme::PANEL).inner_margin(Margin::same(12));
     Panel::right("mapa").resizable(false).exact_size(292.0).frame(frame).show(ui, |ui| {
         Panel::bottom("jugar").frame(Frame::new().inner_margin(Margin { top: 10, ..Margin::ZERO })).show(ui, |ui| {
-            let text = if editor.playing() { "El juego está abierto" } else { "Jugar este mapa" };
+            let text = if editor.playing() {
+                lang.of(("The game is open", "El juego está abierto"))
+            } else {
+                lang.of(("Play this map", "Jugar este mapa"))
+            };
             let button = Button::new(RichText::new(text).size(15.0).strong()).fill(Color32::from_rgb(36, 104, 134));
             ui.add_enabled_ui(!editor.playing(), |ui| {
                 if ui.add_sized(vec2(ui.available_width(), 34.0), button).clicked() {
@@ -237,7 +344,7 @@ pub fn side_panel(editor: &mut Editor, ui: &mut Ui) {
         });
         CentralPanel::no_frame().show(ui, |ui| {
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                title(ui, "NOMBRE");
+                title(ui, lang.of(("NAME", "NOMBRE")));
                 ui.add(TextEdit::singleline(&mut editor.map.name).desired_width(f32::INFINITY).char_limit(60));
                 terrain_section(editor, ui);
                 units_section(editor, ui);
@@ -248,25 +355,30 @@ pub fn side_panel(editor: &mut Editor, ui: &mut Ui) {
 }
 
 fn terrain_section(editor: &mut Editor, ui: &mut Ui) {
-    title(ui, "TERRENO");
-    let button = Button::new(RichText::new("Generar otro al azar").size(14.0));
+    let lang = editor.lang;
+    title(ui, lang.of(("TERRAIN", "TERRENO")));
+    let button = Button::new(RichText::new(lang.of(("Generate a random one", "Generar otro al azar"))).size(14.0));
     if ui
         .add_sized(vec2(ui.available_width(), 28.0), button)
-        .on_hover_text("Reparte de nuevo cerros, cordilleras, ondulaciones y cauces (G)")
+        .on_hover_text(lang.of((
+            "Deals out hills, ranges, dunes and dry riverbeds again (G)",
+            "Reparte de nuevo cerros, cordilleras, ondulaciones y cauces (G)",
+        )))
         .clicked()
     {
         editor.generate();
     }
     Grid::new("terreno").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-        ui.label("Número");
+        ui.label(lang.of(("Number", "Número")));
         let land = &mut editor.map.land;
         let mut seed = land.seed;
-        let hint = "Con el mismo número sale siempre el mismo terreno";
+        let hint =
+            lang.of(("The same number always gives the same terrain", "Con el mismo número sale siempre el mismo terreno"));
         if ui.add(DragValue::new(&mut seed).range(0..=999_999).speed(0.05)).on_hover_text(hint).changed() {
             land.reseed(seed);
         }
         ui.end_row();
-        ui.label("Cerros");
+        ui.label(lang.of(("Hills", "Cerros")));
         let mut count = land.djebels.len();
         if ui.add(DragValue::new(&mut count).range(0..=6).speed(0.03)).changed() {
             land.set_djebels(count);
@@ -274,15 +386,15 @@ fn terrain_section(editor: &mut Editor, ui: &mut Ui) {
         ui.end_row();
         ui.spacing_mut().slider_width = 118.0;
         for (name, value, most) in [
-            ("Montañas", &mut land.mountains, 2.0),
-            ("Ondulaciones", &mut land.waves, 2.5),
-            ("Cauces secos", &mut land.wadis, 2.5),
-            ("Rocas", &mut land.rocks, 3.0),
-            ("Plantas", &mut land.plants, 3.0),
+            (lang.of(("Mountains", "Montañas")), &mut land.mountains, 2.0),
+            (lang.of(("Undulations", "Ondulaciones")), &mut land.waves, 2.5),
+            (lang.of(("Dry riverbeds", "Cauces secos")), &mut land.wadis, 2.5),
+            (lang.of(("Rocks", "Rocas")), &mut land.rocks, 3.0),
+            (lang.of(("Plants", "Plantas")), &mut land.plants, 3.0),
         ] {
             ui.label(name);
             let mut share = *value * 100.0;
-            if ui.add(Slider::new(&mut share, 0.0..=most * 100.0).step_by(5.0).suffix(" %")).changed() {
+            if ui.add(Slider::new(&mut share, 0.0..=most * 100.0).step_by(5.0).suffix(lang.of(("%", " %")))).changed() {
                 *value = share / 100.0;
             }
             ui.end_row();
@@ -291,21 +403,22 @@ fn terrain_section(editor: &mut Editor, ui: &mut Ui) {
 }
 
 fn units_section(editor: &mut Editor, ui: &mut Ui) {
-    title(ui, "TANQUES");
-    let rows: Vec<(Who, String, String)> = editor
+    let lang = editor.lang;
+    title(ui, lang.of(("TANKS", "TANQUES")));
+    let rows: Vec<(Who, String, String, bool)> = editor
         .map
         .units()
         .map(|(who, unit)| {
             let state = match unit.motion {
-                _ if unit.wrecked() => "carcasa",
-                Motion::Patrol(_) => "móvil",
+                _ if unit.wrecked() => lang.of(("wreck", "carcasa")),
+                Motion::Patrol(_) => lang.of(("moving", "móvil")),
                 Motion::Fixed if who == Who::Player => "",
-                Motion::Fixed => "fijo",
+                Motion::Fixed => lang.of(("fixed", "fijo")),
             };
-            (who, editor.name_of(who), format!("{state}  {}", square(unit.at.into())))
+            (who, editor.name_of(who), format!("{state}  {}", square(unit.at.into())), unit.wrecked())
         })
         .collect();
-    for (who, name, state) in rows {
+    for (who, name, state, wrecked) in rows {
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), eframe::egui::Sense::click());
         let fill = match (editor.selected == Some(who), response.hovered()) {
             (true, _) => Color32::from_rgb(36, 104, 134),
@@ -315,7 +428,7 @@ fn units_section(editor: &mut Editor, ui: &mut Ui) {
         let painter = ui.painter();
         painter.rect_filled(rect, 3.0, fill);
         let color = match who {
-            _ if state.starts_with("carcasa") => theme::WRECK,
+            _ if wrecked => theme::WRECK,
             Who::Player => theme::OWN,
             Who::Enemy(_) => theme::ENEMY,
         };
@@ -323,7 +436,10 @@ fn units_section(editor: &mut Editor, ui: &mut Ui) {
         let font = eframe::egui::FontId::proportional(13.0);
         painter.text(rect.left_center() + vec2(24.0, 0.0), Align2::LEFT_CENTER, name, font.clone(), theme::TEXT);
         painter.text(rect.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, state, font, DIM);
-        let response = response.on_hover_text("Clic para elegirlo, doble clic para verlo de cerca, clic derecho para su ficha");
+        let response = response.on_hover_text(lang.of((
+            "Click to select it, double click to see it up close, right click for its card",
+            "Clic para elegirlo, doble clic para verlo de cerca, clic derecho para su ficha",
+        )));
         if response.clicked() {
             editor.selected = Some(who);
         }
@@ -337,23 +453,27 @@ fn units_section(editor: &mut Editor, ui: &mut Ui) {
         }
     }
     if editor.map.enemies.is_empty() {
-        ui.weak("Sin enemigos. Agregalos con el tanque rojo de la izquierda.");
+        ui.weak(lang.of((
+            "No enemies. Add them with the red tank on the left.",
+            "Sin enemigos. Agregalos con el tanque rojo de la izquierda.",
+        )));
     }
 }
 
 fn problems_section(editor: &mut Editor, ui: &mut Ui) {
+    let lang = editor.lang;
     // Mientras se genera otro terreno, el que está a la vista es el anterior.
     let field = Arc::clone(&editor.field);
     let problems = editor.map.problems(&field.ground);
     if problems.is_empty() || editor.workshop.busy() {
         return;
     }
-    title(ui, "PARA REVISAR");
+    title(ui, lang.of(("WORTH CHECKING", "PARA REVISAR")));
     for problem in problems {
         let text = match problem.who {
-            Some(who) => format!("{}: {}", editor.name_of(who), problem.text),
+            Some(who) => format!("{}: {}", editor.name_of(who), lang.read(&problem.text)),
             None => {
-                let mut letters = problem.text.chars();
+                let mut letters = lang.read(&problem.text).chars();
                 letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
             }
         };
@@ -369,11 +489,12 @@ fn problems_section(editor: &mut Editor, ui: &mut Ui) {
 
 /// La ficha del clic derecho.
 pub fn card(editor: &mut Editor, ctx: &Context) {
+    let lang = editor.lang;
     let Some((card, at, number)) = editor.card else { return };
     let heading = match card {
         Card::Unit(who) => editor.name_of(who),
-        Card::Measure(_) => "Medición".into(),
-        Card::Spot(at) => format!("Cuadro {}", square(at)),
+        Card::Measure(_) => lang.of(("Measurement", "Medición")).into(),
+        Card::Spot(at) => format!("{} {}", lang.of(("Square", "Cuadro")), square(at)),
     };
     let mut open = true;
     Window::new(RichText::new(heading).strong().color(ACCENT))
@@ -399,15 +520,17 @@ pub fn card(editor: &mut Editor, ctx: &Context) {
 }
 
 fn spot_card(editor: &mut Editor, ui: &mut Ui, at: Vec2) {
+    let lang = editor.lang;
     let ((east, north), (height, slope)) = (coordinates(at), probe(&editor.field, at));
-    ui.weak(format!("{east:04.0} E  {north:04.0} N · {height:.0} m de altura · {slope:.0}°"));
+    let up = lang.of(("m high", "m de altura"));
+    ui.weak(format!("{east:04.0} E  {north:04.0} N · {height:.0} {up} · {slope:.0}°"));
     let wide = |text: &str| Button::new(text.to_string()).min_size(vec2(220.0, 24.0));
-    if ui.add(wide("Poner un Sherman acá")).clicked() {
+    if ui.add(wide(lang.of(("Place a Sherman here", "Poner un Sherman acá")))).clicked() {
         let who = editor.place(Model::Sherman, at);
         editor.selected = Some(who);
         editor.card = None;
     }
-    if ui.add(wide("Traer mi tanque acá")).clicked() {
+    if ui.add(wide(lang.of(("Bring my tank here", "Traer mi tanque acá")))).clicked() {
         let who = editor.place(editor.map.player.model, at);
         editor.selected = Some(who);
         editor.card = None;
@@ -415,32 +538,34 @@ fn spot_card(editor: &mut Editor, ui: &mut Ui, at: Vec2) {
 }
 
 fn measure_card(editor: &mut Editor, ui: &mut Ui, index: usize) {
+    let lang = editor.lang;
     let Some(measure) = editor.measures.get_mut(index) else { return editor.card = None };
-    ui.label(describe(measure, &editor.field));
+    ui.label(describe(measure, &editor.field, lang));
     if measure.round {
         let way = measure.to - measure.from;
         let mut radius = way.length();
         ui.horizontal(|ui| {
-            ui.label("Radio");
+            ui.label(lang.of(("Radius", "Radio")));
             if ui.add(DragValue::new(&mut radius).range(1.0..=SIZE).suffix(" m").max_decimals(0)).changed() {
                 let way = if way == Vec2::ZERO { vec2(1.0, 0.0) } else { way.normalized() };
                 measure.to = measure.from + way * radius;
             }
         });
     }
-    if ui.button("Borrar").clicked() {
+    if ui.button(lang.of(("Delete", "Borrar"))).clicked() {
         editor.measures.remove(index);
         editor.card = None;
     }
 }
 
 fn unit_card(editor: &mut Editor, ui: &mut Ui, who: Who) {
+    let lang = editor.lang;
     let Some(unit) = editor.map.unit_mut(who) else { return editor.card = None };
     let own = who == Who::Player;
     ui.spacing_mut().slider_width = 130.0;
     ui.weak(&unit.model.sheet().name);
     Grid::new("datos").num_columns(2).spacing(vec2(12.0, 7.0)).show(ui, |ui| {
-        ui.label("Posición");
+        ui.label(lang.of(("Position", "Posición")));
         ui.horizontal(|ui| {
             let edge = SIZE / 2.0 - map::EDGE;
             let (mut east, mut north) = coordinates(unit.at.into());
@@ -452,82 +577,96 @@ fn unit_card(editor: &mut Editor, ui: &mut Ui, who: Who) {
             }
         });
         ui.end_row();
-        ui.label("Rumbo");
+        ui.label(lang.of(("Heading", "Rumbo")));
         ui.horizontal(|ui| {
             let mut heading = unit.heading;
             if ui.add(DragValue::new(&mut heading).max_decimals(0).suffix("°")).changed() {
                 unit.heading = heading.rem_euclid(360.0);
             }
-            ui.weak("torreta");
-            ui.add(DragValue::new(&mut unit.turret).range(-180.0..=180.0).max_decimals(0).suffix("°"))
-                .on_hover_text("Respecto del casco. Positivo, hacia la derecha");
+            ui.weak(lang.of(("turret", "torreta")));
+            ui.add(DragValue::new(&mut unit.turret).range(-180.0..=180.0).max_decimals(0).suffix("°")).on_hover_text(
+                lang.of(("Relative to the hull. Positive, to the right", "Respecto del casco. Positivo, hacia la derecha")),
+            );
         });
         ui.end_row();
         if !own {
-            ui.label("Estado");
+            ui.label(lang.of(("State", "Estado")));
             ui.add_enabled_ui(!unit.wrecked(), |ui| {
                 ui.horizontal(|ui| {
                     let moving = matches!(unit.motion, Motion::Patrol(_));
-                    if ui.selectable_label(!moving, "Fijo").clicked() {
+                    if ui.selectable_label(!moving, lang.of(("Fixed", "Fijo"))).clicked() {
                         unit.motion = Motion::Fixed;
                     }
-                    if ui.selectable_label(moving, "Móvil").clicked() && !moving {
+                    if ui.selectable_label(moving, lang.of(("Moving", "Móvil"))).clicked() && !moving {
                         unit.motion = Motion::Patrol(60.0);
                     }
                 });
             });
             ui.end_row();
             if let (false, Motion::Patrol(radius)) = (unit.wrecked(), &mut unit.motion) {
-                ui.label("Zona");
+                ui.label(lang.of(("Area", "Zona")));
                 ui.add(Slider::new(radius, 25.0..=400.0).step_by(5.0).suffix(" m"))
-                    .on_hover_text("Radio del círculo que recorre al azar");
+                    .on_hover_text(lang.of(("Radius of the circle it wanders in", "Radio del círculo que recorre al azar")));
                 ui.end_row();
             }
         }
-        ui.label("Daño inicial");
+        ui.label(lang.of(("Initial damage", "Daño inicial")));
         let most = if own { 90.0 } else { 100.0 };
-        ui.add(Slider::new(&mut unit.damage, 0.0..=most).step_by(5.0).fixed_decimals(0).suffix(" %"));
+        ui.add(Slider::new(&mut unit.damage, 0.0..=most).step_by(5.0).fixed_decimals(0).suffix(lang.of(("%", " %"))));
         ui.end_row();
     });
     if unit.wrecked() {
-        ui.weak("Con 100 % es una carcasa quemada: sirve de cobertura.");
+        ui.weak(
+            lang.of((
+                "At 100% it is a burnt-out wreck: good for cover.",
+                "Con 100 % es una carcasa quemada: sirve de cobertura.",
+            )),
+        );
     } else if !own {
-        ui.add(Checkbox::new(&mut unit.objective, "Hay que destruirlo para ganar"));
+        ui.add(Checkbox::new(&mut unit.objective, lang.of(("Must be destroyed to win", "Hay que destruirlo para ganar"))));
     }
     if !unit.wrecked() {
-        ammunition(ui, unit, own);
+        ammunition(ui, unit, own, lang);
     }
     if !own {
         ui.separator();
         ui.horizontal(|ui| {
-            if ui.button("Duplicar").clicked() {
+            if ui.button(lang.of(("Duplicate", "Duplicar"))).clicked() {
                 editor.duplicate(who);
             }
-            if ui.button("Borrar").clicked() {
+            if ui.button(lang.of(("Delete", "Borrar"))).clicked() {
                 editor.remove(who);
             }
         });
     }
 }
 
-fn ammunition(ui: &mut Ui, unit: &mut Unit, own: bool) {
+fn ammunition(ui: &mut Ui, unit: &mut Unit, own: bool, lang: Lang) {
     for stowage in &unit.model.sheet().stowage {
         let total: u32 = stowage.loads.iter().map(|load| unit.rounds(&load.name)).sum();
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&stowage.weapon).strong());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.weak(format!("{total} de {}", stowage.capacity)));
+            ui.label(RichText::new(lang.read(&stowage.weapon)).strong());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.weak(format!("{total} {} {}", lang.of(("of", "de")), stowage.capacity))
+            });
         });
         for load in &stowage.loads {
             ui.horizontal(|ui| {
                 ui.label(&load.name);
-                ui.weak(&load.about);
+                ui.weak(lang.read(&load.about));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let step = stowage.step;
                     let count = unit.rounds(&load.name);
                     // Se cambia de a cargadores enteros; no pasa de lo que entra en el tanque.
                     let more = ui.add_enabled(total + step <= stowage.capacity, Button::new("+").min_size(vec2(22.0, 0.0)));
-                    if more.on_disabled_hover_text("No entra más: primero sacá de otra munición").clicked() {
+                    if more
+                        .on_disabled_hover_text(lang.of((
+                            "No more room: first remove some other ammunition",
+                            "No entra más: primero sacá de otra munición",
+                        )))
+                        .clicked()
+                    {
                         unit.set_rounds(stowage, &load.name, count + step);
                     }
                     let mut wanted = count;
@@ -542,10 +681,10 @@ fn ammunition(ui: &mut Ui, unit: &mut Unit, own: bool) {
         }
     }
     ui.horizontal(|ui| {
-        if ui.add_enabled(!unit.ammo.is_empty(), Button::new("Dotación normal").small()).clicked() {
+        if ui.add_enabled(!unit.ammo.is_empty(), Button::new(lang.of(("Normal load", "Dotación normal"))).small()).clicked() {
             unit.ammo.clear();
         }
-        if ui.add(Button::new("Vaciar todo").small()).clicked() {
+        if ui.add(Button::new(lang.of(("Empty all", "Vaciar todo"))).small()).clicked() {
             for stowage in &unit.model.sheet().stowage {
                 for load in &stowage.loads {
                     unit.set_rounds(stowage, &load.name, 0);
@@ -554,11 +693,15 @@ fn ammunition(ui: &mut Ui, unit: &mut Unit, own: bool) {
         }
     });
     if !own {
-        ui.weak("Todavía no disparan. Sin tiros de cañón, no explota.");
+        ui.weak(lang.of((
+            "They do not shoot yet. Without cannon rounds, it will not explode.",
+            "Todavía no disparan. Sin tiros de cañón, no explota.",
+        )));
     }
 }
 
 pub fn dialogs(editor: &mut Editor, ctx: &Context) {
+    let lang = editor.lang;
     notice(editor, ctx);
     if editor.help {
         help(editor, ctx);
@@ -567,11 +710,16 @@ pub fn dialogs(editor: &mut Editor, ctx: &Context) {
     let mut answer = None;
     let modal = Modal::new(Id::unique("sin guardar")).show(ctx, |ui| {
         ui.set_width(330.0);
-        ui.label(RichText::new("Hay cambios sin guardar").strong().size(15.0));
-        ui.label(format!("¿Guardar «{}» antes de seguir?", editor.map.name));
+        ui.label(RichText::new(lang.of(("There are unsaved changes", "Hay cambios sin guardar"))).strong().size(15.0));
+        let name = &editor.map.name;
+        ui.label(lang.of((format!("Save “{name}” before going on?"), format!("¿Guardar «{name}» antes de seguir?"))));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            for (text, choice) in [("Guardar", 0), ("No guardar", 1), ("Cancelar", 2)] {
+            for (text, choice) in [
+                (lang.of(("Save", "Guardar")), 0),
+                (lang.of(("Do not save", "No guardar")), 1),
+                (lang.of(("Cancel", "Cancelar")), 2),
+            ] {
                 if ui.button(text).clicked() {
                     answer = Some(choice);
                 }
@@ -611,29 +759,30 @@ fn notice(editor: &mut Editor, ctx: &Context) {
 }
 
 fn help(editor: &mut Editor, ctx: &Context) {
+    let lang = editor.lang;
     let modal = Modal::new(Id::unique("ayuda")).show(ctx, |ui| {
         ui.set_width(520.0);
-        ui.label(RichText::new("Cómo se usa").strong().size(16.0).color(ACCENT));
+        ui.label(RichText::new(lang.of(("How to use it", "Cómo se usa"))).strong().size(16.0).color(ACCENT));
         Grid::new("ayuda").num_columns(2).spacing(vec2(18.0, 7.0)).show(ui, |ui| {
             for (what, how) in [
-                ("Acercar y alejar", "Rueda del mouse, pellizcar en el pad, o + y −"),
+                (lang.of(("Zoom in and out", "Acercar y alejar")), lang.of(("Mouse wheel, pinch on the trackpad, or + and −", "Rueda del mouse, pellizcar en el pad, o + y −"))),
                 (
-                    "Correr el mapa",
-                    "Arrastrar el fondo, dos dedos en el pad, o las flechas.\nCon otra herramienta: espacio y arrastrar",
+                    lang.of(("Pan the map", "Correr el mapa")),
+                    lang.of(("Drag the background, two fingers on the trackpad, or the arrows.\nWith another tool: space and drag", "Arrastrar el fondo, dos dedos en el pad, o las flechas.\nCon otra herramienta: espacio y arrastrar")),
                 ),
-                ("Mover un tanque", "Arrastrarlo"),
-                ("Girar un tanque", "Elegirlo y arrastrar el punto celeste que tiene adelante"),
-                ("Ficha de un tanque", "Clic derecho: estado, daño, munición"),
-                ("Agregar algo en un lugar", "Clic derecho sobre el terreno"),
+                (lang.of(("Move a tank", "Mover un tanque")), lang.of(("Drag it", "Arrastrarlo"))),
+                (lang.of(("Turn a tank", "Girar un tanque")), lang.of(("Select it and drag the light blue dot in front of it", "Elegirlo y arrastrar el punto celeste que tiene adelante"))),
+                (lang.of(("A tank's card", "Ficha de un tanque")), lang.of(("Right click: state, damage, ammunition", "Clic derecho: estado, daño, munición"))),
+                (lang.of(("Add something at a spot", "Agregar algo en un lugar")), lang.of(("Right click on the terrain", "Clic derecho sobre el terreno"))),
                 (
-                    "Medir",
-                    "Arrastrar de un punto al otro, o un clic en cada uno.\nSi se empieza sobre un tanque, mide desde su centro",
+                    lang.of(("Measure", "Medir")),
+                    lang.of(("Drag from one point to the other, or click on each.\nStarting on a tank measures from its center", "Arrastrar de un punto al otro, o un clic en cada uno.\nSi se empieza sobre un tanque, mide desde su centro")),
                 ),
-                ("Corregir o borrar una medición", "Arrastrar su punta; clic derecho para borrarla"),
-                ("Herramientas", "V elegir · P mi tanque · E enemigos · R distancia · C radio"),
-                ("Terreno nuevo", "G"),
-                ("Ver el mapa entero", "F"),
-                ("Dejar lo que se estaba haciendo", "Esc"),
+                (lang.of(("Fix or delete a measurement", "Corregir o borrar una medición")), lang.of(("Drag its end; right click to delete it", "Arrastrar su punta; clic derecho para borrarla"))),
+                (lang.of(("Tools", "Herramientas")), lang.of(("V select · P my tank · E enemies · R distance · C radius", "V elegir · P mi tanque · E enemigos · R distancia · C radio"))),
+                (lang.of(("New terrain", "Terreno nuevo")), "G"),
+                (lang.of(("See the whole map", "Ver el mapa entero")), "F"),
+                (lang.of(("Stop what you were doing", "Dejar lo que se estaba haciendo")), "Esc"),
             ] {
                 ui.label(RichText::new(what).strong());
                 ui.label(how);
@@ -641,8 +790,8 @@ fn help(editor: &mut Editor, ctx: &Context) {
             }
         });
         ui.add_space(6.0);
-        ui.weak("Los mapas se guardan en la carpeta «maps». Para jugar uno desde la terminal: --map y su nombre.");
-        ui.vertical_centered(|ui| ui.button("Cerrar").clicked()).inner
+        ui.weak(lang.of(("Maps are saved in the “maps” folder. To play one from the terminal: --map and its name.", "Los mapas se guardan en la carpeta «maps». Para jugar uno desde la terminal: --map y su nombre.")));
+        ui.vertical_centered(|ui| ui.button(lang.of(("Close", "Cerrar"))).clicked()).inner
     });
     if modal.inner || modal.should_close() {
         editor.help = false;

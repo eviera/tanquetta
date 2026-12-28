@@ -6,6 +6,7 @@ use std::{
     sync::Arc,
 };
 
+use common::{Lang, Message, Pair, prefs};
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers, Pos2, TextureHandle, Ui, Vec2, ViewportCommand};
 use map::{EDGE, Land, Map, Model, Motion, Unit, Who};
 
@@ -15,6 +16,10 @@ use crate::{
     view::{View, bearing},
 };
 
+/// Título de la ventana.
+pub const TITLE: Pair = ("Tanquetta map editor", "Editor de mapas de Tanquetta");
+/// Cómo se llaman los archivos en las ventanas de abrir y guardar.
+const FILTER: Pair = ("Tanquetta maps", "Mapas de Tanquetta");
 /// Pasos que se pueden deshacer.
 const HISTORY: usize = 300;
 
@@ -61,6 +66,9 @@ pub struct Notice {
 }
 
 pub struct Editor {
+    pub lang: Lang,
+    /// Dónde se recuerda el idioma. Las pruebas y las capturas no lo guardan.
+    pub lang_file: Option<PathBuf>,
     pub map: Map,
     /// Archivo del mapa, si ya se guardó.
     pub path: Option<PathBuf>,
@@ -104,6 +112,8 @@ impl Editor {
     pub fn new(ctx: &Context, map: Map, path: Option<PathBuf>) -> Self {
         let field = Arc::new(Field::new(map.land.clone()));
         Self {
+            lang: Lang::default(),
+            lang_file: None,
             path,
             saved: map.clone(),
             stable: map.clone(),
@@ -164,6 +174,14 @@ impl Editor {
         self.update_title(&ctx);
     }
 
+    /// Cambia el idioma, también para el juego.
+    pub fn speak(&mut self, ctx: &Context, lang: Lang) {
+        self.lang = lang;
+        if let Err(error) = prefs::write(self.lang_file.as_deref(), lang.code()) {
+            self.say(ctx, error, true);
+        }
+    }
+
     /// Si hay cambios sin guardar.
     pub fn changed(&self) -> bool {
         self.map != self.saved
@@ -220,6 +238,11 @@ impl Editor {
         self.notice = Some(Notice { text: text.into(), error, until });
     }
 
+    /// Avisa un error de los mapas.
+    fn complain(&mut self, ctx: &Context, error: &Message) {
+        self.say(ctx, self.lang.read(error), true);
+    }
+
     /// Abre la ficha al lado del punto, del lado en el que entre.
     pub fn open_card(&mut self, card: Card, beside: Pos2) {
         let whole = card_width(card) + 16.0;
@@ -272,7 +295,7 @@ impl Editor {
 
     pub fn name_of(&self, who: Who) -> String {
         match (who, self.map.unit(who)) {
-            (Who::Player, _) => format!("{} (vos)", self.map.player.model.sheet().short),
+            (Who::Player, _) => format!("{} ({})", self.map.player.model.sheet().short, self.lang.of(("you", "vos"))),
             (Who::Enemy(index), Some(unit)) => format!("{} {}", unit.model.sheet().short, index + 1),
             _ => String::new(),
         }
@@ -292,6 +315,7 @@ impl Editor {
         match request {
             Request::New => {
                 let mut map = Map::new(0);
+                map.name = self.lang.of(map::UNTITLED).into();
                 map.land = Land { rocks: self.map.land.rocks, plants: self.map.land.plants, ..map.land };
                 self.replace(map, None);
                 self.generate();
@@ -299,7 +323,9 @@ impl Editor {
                 (self.saved, self.stable) = (self.map.clone(), self.map.clone());
             }
             Request::Open => {
-                let dialog = rfd::FileDialog::new().set_title("Abrir un mapa").add_filter("Mapas de Tanquetta", &["ron"]);
+                let dialog = rfd::FileDialog::new()
+                    .set_title(self.lang.of(("Open a map", "Abrir un mapa")))
+                    .add_filter(self.lang.of(FILTER), &["ron"]);
                 if let Some(path) = dialog.set_directory(map::folder()).pick_file() {
                     self.open_file(ctx, &path);
                 }
@@ -316,10 +342,10 @@ impl Editor {
     fn open_file(&mut self, ctx: &Context, path: &Path) {
         match Map::load(path) {
             Ok(map) => {
-                self.say(ctx, format!("Abierto: {}", map.name), false);
+                self.say(ctx, format!("{}: {}", self.lang.of(("Opened", "Abierto")), map.name), false);
                 self.replace(map, Some(path.into()));
             }
-            Err(error) => self.say(ctx, format!("No se pudo abrir: {error}"), true),
+            Err(error) => self.complain(ctx, &error),
         }
     }
 
@@ -339,7 +365,9 @@ impl Editor {
             _ => {
                 let folder = map::folder();
                 _ = std::fs::create_dir_all(&folder);
-                let dialog = rfd::FileDialog::new().set_title("Guardar el mapa").add_filter("Mapas de Tanquetta", &["ron"]);
+                let dialog = rfd::FileDialog::new()
+                    .set_title(self.lang.of(("Save the map", "Guardar el mapa")))
+                    .add_filter(self.lang.of(FILTER), &["ron"]);
                 let file = format!("{}.ron", file_name(&self.map.name));
                 let Some(path) = dialog.set_directory(folder).set_file_name(file).save_file() else { return false };
                 path
@@ -350,19 +378,24 @@ impl Editor {
 
     pub fn save_to(&mut self, ctx: &Context, path: &Path) -> bool {
         let path = if path.extension().is_some() { path.to_path_buf() } else { path.with_extension("ron") };
-        if self.map.name.trim().is_empty() || self.map.name == map::UNTITLED {
-            self.map.name = path.file_stem().map_or(map::UNTITLED.into(), |stem| stem.to_string_lossy().into_owned());
+        if self.map.name.trim().is_empty() || [map::UNTITLED.0, map::UNTITLED.1].contains(&self.map.name.as_str()) {
+            self.map.name =
+                path.file_stem().map_or(self.lang.of(map::UNTITLED).into(), |stem| stem.to_string_lossy().into_owned());
         }
         match self.map.save(&path) {
             Ok(()) => {
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                self.say(ctx, format!("Guardado. Para jugarlo: botón «Jugar», o --map {name}"), false);
+                let text = self.lang.of((
+                    format!("Saved. To play it: the “Play” button, or --map {name}"),
+                    format!("Guardado. Para jugarlo: botón «Jugar», o --map {name}"),
+                ));
+                self.say(ctx, text, false);
                 self.saved = self.map.clone();
                 self.path = Some(path);
                 true
             }
             Err(error) => {
-                self.say(ctx, error, true);
+                self.complain(ctx, &error);
                 false
             }
         }
@@ -371,11 +404,11 @@ impl Editor {
     /// Abre el juego con el mapa tal como está, aunque no se haya guardado.
     pub fn play(&mut self, ctx: &Context) {
         if self.playing() {
-            return self.say(ctx, "El juego ya está abierto", false);
+            return self.say(ctx, self.lang.of(("The game is already open", "El juego ya está abierto")), false);
         }
         let draft = std::env::temp_dir().join("tanquetta-prueba.ron");
         if let Err(error) = self.map.save(&draft) {
-            return self.say(ctx, error, true);
+            return self.complain(ctx, &error);
         }
         let root = map::folder().parent().map(Path::to_path_buf).unwrap_or_default();
         // Con el código a mano lo abre Cargo, que lo compila solo si hace falta; si no, el ejecutable que está al lado del editor.
@@ -392,9 +425,16 @@ impl Editor {
         match command.spawn() {
             Ok(child) => {
                 self.game = Some(child);
-                self.say(ctx, "Abriendo el juego… La primera vez puede tardar un par de minutos en compilar", false);
+                let text = self.lang.of((
+                    "Opening the game… The first time it may take a couple of minutes to compile",
+                    "Abriendo el juego… La primera vez puede tardar un par de minutos en compilar",
+                ));
+                self.say(ctx, text, false);
             }
-            Err(error) => self.say(ctx, format!("No se pudo abrir el juego: {error}"), true),
+            Err(error) => {
+                let text = self.lang.of(("The game could not be opened", "No se pudo abrir el juego"));
+                self.say(ctx, format!("{text}: {error}"), true);
+            }
         }
     }
 
@@ -409,7 +449,11 @@ impl Editor {
             Ok(Some(status)) => {
                 self.game = None;
                 if !status.success() {
-                    self.say(ctx, "El juego se cerró con un error: el detalle está en la terminal", true);
+                    let text = self.lang.of((
+                        "The game closed with an error: the details are in the terminal",
+                        "El juego se cerró con un error: el detalle está en la terminal",
+                    ));
+                    self.say(ctx, text, true);
                 }
             }
             Err(_) => self.game = None,
@@ -417,8 +461,8 @@ impl Editor {
     }
 
     fn update_title(&mut self, ctx: &Context) {
-        let mark = if self.changed() { " (sin guardar)" } else { "" };
-        let title = format!("{}{mark} · Editor de mapas de Tanquetta", self.map.name);
+        let mark = if self.changed() { self.lang.of((" (not saved)", " (sin guardar)")) } else { "" };
+        let title = format!("{}{mark} · {}", self.map.name, self.lang.of(TITLE));
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -531,7 +575,7 @@ pub fn file_name(name: &str) -> String {
     });
     let words: String = plain.collect();
     let slug = words.split('-').filter(|word| !word.is_empty()).collect::<Vec<_>>().join("-");
-    if slug.is_empty() { "mapa".into() } else { slug }
+    if slug.is_empty() { "map".into() } else { slug }
 }
 
 /// Zona que recorre un tanque, si se mueve.

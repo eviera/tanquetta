@@ -1,4 +1,5 @@
 // Lo que el editor necesita saber de cada tanque: cómo se llama, qué armas lleva y cuánta munición entra.
+// Los textos van en inglés y en español.
 //
 // Fuentes:
 //   [1] https://en.wikipedia.org/wiki/2_cm_KwK_30 y https://en.wikipedia.org/wiki/Panzer_II (dotación total)
@@ -11,13 +12,13 @@
         // Largo y ancho, en metros: para dibujarlo a escala.
         size: (4.81, 2.22),
         stowage: [
-            (weapon: "Cañón de 2 cm KwK 30", capacity: 180, step: 10, loads: [ // [1]
-                (name: "Pzgr. 39", about: "perforante", count: 90),
-                (name: "Pzgr. 40", about: "perforante de tungsteno", count: 30),
-                (name: "Sprgr. 39", about: "explosiva", count: 60),
+            (weapon: ("2 cm KwK 30 cannon", "Cañón de 2 cm KwK 30"), capacity: 180, step: 10, loads: [ // [1]
+                (name: "Pzgr. 39", about: ("armor-piercing", "perforante"), count: 90),
+                (name: "Pzgr. 40", about: ("tungsten core", "perforante de tungsteno"), count: 30),
+                (name: "Sprgr. 39", about: ("high-explosive", "explosiva"), count: 60),
             ]),
-            (weapon: "Ametralladora MG 34", capacity: 2250, step: 150, loads: [ // [1]
-                (name: "SmK", about: "bala con núcleo de acero", count: 2250),
+            (weapon: ("MG 34 machine gun", "Ametralladora MG 34"), capacity: 2250, step: 150, loads: [ // [1]
+                (name: "SmK", about: ("steel-core bullet", "bala con núcleo de acero"), count: 2250),
             ]),
         ],
     ),
@@ -26,12 +27,12 @@
         short: "Sherman",
         size: (5.84, 2.62), // [2]
         stowage: [
-            (weapon: "Cañón de 75 mm M3", capacity: 90, step: 1, loads: [ // [2]
-                (name: "M61", about: "perforante", count: 50),
-                (name: "M48", about: "explosiva", count: 40),
+            (weapon: ("75 mm M3 gun", "Cañón de 75 mm M3"), capacity: 90, step: 1, loads: [ // [2]
+                (name: "M61", about: ("armor-piercing", "perforante"), count: 50),
+                (name: "M48", about: ("high-explosive", "explosiva"), count: 40),
             ]),
-            (weapon: "Ametralladoras de 7,62 mm", capacity: 4750, step: 250, loads: [ // [2]
-                (name: "M2 AP", about: "perforante", count: 4750),
+            (weapon: (".30 cal. machine guns", "Ametralladoras de 7,62 mm"), capacity: 4750, step: 250, loads: [ // [2]
+                (name: "M2 AP", about: ("armor-piercing", "perforante"), count: 4750),
             ]),
         ],
     ),

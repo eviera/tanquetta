@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, sync::OnceLock};
 
+use common::Message;
 use serde::{Deserialize, Serialize};
 
 /// Tanques que se pueden poner en un mapa.
@@ -24,7 +25,8 @@ pub struct Sheet {
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Stowage {
-    pub weapon: String,
+    /// En inglés y en español, igual que `about`.
+    pub weapon: Message,
     /// Tiros que entran en total, y de a cuántos vienen: el cargador.
     pub capacity: u32,
     pub step: u32,
@@ -35,7 +37,7 @@ pub struct Stowage {
 #[serde(deny_unknown_fields)]
 pub struct Load {
     pub name: String,
-    pub about: String,
+    pub about: Message,
     /// Dotación normal.
     pub count: u32,
 }

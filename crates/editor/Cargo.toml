@@ -10,6 +10,7 @@ name = "tanquetta-editor"
 path = "src/main.rs"
 
 [dependencies]
+common = { path = "../common" }
 eframe = "0.38.1"
 map = { path = "../map" }
 # Ventanas de abrir y guardar del sistema.
