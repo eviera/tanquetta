@@ -67,7 +67,13 @@ impl Plugin for TankPlugin {
 
 /// Modelos siempre cargados, para que al empezar de nuevo los tanques aparezcan enseguida.
 #[derive(Resource)]
-struct Models(#[expect(dead_code, reason = "solo los mantiene en memoria")] Vec<Handle<WorldAsset>>);
+pub struct Models(Vec<Handle<WorldAsset>>);
+
+impl Models {
+    pub fn loaded(&self, assets: &AssetServer) -> bool {
+        self.0.iter().all(|model| assets.is_loaded_with_dependencies(model))
+    }
+}
 
 fn scene(assets: &AssetServer, model: TankModel) -> Handle<WorldAsset> {
     assets.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{}.glb", model.file())))
@@ -146,7 +152,18 @@ pub struct TankSpecs {
 }
 
 #[derive(Resource, Default)]
-struct TankMaterials(HashMap<String, Handle<StandardMaterial>>);
+pub struct TankMaterials(HashMap<String, Handle<StandardMaterial>>);
+
+impl TankMaterials {
+    /// Si ya están las texturas de todos los tanques de la escena.
+    pub fn loaded(&self, assets: &AssetServer, materials: &Assets<StandardMaterial>) -> bool {
+        !self.0.is_empty()
+            && self.0.values().filter_map(|handle| materials.get(handle)).all(|material| {
+                let textures = [&material.base_color_texture, &material.normal_map_texture, &material.metallic_roughness_texture];
+                textures.into_iter().flatten().all(|texture| assets.is_loaded(texture))
+            })
+    }
+}
 
 /// Coloca un tanque: cuerpo físico y modelo. Las armas y el blindaje los pone `world`, según el mapa.
 pub fn spawn(

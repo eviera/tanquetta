@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi; la 9, el editor de mapas, falta que la pruebe.** Se juega de principio a fin: dos Sherman pasean y dos
+**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe la 9, el editor de mapas, y la 10, la presentación.** Se juega de principio a fin: dos Sherman pasean y dos
 están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -106,6 +106,7 @@ Comandos (válidos a partir de la fase 0):
 cargo run -p game --features dev        # desarrollo, compila más rápido
 cargo run -p game --release             # jugar
 cargo run -p game --release -- --map nombre   # jugar un mapa de maps/ (o la ruta de un archivo); sin nombre, el de la demo
+    # empieza en la presentación; --skip-menu va directo al mapa, y es lo que usa el editor
 cargo run -p editor --release           # editor de mapas; opciones para capturas en main.rs, `scripted`
 cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
     # sin --view muestra lo que ve el jugador; repetible: --view objetivo,giro,inclinación,distancia (grados y metros; 0 = Panzer)
@@ -114,6 +115,8 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # --sight distancia mira por la TZF 4 (0 = distancia estimada)
     # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación; objetivo 9 = los cuatro)
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
+    # --menu empieza en la presentación (sin esto, directo al mapa) y --keys 300:ArrowDown,330:Enter aprieta teclas en esos cuadros
+    # --sun rumbo,altura,exposición mueve el sol
     # --record archivo guarda lo que saldría por los parlantes (f32 estéreo), para buscar chasquidos sin escuchar
     # RUST_LOG=warn,tanquetta=debug lista cada sonido con su distancia, volumen y retardo
 cargo test --workspace                  # tests, incluye validación balística
@@ -335,10 +338,10 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Enderezar el tanque | Retroceso | Vista |
 | Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
 | Ayuda / formas de choque / nivel gráfico | H / F3 / G | – |
-| Liberar el mouse | Esc | – |
+| Pausa | Esc | Tocar Menú |
 
 La cámara en tercera persona **no tiene zoom**: el zoom es entrar a la mira, donde se ven solo los aparatos de puntería.
-La pausa llega con su fase. Se puede jugar entero sin mouse.
+Se puede jugar entero sin mouse. Al cambiar un control hay que corregir también la ayuda: `menu/help.rs`, y `HELP` en `hud.rs`.
 No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ## 9. Mundo, enemigos y presentación
@@ -393,6 +396,17 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   un oído; de lejos llega más bajo, sin agudos y con más eco. Los golpes contra la chapa son secos y graves: nada de campanadas
   (pedido de Emi). Emi aprobó el sonido del motor: no tocarlo sin que lo pida.
 
+### Presentación, pausa y ayuda (`menu/`, pedido de Emi)
+
+- **Presentación:** aparece enseguida y el mapa se carga atrás; «Nuevo juego» espera si todavía falta. Opciones: nuevo juego, ayuda y
+  salir, que pregunta antes y viene con el «No» elegido. Todo anda con teclado, mouse y control.
+- **Pausa** (Esc o tocar Menú): seguir, empezar de nuevo, ayuda y volver a la presentación. Con un menú abierto no corre el tiempo
+  del juego (`Time<Virtual>`), no se oye la partida y los controles no llegan al tanque (`menu::playing`).
+- **Ayuda:** el control y el teclado dibujados, con un color por tema. Lo que se aprieta se enciende en el dibujo.
+- **Imágenes** (`textures/menu/`): el fondo es una foto sacada con el propio juego (`title_map.ron`). El nombre y las opciones están
+  dibujados con tipografías OFL, que no se incluyen; por eso una opción nueva se agrega en `LABELS` de `build_title.py`.
+- Todas las medidas son relativas al alto de la pantalla (`view::u`, sobre un diseño de 900). Tiene su propia cámara, por encima de todo.
+
 ### Mapas y editor (pedido de Emi, inspirado en el Mission Editor de DCS)
 
 - **Archivo de mapa** (`map::Map`, RON): recetas del terreno (`Land`: número, cerros, cordilleras y cantidades), el jugador y los
@@ -433,7 +447,10 @@ python tools/textures/build_cactus.py TRABAJO
 blender -b --factory-startup --python tools/blender/build_ammo_icons.py
 python tools/textures/build_hud_icons.py
 python tools/textures/build_sight.py
+python tools/textures/build_title.py FOTO TIPOGRAFÍAS      # cómo sacar la foto y qué tipografías: en el script
+python tools/textures/build_controls.py TIPOGRAFÍAS
 python tools/audio/build_audio.py DESCARGAS_DE_SONIDO
+python tools/audio/build_wind.py
 ```
 
 ## 10. Plan de trabajo
@@ -464,6 +481,8 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* cumple los objetivos de rendimiento en las dos máquinas.
 - [x] **Fase 9. Editor de mapas.** Terreno al azar, ubicar tanques y darles parámetros, medir, guardar y abrir, y jugar el mapa.
       *Listo cuando:* un mapa hecho en el editor se juega con `--map`. Falta que Emi la pruebe.
+- [x] **Fase 10. Presentación.** Pantalla inicial, pausa, ayuda con el control y el teclado dibujados, y confirmación al salir.
+      Falta que Emi la pruebe.
 
 ## 11. Riesgos
 

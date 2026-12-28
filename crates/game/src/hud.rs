@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use crate::{
     camera::{CameraSet, Orbit, aim_direction},
     controls::Player,
+    menu::{Menu, playing},
     mission::Mission,
     sight::Sight,
     vehicle::{Tank, Turret, VehicleState},
@@ -38,7 +39,7 @@ struct GunMarker;
 const HELP: &str = "CONTROLES (H para ocultar)
 Avanzar, retroceder, girar: W A S D / stick izquierdo
 Frenar: empujar hacia atrás; si seguís, retrocede
-Cámara y torreta: mouse (clic para capturarlo, Esc lo libera) o flechas / stick derecho
+Cámara y torreta: mouse o flechas / stick derecho
 Disparar lo elegido: clic o Espacio / RT     Recargar: R / X
 Elegir: 1, 2, 3, 4 / LB o cruceta ← →
 Ametralladora sin elegirla: F / RB
@@ -46,7 +47,7 @@ Mira: L2 o clic derecho o Q (entrar y salir)     Distancia: cruceta ↑ ↓, rue
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
-Nivel gráfico: G     Ver las formas de choque: F3";
+Pausa: Esc / tocar Menú     Nivel gráfico: G     Ver las formas de choque: F3";
 
 /// Imagen, nombre e icono de lo que hace de cada recuadro, en el orden de `Armament`.
 const SLOTS: [(&str, &str, Option<&str>); 4] = [
@@ -64,8 +65,10 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (spawn_hud, spawn_slots))
-            .add_systems(Update, (update_dashboard, update_slots, toggle_help, (make_room, place_markers).after(CameraSet)));
+        app.add_systems(Startup, (spawn_hud, spawn_slots)).add_systems(
+            Update,
+            (update_dashboard, update_slots, toggle_help.run_if(playing), (make_room, place_markers).after(CameraSet)),
+        );
     }
 }
 
@@ -130,17 +133,20 @@ fn toggle_help(keys: Res<ButtonInput<KeyCode>>, mut help: Single<&mut Visibility
     }
 }
 
-/// Por la mira solo quedan los aparatos de puntería: se va la ayuda y los recuadros pasan al costado, fuera del círculo.
+/// Por la mira solo quedan los aparatos de puntería: se va la ayuda y los recuadros pasan al costado, fuera del círculo. En la pausa
+/// se van los textos, que si no se pisan con el menú.
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 fn make_room(
     sight: Res<Sight>,
     mission: Res<Mission>,
-    mut nodes: Query<(&mut Node, Has<SlotRow>), Or<(With<SlotRow>, With<Help>)>>,
+    menu: Option<Res<Menu>>,
+    mut nodes: Query<(&mut Node, Has<SlotRow>, Has<Help>), Or<(With<SlotRow>, With<Help>, With<Dashboard>)>>,
 ) {
-    if !sight.is_changed() && !mission.is_changed() {
+    let paused = menu.as_ref().is_some_and(|menu| menu.open());
+    if !sight.is_changed() && !mission.is_changed() && !menu.is_some_and(|menu| menu.is_changed()) {
         return;
     }
-    for (mut node, slots) in &mut nodes {
+    for (mut node, slots, help) in &mut nodes {
         let mut wanted = node.clone();
         if slots {
             (wanted.flex_direction, wanted.width, wanted.right) = match sight.active {
@@ -149,7 +155,8 @@ fn make_room(
             };
             wanted.row_gap = px(6);
         } else {
-            wanted.display = if sight.active || mission.won() { Display::None } else { Display::Flex };
+            let hidden = paused || (help && (sight.active || mission.won()));
+            wanted.display = if hidden { Display::None } else { Display::Flex };
         }
         node.set_if_neq(wanted);
     }

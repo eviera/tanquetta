@@ -1,0 +1,14 @@
+// Mapa donde se sacó la foto del Panzer para la presentación. Ver `build_title.py`.
+(
+    version: 1,
+    name: "Presentación",
+    land: (
+        seed: 0,
+        ranges: [(bearing: 0, distance: 560, height: 390)],
+        djebels: [(at: (-820, -90), radius: 300, height: 120, turn: 40)],
+        summits: [],
+    ),
+    // De costado para una cámara puesta al este, con la torreta apenas girada hacia ella.
+    player: (model: PanzerII, at: (-300, 200), heading: 192, turret: -14),
+    enemies: [],
+)

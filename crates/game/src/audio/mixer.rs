@@ -28,6 +28,8 @@ use bevy::{
 const BLOCK: usize = 256;
 /// Segundos en los que un cambio de volumen o de tono se completa casi del todo.
 const GLIDE: f32 = 0.012;
+/// Lo mismo, para callar toda la partida al pausar.
+const FADE: f32 = 0.12;
 /// Por encima de esto, los picos se redondean.
 const KNEE: f32 = 0.7;
 
@@ -85,6 +87,8 @@ impl Knobs {
 }
 
 struct Voice {
+    /// Es del menú: suena igual aunque la partida esté en silencio.
+    menu: bool,
     tape: Tape,
     knobs: Arc<Knobs>,
     looped: bool,
@@ -202,6 +206,9 @@ pub struct Mixer {
     block: [[f32; 2]; BLOCK],
     cursor: usize,
     master: f32,
+    /// Volumen de la partida, y el actual, que lo persigue.
+    game: Arc<AtomicU32>,
+    game_now: f32,
     recorder: Option<Recorder>,
 }
 
@@ -209,15 +216,21 @@ impl Mixer {
     fn mix(&mut self) {
         self.voices.extend(self.incoming.try_iter());
         self.block.fill([0.0; 2]);
+        let mut menu = [[0.0; 2]; BLOCK];
         let (block, mut send, rate) = (&mut self.block, [0.0; BLOCK], self.rate as f32);
         self.voices.retain_mut(|voice| {
-            let playing = voice.play(block, &mut send, rate);
+            let playing =
+                if voice.menu { voice.play(&mut menu, &mut [0.0; BLOCK], rate) } else { voice.play(block, &mut send, rate) };
             voice.knobs.finished.store(!playing, Relaxed);
             playing
         });
-        for (frame, send) in self.block.iter_mut().zip(send) {
+        let (target, glide) = (f32::from_bits(self.game.load(Relaxed)), 1.0 - (-1.0 / (FADE * rate)).exp());
+        for ((frame, send), menu) in self.block.iter_mut().zip(send).zip(menu) {
             let echo = self.echo.next(send);
-            *frame = [soften(frame[0] + echo[0]), soften(frame[1] + echo[1])];
+            self.game_now += (target - self.game_now) * glide;
+            // Con la partida en marcha no toca nada: vale exactamente 1.
+            let level = if target == 1.0 && self.game_now > 0.9999 { 1.0 } else { self.game_now };
+            *frame = [0, 1].map(|ear| soften((frame[ear] + echo[ear]) * level + menu[ear]));
         }
         if let Some(recorder) = &self.recorder
             && let Ok(mut recorded) = recorder.lock()
@@ -281,19 +294,36 @@ impl Output {
 
 /// El lado del juego: por acá entran los sonidos.
 #[derive(Resource)]
-pub struct Desk(Mutex<Sender<Voice>>);
+pub struct Desk {
+    sender: Mutex<Sender<Voice>>,
+    game: Arc<AtomicU32>,
+}
 
 impl Desk {
     /// Pone una grabación. Los sonidos sueltos arrancan con todo su volumen; los continuos, desde el silencio.
     pub fn play(&self, tape: Tape, looped: bool, start: f64, hearing: Hearing) -> Arc<Knobs> {
+        self.start(false, tape, looped, start, hearing)
+    }
+
+    /// Lo mismo, para los sonidos del menú.
+    pub fn play_menu(&self, tape: Tape, looped: bool, hearing: Hearing) -> Arc<Knobs> {
+        self.start(true, tape, looped, 0.0, hearing)
+    }
+
+    /// Volumen de todo lo que pasa en la partida, de 0 a 1.
+    pub fn set_game_volume(&self, volume: f32) {
+        self.game.store(volume.to_bits(), Relaxed);
+    }
+
+    fn start(&self, menu: bool, tape: Tape, looped: bool, start: f64, hearing: Hearing) -> Arc<Knobs> {
         let knobs = Arc::new(Knobs::default());
         knobs.set(hearing);
         let silent = Hearing { volume: [0.0; 2], echo: 0.0, ..hearing };
         let now = if looped { silent } else { hearing }.values();
         let position = start * tape.samples.len() as f64;
-        if let Ok(sender) = self.0.lock() {
+        if let Ok(sender) = self.sender.lock() {
             // Sin salida de audio no hay quien escuche, y no importa.
-            _ = sender.send(Voice { tape, knobs: knobs.clone(), looped, position, now, dull: [[0.0; 2]; 2] });
+            _ = sender.send(Voice { menu, tape, knobs: knobs.clone(), looped, position, now, dull: [[0.0; 2]; 2] });
         }
         knobs
     }
@@ -303,8 +333,11 @@ impl Desk {
 pub fn new(rate: u32, master: f32, recorder: Option<Recorder>) -> (Desk, Mixer) {
     let (sender, incoming) = channel();
     let (echo, block) = (Echo::new(rate as f32), [[0.0; 2]; BLOCK]);
-    let mixer = Mixer { incoming, voices: Vec::new(), rate, echo, block, cursor: BLOCK * 2, master, recorder };
-    (Desk(Mutex::new(sender)), mixer)
+    let game = Arc::new(AtomicU32::new(1.0f32.to_bits()));
+    let desk = Desk { sender: Mutex::new(sender), game: game.clone() };
+    let mixer =
+        Mixer { incoming, voices: Vec::new(), rate, echo, block, cursor: BLOCK * 2, master, game, game_now: 1.0, recorder };
+    (desk, mixer)
 }
 
 #[cfg(test)]
@@ -318,6 +351,23 @@ mod tests {
 
     fn near(volume: [f32; 2], pitch: f32) -> Hearing {
         Hearing { volume, cutoff: [20_000.0; 2], lag: 0.0, echo: 0.0, pitch }
+    }
+
+    /// Al pausar se calla la partida, sin saltos, y el menú sigue sonando.
+    #[test]
+    fn pausing_silences_the_game_but_not_the_menu() {
+        let loudest =
+            |mixer: &mut Mixer, seconds: f32| mixer.take((seconds * 96_000.0) as usize).fold(0.0f32, |most, x| most.max(x.abs()));
+        let (desk, mut mixer) = new(48_000, 1.0, None);
+        let _engine = desk.play(tone(200.0), true, 0.0, near([0.5; 2], 1.0));
+        assert!(loudest(&mut mixer, 0.5) > 0.2);
+        desk.set_game_volume(0.0);
+        loudest(&mut mixer, 1.5);
+        assert!(loudest(&mut mixer, 0.5) < 1e-3);
+        let _wind = desk.play_menu(tone(330.0), true, near([0.5; 2], 1.0));
+        assert!(loudest(&mut mixer, 0.5) > 0.2);
+        desk.set_game_volume(1.0);
+        assert!(loudest(&mut mixer, 1.5) > 0.4);
     }
 
     /// Un tono que cambia de altura y de volumen, y que da varias vueltas, sale liso: sin un solo salto.

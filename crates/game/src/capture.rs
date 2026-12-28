@@ -16,6 +16,8 @@
 //! Las capturas son mudas; `--sound` las deja sonar y `--record archivo` guarda lo que saldría por los
 //! parlantes: muestras `f32` sueltas, en estéreo.
 //! `--graphics nivel` usa ese nivel gráfico (medio, alto o ultra) y `--switch veces` lo cambia en plena partida.
+//! `--sun rumbo,altura,exposición` pone el sol en otro lado, en grados: así se sacó la imagen de la presentación.
+//! `--menu` empieza en la presentación y `--keys cuadro:tecla,cuadro:tecla` aprieta teclas, con los nombres de Bevy.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
 use std::path::PathBuf;
@@ -23,6 +25,7 @@ use std::path::PathBuf;
 use armor::Fate;
 use ballistics::Shot;
 use bevy::{
+    camera::Exposure,
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     input::InputSystems,
     math::DVec3,
@@ -87,6 +90,11 @@ pub struct CapturePlugin {
     /// Entra a la mira con esta distancia; 0 deja la estimada.
     sight: Option<f32>,
     pub colliders: bool,
+    pub menu: bool,
+    /// Teclas que se aprietan, y en qué cuadro.
+    keys: Vec<(u32, KeyCode)>,
+    /// (rumbo del sol, altura, exposición)
+    sun: Option<Vec3>,
     /// Nivel gráfico; sin esto, el normal.
     pub graphics: Option<String>,
     /// Veces que se aprieta la tecla que cambia el nivel gráfico, una por segundo.
@@ -117,7 +125,10 @@ impl CapturePlugin {
             record: values("--record").next().map(|path| (path.into(), Recorder::default())),
             sound: args.iter().any(|arg| arg == "--sound"),
             graphics: values("--graphics").next().map(Into::into),
+            sun: values("--sun").map(numbers).find(|n| n.len() == 3).map(|n| Vec3::new(n[0], n[1], n[2])),
             switch: values("--switch").find_map(|text| text.parse().ok()).unwrap_or_default(),
+            menu: args.iter().any(|arg| arg == "--menu"),
+            keys: values("--keys").flat_map(|text| text.split(',').filter_map(parse_key)).collect(),
             colliders: args.iter().any(|arg| arg == "--colliders"),
         })
     }
@@ -134,6 +145,22 @@ impl CapturePlugin {
         let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
         self.path.with_file_name(format!("{stem}-{index}.png"))
     }
+}
+
+fn parse_key(text: &str) -> Option<(u32, KeyCode)> {
+    let (frame, name) = text.split_once(':')?;
+    let known = [
+        KeyCode::Enter,
+        KeyCode::Escape,
+        KeyCode::Tab,
+        KeyCode::ArrowUp,
+        KeyCode::ArrowDown,
+        KeyCode::Space,
+        KeyCode::KeyW,
+        KeyCode::KeyF,
+        KeyCode::F5,
+    ];
+    Some((frame.trim().parse().ok()?, known.into_iter().find(|key| format!("{key:?}") == name.trim())?))
 }
 
 fn parse_view(text: &str) -> Option<View> {
@@ -159,8 +186,9 @@ impl Plugin for CapturePlugin {
             .add_systems(PreUpdate, scripted_fire.after(controls::shoot))
             .add_systems(Update, (aim_at_target.after(camera::aim), report_impacts, doom, incoming, scripted_restart))
             .add_systems(PreUpdate, scripted_sight.after(controls::shoot))
+            .add_systems(PreUpdate, scripted_keys.after(InputSystems).before(controls::drive))
             .add_systems(PreUpdate, scripted_switch.after(InputSystems).before(ApplyGraphics))
-            .add_systems(PostStartup, place_player);
+            .add_systems(PostStartup, (place_player, place_sun));
         if let Some(seed) = self.seed {
             app.insert_resource(Dice(seed));
         }
@@ -221,6 +249,17 @@ fn place_player(capture: Res<CapturePlugin>, terrain: Res<Terrain>, mut player: 
     if let (Some(place), Ok(mut transform)) = (capture.place, player.single_mut()) {
         *transform = terrain.resting_transform(place.x, place.y, place.z.to_radians(), 1.4);
     }
+}
+
+fn place_sun(
+    capture: Res<CapturePlugin>,
+    mut light: Single<&mut Transform, With<DirectionalLight>>,
+    mut exposure: Single<&mut Exposure, With<Orbit>>,
+) {
+    let Some(sun) = capture.sun else { return };
+    let away = Quat::from_euler(EulerRot::YXZ, -sun.x.to_radians(), sun.y.to_radians(), 0.0) * Vec3::NEG_Z;
+    **light = Transform::from_translation(away).looking_at(Vec3::ZERO, Vec3::Y);
+    exposure.ev100 = sun.z;
 }
 
 /// Mantiene el gatillo desde que termina la carga.
@@ -303,6 +342,18 @@ fn scripted_switch(capture: Res<CapturePlugin>, mut frame: Local<u32>, mut keys:
         keys.press(KeyCode::KeyG);
     } else if capture.switch > 0 {
         keys.release(KeyCode::KeyG);
+    }
+}
+
+/// Aprieta cada tecla durante unos cuadros.
+fn scripted_keys(capture: Res<CapturePlugin>, mut frame: Local<u32>, mut keys: ResMut<ButtonInput<KeyCode>>) {
+    *frame += 1;
+    for &(due, key) in &capture.keys {
+        if *frame == due {
+            keys.press(key);
+        } else if *frame == due + 12 {
+            keys.release(key);
+        }
     }
 }
 

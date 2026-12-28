@@ -17,6 +17,7 @@ use serde::Deserialize;
 
 use crate::{
     camera::{CameraSet, Orbit},
+    menu::playing,
     particles::Particles,
 };
 
@@ -124,7 +125,7 @@ impl Plugin for GraphicsPlugin {
             // Antes de que la cámara y los indicadores pregunten el tamaño de la pantalla.
             .add_systems(
                 PreUpdate,
-                (choose, apply.run_if(resource_changed::<Graphics>), fit_canvas)
+                (choose.run_if(playing), apply.run_if(resource_changed::<Graphics>), fit_canvas)
                     .chain()
                     .in_set(ApplyGraphics)
                     .after(InputSystems),

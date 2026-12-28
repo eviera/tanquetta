@@ -7,6 +7,7 @@ use bevy::{
 };
 
 use crate::{
+    menu::playing,
     mission::Mission,
     vehicle::{Driver, Tank},
     weapons::Trigger,
@@ -41,7 +42,7 @@ impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CameraInput>().add_message::<ResetTank>().add_message::<Restart>().add_systems(
             PreUpdate,
-            (drive, look, use_sight, shoot, grab_cursor, ask_restart).chain().after(bevy::input::InputSystems),
+            (drive, look, use_sight, shoot, grab_cursor, ask_restart).chain().after(bevy::input::InputSystems).run_if(playing),
         );
     }
 }
@@ -199,7 +200,7 @@ fn use_sight(
 }
 
 /// Segundos que hay que mantener el botón Menú para empezar de nuevo sin haber ganado.
-const RESTART_HOLD: f32 = 1.0;
+pub const RESTART_HOLD: f32 = 1.0;
 
 fn ask_restart(
     time: Res<Time>,
@@ -253,20 +254,12 @@ pub fn shoot(
     }
 }
 
-/// El mouse queda capturado al hacer clic en la ventana y se libera con Esc.
-fn grab_cursor(
-    keys: Res<ButtonInput<KeyCode>>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
-) {
+/// El mouse queda capturado al hacer clic en la ventana. Lo libera la pausa.
+fn grab_cursor(buttons: Res<ButtonInput<MouseButton>>, mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>) {
     for mut cursor in &mut cursor {
         if buttons.just_pressed(MouseButton::Left) && cursor.grab_mode == CursorGrabMode::None {
             cursor.grab_mode = CursorGrabMode::Locked;
             cursor.visible = false;
-        }
-        if keys.just_pressed(KeyCode::Escape) {
-            cursor.grab_mode = CursorGrabMode::None;
-            cursor.visible = true;
         }
     }
 }

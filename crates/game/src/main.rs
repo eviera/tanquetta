@@ -9,6 +9,7 @@ mod damage;
 mod dust;
 mod graphics;
 mod hud;
+mod menu;
 mod mission;
 mod particles;
 mod physics;
@@ -109,7 +110,10 @@ fn main() {
         },
         GizmoConfig { enabled: capture.as_ref().is_some_and(|capture| capture.colliders), ..default() },
     )
-    .add_systems(Update, (toggle_colliders, limit_colliders.run_if(on_timer(Duration::from_millis(500))), reset_tank));
+    .add_systems(
+        Update,
+        (toggle_colliders.run_if(menu::playing), limit_colliders.run_if(on_timer(Duration::from_millis(500))), reset_tank),
+    );
     if capture.as_ref().is_none_or(|capture| capture.shows_game()) {
         app.add_plugins((
             hud::HudPlugin,
@@ -123,6 +127,11 @@ fn main() {
         forced: capture.as_ref().and_then(|capture| capture.graphics.clone()),
         remember: capture.is_none(),
     });
+    // Las capturas van directo al mapa, salvo que se pida el menú.
+    if capture.as_ref().is_none_or(|capture| capture.menu) {
+        let direct = std::env::args().any(|arg| arg == "--skip-menu");
+        app.add_plugins(menu::MenuPlugin { on_title: !direct, scripted: capture.is_some() });
+    }
     if let Some(capture) = capture {
         app.add_plugins(capture);
     } else {

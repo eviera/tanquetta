@@ -387,7 +387,8 @@ impl Editor {
             let beside = std::env::current_exe().unwrap_or_default().with_file_name("tanquetta");
             Command::new(beside.with_extension(std::env::consts::EXE_EXTENSION))
         };
-        command.arg("--map").arg(&draft).current_dir(&root).env("BEVY_ASSET_ROOT", &root);
+        // Desde el editor se va directo al mapa, sin pasar por la presentación.
+        command.arg("--map").arg(&draft).arg("--skip-menu").current_dir(&root).env("BEVY_ASSET_ROOT", &root);
         match command.spawn() {
             Ok(child) => {
                 self.game = Some(child);

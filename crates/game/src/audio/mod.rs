@@ -21,6 +21,7 @@ use crate::{
     camera::{self, Orbit},
     controls::Player,
     damage::{Damage, Dying, TankHit},
+    menu::{Blip, Menu},
     tank::TankModel,
     vehicle::{Driver, Tank, VehicleState},
     weapons::{Armament, Dice, Fired, Impact, Surface, gun::Gun},
@@ -77,6 +78,8 @@ pub enum Clip {
     Fire,
     /// Pólvora que arde a chorro.
     Jet,
+    /// Viento del desierto, en la presentación.
+    Wind,
 }
 
 struct Recording {
@@ -94,7 +97,7 @@ const fn recording(clip: Clip, file: &'static str, variants: usize, volume: f32,
     Recording { clip, file, variants, volume, reach, far }
 }
 
-const RECORDINGS: [Recording; 25] = [
+const RECORDINGS: [Recording; 26] = [
     recording(Clip::Pzgr39, "pzgr39", 3, 0.80, 60.0, false),
     recording(Clip::Pzgr40, "pzgr40", 3, 0.85, 60.0, false),
     recording(Clip::Sprgr39, "sprgr39", 3, 0.80, 60.0, false),
@@ -120,6 +123,7 @@ const RECORDINGS: [Recording; 25] = [
     recording(Clip::ShermanTracks, "sherman_tracks", 1, 0.90, 22.0, false),
     recording(Clip::Fire, "fire", 1, 1.00, 26.0, false),
     recording(Clip::Jet, "jet", 1, 1.40, 60.0, false),
+    recording(Clip::Wind, "wind", 1, 1.00, 60.0, false),
 ];
 
 impl Clip {
@@ -189,6 +193,7 @@ impl Plugin for AudioPlugin {
                     arrive,
                     (start_hums, run_hums),
                     steer_voices,
+                    play_menu.run_if(resource_exists::<Menu>),
                 )
                     .chain()
                     .after(camera::CameraSet),
@@ -517,6 +522,48 @@ fn run_hums(
         }
         if let Some(knobs) = &hum.knobs {
             knobs.set(hearing);
+        }
+    }
+}
+
+/// Lo que suena de fondo en la presentación.
+#[derive(Default)]
+struct Ambience {
+    wind: Option<Arc<Knobs>>,
+    engine: Option<Arc<Knobs>>,
+    /// Los de los botones, mientras duran.
+    blips: Vec<Arc<Knobs>>,
+}
+
+/// El menú: calla la partida, pone viento y un motor lejano en la presentación, y le da sonido a los botones.
+fn play_menu(
+    menu: Res<Menu>,
+    desk: Res<Desk>,
+    library: Res<Library>,
+    mut blips: MessageReader<Blip>,
+    mut ambience: Local<Ambience>,
+) {
+    // De frente y sin eco. Lo que se pide es el volumen en los dos oídos y hasta qué agudos llega.
+    let ahead =
+        |volume: f32, cutoff: f32, pitch: f32| Hearing { volume: [volume; 2], cutoff: [cutoff; 2], lag: 0.0, echo: 0.0, pitch };
+    desk.set_game_volume(if menu.open() { 0.0 } else { 1.0 });
+    let start = |clip, hearing| library.tape(clip, 0).map(|tape| desk.play_menu(tape, true, hearing));
+    if menu.on_title() {
+        ambience.wind = ambience.wind.take().or_else(|| start(Clip::Wind, ahead(0.20, 9_000.0, 1.0)));
+        ambience.engine = ambience.engine.take().or_else(|| start(Clip::PanzerIdle, ahead(0.08, 520.0, 1.0)));
+    } else {
+        (ambience.wind, ambience.engine) = (None, None);
+    }
+    for blip in blips.read() {
+        let (clip, hearing) = match blip {
+            Blip::Move => (Clip::Tick, ahead(0.18, 1_400.0, 0.8)),
+            Blip::Accept => (Clip::MagazineIn, ahead(0.26, 5_000.0, 1.0)),
+            Blip::Back => (Clip::MagazineOut, ahead(0.20, 4_000.0, 1.0)),
+        };
+        if let Some(tape) = library.tape(clip, 0) {
+            // Si se suelta la perilla, el sonido se corta.
+            ambience.blips.retain(|knobs| !knobs.finished());
+            ambience.blips.push(desk.play_menu(tape, false, hearing));
         }
     }
 }
