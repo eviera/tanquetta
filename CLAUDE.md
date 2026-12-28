@@ -426,6 +426,8 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   el reparto de la del Sherman es `ESTIMADO`. Con 100 % de daño un enemigo aparece como carcasa. Sin tiros de cañón, no explota.
 - `editor.rs` lleva el estado y la historia para deshacer; `canvas.rs`, el mapa y el mouse; `relief.rs`, el fondo; `panels.rs`, el resto.
   Las pruebas manejan el editor entero con un mouse simulado. No llamar a `ctx` dentro de `input(|…|)`: egui se traba.
+- **Tres dedos en el pad** (`trackpad.rs`, pedido de Emi; solo en la Mac): sobre el terreno, hacia arriba acerca y hacia abajo aleja, con cualquier
+  herramienta. Emi tiene activado «arrastrar con tres dedos», así que sobre un tanque o la punta de una medición siguen arrastrando.
 
 ### Assets
 

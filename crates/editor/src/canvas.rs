@@ -18,6 +18,8 @@ use crate::{
 
 /// Largo mínimo con el que se dibuja un tanque, en puntos. De cerca se ve a escala.
 const SMALLEST: f32 = 24.0;
+/// Cuánto acerca subir los tres dedos el alto entero del pad (exponente: 2,2 es unas 9 veces).
+const SWIPE: f32 = 2.2;
 /// Hasta dónde se toma algo con el puntero, en puntos.
 const REACH: f32 = 11.0;
 
@@ -69,6 +71,7 @@ pub fn show(editor: &mut Editor, ui: &mut Ui) {
         editor.view.fit();
     }
     navigate(editor, ui, &response);
+    swipe(editor, ui, &response);
     handle_pointer(editor, ui, &response);
 
     let painter = ui.painter_at(rect);
@@ -123,6 +126,33 @@ fn navigate(editor: &mut Editor, ui: &Ui, response: &Response) {
     if factor != 1.0 {
         editor.view.zoom(factor, pointer);
     }
+}
+
+/// Tres dedos sobre el pad: hacia arriba acerca y hacia abajo aleja, con cualquier herramienta.
+///
+/// Con «arrastrar con tres dedos» activado, macOS manda a la vez un arrastre de mouse. Sobre un tanque o la punta de una medición
+/// sigue sirviendo para moverlos; en el resto del mapa se ignora mientras dure el gesto.
+fn swipe(editor: &mut Editor, ui: &Ui, response: &Response) {
+    let (climb, three) = (editor.trackpad.take(), editor.trackpad.three());
+    let (pointer, down) = ui.input(|input| (input.pointer.interact_pos(), input.pointer.primary_down()));
+    if editor.swipe.is_none() && three {
+        let free = matches!(editor.gesture, Gesture::None | Gesture::Stretch { loose: true, .. });
+        editor.swipe = pointer.filter(|at| response.contains_pointer() && free && !graspable(editor, *at));
+    } else if !three && !down {
+        editor.swipe = None;
+    }
+    if let Some(around) = editor.swipe
+        && climb != 0.0
+    {
+        editor.view.zoom((SWIPE * climb).exp(), around);
+    }
+}
+
+/// Si en ese punto hay algo para arrastrar.
+fn graspable(editor: &Editor, at: Pos2) -> bool {
+    let turning =
+        editor.selected.and_then(|who| editor.map.unit(who)).is_some_and(|unit| handle(unit, editor.view).distance(at) < REACH);
+    turning || unit_at(editor, at).is_some() || matches!(measure_at(editor, at), Some((_, true)))
 }
 
 /// Largo y ancho con los que se dibuja un tanque, en puntos.
@@ -186,7 +216,9 @@ fn handle_pointer(editor: &mut Editor, ui: &Ui, response: &Response) {
     let Some(pointer) = pointer else { return };
     let world = editor.view.to_world(pointer);
 
-    if over && (pressed || middle) {
+    if editor.swipe.is_some() && pressed {
+        // Es el arrastre que acompaña a los tres dedos: no es un clic.
+    } else if over && (pressed || middle) {
         editor.card = None;
         ui.memory_mut(|memory| {
             if let Some(focused) = memory.focused() {

@@ -298,3 +298,60 @@ fn the_language_changes_on_the_spot() {
         bench.editor.help = false;
     }
 }
+
+/// Desliza tres dedos, con el arrastre de mouse que macOS agrega si está activado «arrastrar con tres dedos».
+fn swipe(bench: &mut Bench, from: Pos2, climb: f32, dragging: bool) {
+    bench.frame(vec![Event::PointerMoved(from)]);
+    let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let mut to = from;
+    for i in 0..=5 {
+        let height = 0.5 + climb * i as f32 / 5.0;
+        bench.editor.trackpad.touch(&[height - 0.1, height, height + 0.1]);
+        to = from - vec2(0.0, 200.0 * climb * i as f32 / 5.0);
+        let mut events = vec![];
+        if dragging {
+            events.push(Event::PointerMoved(to));
+            if i == 1 {
+                events.push(button(from, true));
+            }
+        }
+        bench.frame(events);
+    }
+    // Los dedos se levantan antes de que termine el arrastre.
+    bench.editor.trackpad.touch(&[]);
+    bench.frame(vec![]);
+    if dragging {
+        bench.frame(vec![button(to, false)]);
+    }
+    bench.frame(vec![]);
+}
+
+#[test]
+fn three_fingers_zoom_over_the_terrain() {
+    for dragging in [false, true] {
+        for tool in [Tool::Select, Tool::Enemy, Tool::Ruler] {
+            let mut bench = Bench::new();
+            (bench.editor.tool, bench.editor.selected) = (tool, Some(Who::Player));
+            let (map, scale) = (bench.editor.map.clone(), bench.editor.view.scale);
+            let from = bench.at(-300.0, 200.0);
+            swipe(&mut bench, from, 0.4, dragging);
+            assert!((bench.editor.view.scale / scale - 0.88f32.exp()).abs() < 0.01, "hacia arriba acerca");
+            assert!((bench.editor.view.to_world(from) - vec2(-300.0, 200.0)).length() < 1.0, "el lugar señalado no se corre");
+            swipe(&mut bench, from, -0.4, dragging);
+            assert!((bench.editor.view.scale / scale - 1.0).abs() < 0.01, "hacia abajo aleja");
+            assert_eq!((&bench.editor.map, bench.editor.measures.len(), bench.editor.selected), (&map, 0, Some(Who::Player)));
+            // Después, la herramienta anda como siempre.
+            bench.click(from, PointerButton::Primary);
+            assert_eq!(bench.editor.map.enemies.len(), if tool == Tool::Enemy { 2 } else { 1 });
+        }
+    }
+}
+
+#[test]
+fn three_fingers_still_drag_a_tank() {
+    let mut bench = Bench::new();
+    let (tank, scale) = (bench.at(0.0, 0.0), bench.editor.view.scale);
+    swipe(&mut bench, tank, 0.4, true);
+    assert_eq!(bench.editor.view.scale, scale);
+    assert!(bench.editor.map.player.at.1 < -20.0, "{:?}", bench.editor.map.player.at);
+}

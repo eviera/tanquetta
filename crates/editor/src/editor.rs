@@ -13,6 +13,7 @@ use map::{EDGE, Land, Map, Model, Motion, Unit, Who};
 use crate::{
     canvas::{Gesture, Painted},
     relief::{Field, Style, Workshop},
+    trackpad::Trackpad,
     view::{View, bearing},
 };
 
@@ -96,6 +97,9 @@ pub struct Editor {
     cards: u64,
     pub measures: Vec<Measure>,
     pub gesture: Gesture,
+    pub trackpad: Trackpad,
+    /// Punto que queda quieto mientras se acerca o se aleja con tres dedos.
+    pub swipe: Option<Pos2>,
     pub hover: Option<Vec2>,
 
     pub notice: Option<Notice>,
@@ -135,6 +139,8 @@ impl Editor {
             cards: 0,
             measures: Vec::new(),
             gesture: Gesture::None,
+            trackpad: Trackpad::default(),
+            swipe: None,
             hover: None,
             notice: None,
             asking: None,

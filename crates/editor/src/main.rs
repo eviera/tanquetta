@@ -10,6 +10,7 @@ mod relief;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod trackpad;
 mod view;
 
 use std::path::PathBuf;
@@ -144,6 +145,8 @@ fn main() -> eframe::Result {
             theme::apply(&creation.egui_ctx);
             let mut editor = Editor::new(&creation.egui_ctx, map, path);
             (editor.lang, editor.lang_file) = (lang, lang_file);
+            #[cfg(target_os = "macos")]
+            editor.trackpad.listen(creation);
             Ok(Box::new(App { editor, capture }))
         }),
     )

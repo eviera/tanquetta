@@ -16,6 +16,9 @@ map = { path = "../map" }
 # Ventanas de abrir y guardar del sistema.
 rfd = "0.18.0"
 
-# La misma versión que usa eframe.
+# Las mismas versiones que usa eframe. Lo de Apple es para leer los dedos sobre el pad (`trackpad.rs`).
 [target.'cfg(target_os = "macos")'.dependencies]
-winit = { version = "0.30.13", default-features = false }
+block2 = "0.6.2"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSEvent", "NSResponder", "NSTouch", "NSView"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSEnumerator", "NSGeometry", "NSSet"] }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
