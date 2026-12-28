@@ -6,8 +6,7 @@ use bevy::{
     core_pipeline::tonemapping::Tonemapping,
     ecs::{schedule::ScheduleLabel, system::SystemParam},
     light::{
-        Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder, SunDisk,
-        atmosphere::ScatteringMedium, light_consts::lux,
+        Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder, atmosphere::ScatteringMedium,
     },
     pbr::AtmosphereSettings,
     post_process::bloom::Bloom,
@@ -27,6 +26,7 @@ use crate::{
     particles::Particles,
     scatter::Unsown,
     sight::Sight,
+    sky,
     tank::{self, TankModel, TankSpecs},
     terrain::Terrain,
     trails::Trail,
@@ -83,7 +83,6 @@ pub struct WorldPlugin;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Cast>()
-            .insert_resource(GlobalAmbientLight::NONE)
             .add_message::<ChangeMap>()
             .add_systems(Startup, (spawn_sky_and_camera, spawn_tanks))
             .add_systems(Update, (set_out, arrive.run_if(resource_exists::<Coming>)).chain().before(Restarting))
@@ -155,21 +154,15 @@ fn clear_field(
 fn spawn_sky_and_camera(mut commands: Commands, scenario: Res<Scenario>, mut mediums: ResMut<Assets<ScatteringMedium>>) {
     commands.spawn(Atmosphere::earth(mediums.add(ScatteringMedium::earth(256, 256))));
 
-    commands.spawn((
-        DirectionalLight {
-            shadow_maps_enabled: true,
-            contact_shadows_enabled: true,
-            // La atmósfera se encarga de atenuar la luz solar sin filtrar.
-            illuminance: lux::RAW_SUNLIGHT,
-            ..default()
-        },
-        sun_shadows(false),
-        Transform::from_xyz(-0.75, 0.62, 0.50).looking_at(Vec3::ZERO, Vec3::Y),
-        SunDisk::EARTH,
-    ));
+    // Dónde están y cuánto alumbran lo decide `sky`, según el mapa.
+    for light in sky::lights() {
+        commands.spawn((light, sun_shadows(false)));
+    }
 
     commands.spawn((
         Camera3d::default(),
+        // El cielo se suma a este color: con otro, de noche se ve un resplandor marrón.
+        Camera { clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
         first_view(&scenario.0),
         Follow::default(),
         // Las sombras se eligen por la distancia a esta cámara. Sin esto Bevy toma una cualquiera, que puede ser la del menú, y lo que

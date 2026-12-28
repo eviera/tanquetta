@@ -375,3 +375,18 @@ fn three_fingers_zoom_over_anything() {
         assert_eq!((&bench.editor.map, &bench.editor.measures, bench.editor.selected), (&map, &measures, Some(Who::Player)));
     }
 }
+
+/// Cambiar el cielo se puede deshacer, se guarda con el mapa y no obliga a rehacer el terreno.
+#[test]
+fn the_sky_is_part_of_the_map() {
+    let mut bench = Bench::new();
+    let (before, land) = (bench.editor.map.sky, bench.editor.map.land.clone());
+    bench.editor.map.sky = map::Sky { hour: 22.5, clouds: 60.0, moon: map::Moon::Full };
+    bench.frame(vec![]);
+    bench.frame(vec![]);
+    assert!(bench.editor.changed() && bench.editor.can_undo() && bench.editor.map.land == land && !bench.editor.workshop.busy());
+    bench.editor.undo();
+    assert_eq!(bench.editor.map.sky, before);
+    bench.editor.redo();
+    assert_eq!(bench.editor.map.sky.hour, 22.5);
+}

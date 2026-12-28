@@ -16,6 +16,7 @@ mod particles;
 mod physics;
 mod scatter;
 mod sight;
+mod sky;
 mod tank;
 mod terrain;
 mod trails;
@@ -50,13 +51,16 @@ fn chosen_map() -> Result<Map, Message> {
 }
 
 fn main() {
-    let map = chosen_map().unwrap_or_else(|error| {
+    let mut map = chosen_map().unwrap_or_else(|error| {
         let lang = Lang::saved();
         eprintln!("{}: {}", lang.of(("That map cannot be played", "No se puede jugar ese mapa")), lang.read(&error));
         std::process::exit(1);
     });
     let title = world::window_title(&map);
     let capture = capture::CapturePlugin::from_args();
+    if let Some(sky) = capture.as_ref().and_then(|capture| capture.sky) {
+        map.sky = sky;
+    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -97,7 +101,7 @@ fn main() {
         (damage::DamagePlugin, damage::fate::FatePlugin, damage::marks::MarksPlugin),
         vehicle::visuals::VehicleVisualsPlugin,
         (tank::TankPlugin, trails::TrailsPlugin),
-        (world::WorldPlugin, ai::AiPlugin, mission::MissionPlugin, audio::AudioPlugin),
+        (world::WorldPlugin, sky::SkyPlugin, ai::AiPlugin, mission::MissionPlugin, audio::AudioPlugin),
         controls::ControlsPlugin,
         camera::CameraPlugin,
     ))

@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe la 9, el editor de mapas, y la 10, la presentación.** Se juega de principio a fin: dos Sherman pasean y dos
+**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe «Cargar mapa» y la hora, las nubes y la luna de cada mapa.** Se juega de principio a fin: dos Sherman pasean y dos
 están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -119,7 +119,7 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
     # --menu empieza en la presentación (sin esto, directo al mapa) y --keys 300:ArrowDown,330:Enter aprieta teclas en esos cuadros
     # --lang en o es elige el idioma
-    # --sun rumbo,altura,exposición mueve el sol
+    # --sky hora,nubes,luna cambia el cielo del mapa (--sky 21.5,30,Full); --sun rumbo,altura,exposición mueve solo el sol
     # --record archivo guarda lo que saldría por los parlantes (f32 estéreo), para buscar chasquidos sin escuchar
     # RUST_LOG=warn,tanquetta=debug lista cada sonido con su distancia, volumen y retardo
 cargo test --workspace                  # tests, incluye validación balística
@@ -381,6 +381,16 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Sherman fijos (2):** quietos, con el motor en marcha.
 - **Sherman lejano (1, además de los 4):** en la cima del djebel, al noreste, a 850 m del arranque, para probar el tiro lejano
   (pedido de Emi). La cima está aplanada a propósito (`summits` en `demo.ron`).
+- **Cielo** (`map::sky` y `sky/` en el juego, pedido de Emi): cada mapa tiene hora, nubes (0 a 100) y luna. Lugar y fecha reales: Sidi Bou
+  Zid, 14 de febrero de 1943, con la hora de Túnez de ese día. El sol y las estrellas están donde estaban; la fase de la luna la elige
+  quien hace el mapa, o sale al azar en cada partida, y aparece en el lugar del cielo que le toca a esa fase. La hora no avanza durante la
+  partida.
+- **La exposición de la cámara es fija:** de noche no se abre, sino que se aumenta la luz del cielo (`SUN_GAIN`, `GREY`, `MOONLIGHT`,
+  `STARLIGHT`, `ESTIMADOS`). Así el fuego y los fogonazos conservan su brillo. Todo lo que se ilumine por su cuenta (como el humo) tiene
+  que usar `Daylight`.
+- **Nubes** (`sky.wesl`): con volumen, a pantalla completa, y corren con el viento. El mismo dibujo oscurece lo que queda a su sombra,
+  porque en la Mac Bevy no puede proyectar texturas desde el sol. `cloud_steps` es la calidad. La luna se dibuja al doble de su tamaño
+  real y la Vía Láctea está ubicada bien, pero sus manchas son inventadas.
 - **Montañas de alrededor:** son sólidas hasta 2.400 m (`horizon_collider`), así los tiros largos pegan. No se llega manejando.
 - **Sherman móviles (2)** (`ai.rs`): recorren puntos elegidos al azar dentro de una zona (`motion: Patrol(radio)` en el mapa), esquivando pendientes, rocas
   y tanques, con pausas y cambios de velocidad. Manejan con los mismos pedidos que el jugador. Los detiene una oruga cortada, el
@@ -421,7 +431,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ### Mapas y editor (pedido de Emi, inspirado en el Mission Editor de DCS)
 
-- **Archivo de mapa** (`map::Map`, RON): recetas del terreno (`Land`: número, cerros, cordilleras y cantidades), el jugador y los
+- **Archivo de mapa** (`map::Map`, RON): recetas del terreno (`Land`: número, cerros, cordilleras y cantidades), el cielo (`Sky`), el jugador y los
   enemigos, cada uno con posición, rumbo, torreta, fijo o móvil, daño inicial, munición y si cuenta para ganar. El relieve no se
   guarda: se calcula de nuevo, igual en el juego y en el editor. **Cambiar `land.rs`, `sowing.rs` o `noise.rs` cambia todos los mapas.**
 - En los archivos y en el editor los rumbos son de brújula, en grados: 0 es el norte y 90 el este.
@@ -462,6 +472,7 @@ python tools/textures/build_cactus.py TRABAJO
 blender -b --factory-startup --python tools/blender/build_ammo_icons.py
 python tools/textures/build_hud_icons.py
 python tools/textures/build_sight.py
+python -I tools/textures/build_sky.py CATÁLOGO_DE_YALE MAPA_DE_LA_LUNA
 python tools/textures/build_title.py FOTO TIPOGRAFÍAS      # cómo sacar la foto y qué tipografías: en el script; con - en vez de FOTO, solo las letras
 python tools/textures/build_controls.py DIAGRAMA_DE_XELU
 python tools/audio/build_audio.py DESCARGAS_DE_SONIDO
@@ -529,6 +540,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 - Cañón M3 de 75 mm: <https://www.theshermantank.com/wp-content/uploads/M3-gun-Data.pdf>
 - Bala SmK: <https://en.wikipedia.org/wiki/K_bullet>
 - Sidi Bou Zid: <https://en.wikipedia.org/wiki/Battle_of_Sidi_Bou_Zid>
+- Estrellas: <http://tdc-www.harvard.edu/catalogs/bsc5.html>. Luna: <https://svs.gsfc.nasa.gov/4720/>
 - Bevy 0.20: <https://bevy.org/news/bevy-0-20/>
 
 Son en su mayoría fuentes secundarias. Si aparece un manual o tabla de tiro original, reemplaza a estos valores.

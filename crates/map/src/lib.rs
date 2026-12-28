@@ -9,10 +9,12 @@ mod land;
 pub mod noise;
 mod scene;
 mod sheet;
+pub mod sky;
 mod sowing;
 
 pub use ground::{Ground, SAMPLES, SIZE, STEP};
 pub use land::{Djebel, Land, Range, Shape, Summit, smoothstep};
 pub use scene::{EDGE, Map, Motion, Problem, UNTITLED, Unit, Who, folder, saved};
 pub use sheet::{Load, Model, Sheet, Stowage};
+pub use sky::{Moon, Sky};
 pub use sowing::{Growth, KINDS, Kind, Sprout, sow};

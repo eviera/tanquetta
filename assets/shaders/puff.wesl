@@ -15,6 +15,8 @@ import bevy_pbr::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var puffs_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var noise: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var noise_sampler: sampler;
+// Luz directa y del cielo, respecto de una tarde despejada.
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> light: array<vec4<f32>, 2>;
 
 struct Vertex {
     @location(0) position: vec3<f32>,
@@ -38,10 +40,10 @@ struct Puff {
 }
 
 // Luz que recibe una superficie clara, en la misma escala que los colores de las partículas.
-const SUN: vec3<f32> = vec3(1.22, 1.08, 0.90);
-const SKY: vec3<f32> = vec3(0.30, 0.37, 0.48);
+const FULL_SUN: vec3<f32> = vec3(1.22, 1.08, 0.90);
+const BLUE_SKY: vec3<f32> = vec3(0.30, 0.37, 0.48);
 // Lo que devuelve la arena iluminada.
-const GROUND: vec3<f32> = vec3(0.30, 0.21, 0.12);
+const SAND: vec3<f32> = vec3(0.30, 0.21, 0.12);
 const FIRE: vec3<f32> = vec3(7.5, 3.5, 0.95);
 
 @vertex
@@ -82,6 +84,9 @@ fn fragment(in: Puff) -> @location(0) vec4<f32> {
     let up = normalize(cross(to_eye, in.right));
     let sun = lights.directional_lights[0].direction_to_light;
     let q = in.uv * 2.0 - 1.0;
+    let SUN = FULL_SUN * light[0].rgb;
+    let SKY = BLUE_SKY * light[1].rgb;
+    let GROUND = SAND * mix(light[1].rgb, light[0].rgb, 0.6);
 
     if (heat < -1.5) {
         // Chispa, destello o trazadora: solo suma luz.

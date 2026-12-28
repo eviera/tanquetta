@@ -77,6 +77,7 @@ fn a_map_survives_being_saved() {
     sherman.damage = 40.0;
     sherman.objective = false;
     sherman.set_rounds(&Model::Sherman.sheet().stowage[0], "M61", 12);
+    map.sky = Sky { hour: 5.5, clouds: 35.0, moon: Moon::LastQuarter };
     map.enemies = vec![sherman, Unit::new(Model::Sherman, Vec2::new(-50.0, 60.0), 0.0)];
     let folder = std::env::temp_dir().join(format!("tanquetta-{}", std::process::id()));
     let path = folder.join("kasserine.ron");
@@ -94,13 +95,14 @@ fn a_map_survives_being_saved() {
 /// Un archivo escrito a mano con disparates se acomoda a lo posible.
 #[test]
 fn nonsense_is_brought_back_within_limits() {
-    let text = r#"(version: 1, name: "x", land: (seed: 3, waves: 90), enemies: [
+    let text = r#"(version: 1, name: "x", land: (seed: 3, waves: 90), sky: (hour: -2, clouds: 400), enemies: [
         (model: Sherman, at: (90000, NaN), heading: -90, damage: 300, motion: Patrol(9999), ammo: {"M61": 500, "piedras": 3})],
         player: (model: PanzerII, at: (0, 0), heading: 0, damage: 100, motion: Patrol(50), ammo: {"Pzgr. 40": 180}))"#;
     let map = Map::parse(text).unwrap();
     let enemy = &map.enemies[0];
     assert_eq!((enemy.at, enemy.heading, enemy.damage), ((EDGE, -EDGE), 270.0, 100.0));
     assert_eq!((enemy.motion, enemy.shells(), enemy.ammo.get("piedras")), (Motion::Patrol(400.0), 90, None));
+    assert_eq!(map.sky, Sky { hour: 22.0, clouds: 100.0, moon: Moon::Random });
     assert_eq!((map.land.waves, map.player.damage, map.player.motion), (3.0, 90.0, Motion::Fixed));
     // Entran 180 en total: los de Pzgr. 39 ocupan su lugar primero.
     assert_eq!((map.player.rounds("Pzgr. 39"), map.player.shells()), (90, 180));
@@ -132,4 +134,12 @@ fn problems_are_pointed_out() {
     let problems = map.problems(&Ground::new(&map.land));
     assert!(problems.iter().any(|problem| problem.who.is_none() && problem.text.1.contains("ningún enemigo")));
     assert!(problems.iter().any(|problem| problem.who == Some(Who::Player) && problem.text.1.contains("encima")));
+}
+
+/// Los mapas de antes de que hubiera cielo siguen siendo de tarde y despejados.
+#[test]
+fn old_maps_get_the_usual_sky() {
+    let map =
+        Map::parse(r#"(version: 1, name: "x", land: (seed: 3), player: (model: PanzerII, at: (0, 0), heading: 0), enemies: [])"#);
+    assert_eq!(map.unwrap().sky, Sky::default());
 }

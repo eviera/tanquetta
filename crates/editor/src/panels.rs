@@ -13,11 +13,12 @@ use crate::{
     canvas::describe,
     editor::{Card, Editor, Request, Tool, card_width},
     relief::{Style, contour_step, probe},
+    sky,
     theme::{self, ACCENT, DIM, Icon, WARNING, icon_button},
     view::{coordinates, square},
 };
 
-fn title(ui: &mut Ui, text: &str) {
+pub fn title(ui: &mut Ui, text: &str) {
     ui.add_space(4.0);
     ui.label(RichText::new(text).size(13.0).strong().color(ACCENT));
 }
@@ -346,6 +347,7 @@ pub fn side_panel(editor: &mut Editor, ui: &mut Ui) {
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 title(ui, lang.of(("NAME", "NOMBRE")));
                 ui.add(TextEdit::singleline(&mut editor.map.name).desired_width(f32::INFINITY).char_limit(60));
+                sky::section(editor, ui);
                 terrain_section(editor, ui);
                 units_section(editor, ui);
                 problems_section(editor, ui);

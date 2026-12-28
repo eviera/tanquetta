@@ -10,6 +10,7 @@
         ambient_occlusion: Low, // Off, Low, Medium, High o Ultra: oscurece los rincones
         contact_shadows: false, // sombras finas donde las cosas tocan el suelo; en la Mac cuestan unos 8 cuadros por segundo
         particles: 0.6, // cantidad de humo y polvo
+        cloud_steps: 20, // cortes con los que se recorre cada nube
     ),
     (
         name: "alto",
@@ -20,6 +21,7 @@
         ambient_occlusion: High,
         contact_shadows: false,
         particles: 1.0,
+        cloud_steps: 32,
     ),
     (
         name: "ultra",
@@ -30,5 +32,6 @@
         ambient_occlusion: Ultra,
         contact_shadows: true,
         particles: 1.6,
+        cloud_steps: 52,
     ),
 ]

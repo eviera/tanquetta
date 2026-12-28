@@ -16,6 +16,7 @@
 //! Las capturas son mudas; `--sound` las deja sonar y `--record archivo` guarda lo que saldría por los
 //! parlantes: muestras `f32` sueltas, en estéreo.
 //! `--graphics nivel` usa ese nivel gráfico (medio, alto o ultra) y `--switch veces` lo cambia en plena partida.
+//! `--sky hora,nubes,luna` cambia el cielo del mapa: hora de 0 a 24, nubes de 0 a 100 y la luna como en los archivos (`Full`, `None`…).
 //! `--sun rumbo,altura,exposición` pone el sol en otro lado, en grados: así se sacó la imagen de la presentación.
 //! `--menu` empieza en la presentación y `--keys cuadro:tecla,cuadro:tecla` aprieta teclas, con los nombres de Bevy.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
@@ -33,6 +34,8 @@ use bevy::{
     render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
 };
 
+use map::Sky;
+
 use crate::{
     audio::{Recorder, Speakers},
     camera::{self, FixedView, Orbit},
@@ -41,10 +44,11 @@ use crate::{
     graphics::ApplyGraphics,
     mission::Objective,
     sight::Sight,
+    sky::{Daylight, LightUp, Star},
     terrain::Terrain,
     vehicle::{Driver, Turret, VehicleState},
     weapons::{Armament, Dice, Impact, Projectile, Trigger},
-    world::{Cast, Restart},
+    world::{Cast, Restart, Scenario},
 };
 
 /// Cuadros de espera hasta que cargan las texturas y compilan los shaders.
@@ -93,6 +97,8 @@ pub struct CapturePlugin {
     pub menu: bool,
     /// Teclas que se aprietan, y en qué cuadro.
     keys: Vec<(u32, KeyCode)>,
+    /// Cielo, en vez del que tiene el mapa.
+    pub sky: Option<Sky>,
     /// (rumbo del sol, altura, exposición)
     sun: Option<Vec3>,
     /// Nivel gráfico; sin esto, el normal.
@@ -128,6 +134,7 @@ impl CapturePlugin {
             sound: args.iter().any(|arg| arg == "--sound"),
             graphics: values("--graphics").next().map(Into::into),
             lang: values("--lang").next().map(Into::into),
+            sky: values("--sky").find_map(parse_sky),
             sun: values("--sun").map(numbers).find(|n| n.len() == 3).map(|n| Vec3::new(n[0], n[1], n[2])),
             switch: values("--switch").find_map(|text| text.parse().ok()).unwrap_or_default(),
             menu: args.iter().any(|arg| arg == "--menu"),
@@ -168,6 +175,12 @@ fn parse_key(text: &str) -> Option<(u32, KeyCode)> {
     Some((frame.trim().parse().ok()?, known.into_iter().find(|key| format!("{key:?}") == name.trim())?))
 }
 
+fn parse_sky(text: &str) -> Option<Sky> {
+    let mut parts = text.split(',').map(str::trim);
+    let (hour, clouds) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    Some(Sky { hour, clouds, moon: ron::from_str(parts.next()?).ok()? })
+}
+
 fn parse_view(text: &str) -> Option<View> {
     let mut numbers = text.split(',').map(|part| part.trim().parse::<f32>().ok());
     let mut next = || numbers.next().flatten();
@@ -193,7 +206,8 @@ impl Plugin for CapturePlugin {
             .add_systems(PreUpdate, scripted_sight.after(controls::shoot))
             .add_systems(PreUpdate, scripted_keys.after(InputSystems).before(controls::drive))
             .add_systems(PreUpdate, scripted_switch.after(InputSystems).before(ApplyGraphics))
-            .add_systems(PostStartup, (place_player, place_sun));
+            .add_systems(PostStartup, place_player)
+            .add_systems(PreUpdate, place_sun.after(LightUp).run_if(resource_changed::<Scenario>));
         if let Some(seed) = self.seed {
             app.insert_resource(Dice(seed));
         }
@@ -216,6 +230,7 @@ fn run_captures(
     diagnostics: Res<DiagnosticsStore>,
     cast: Res<Cast>,
     mut orbit: Single<&mut Orbit>,
+    eye: Single<&GlobalTransform, With<Orbit>>,
 ) {
     let shots = capture.views.len().max(1);
     let elapsed = *frame;
@@ -240,6 +255,8 @@ fn run_captures(
         if let Some(fps) = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|fps| fps.average()) {
             info!("vista {index}: {fps:.0} fps");
         }
+        let (pitch, heading) = map::sky::bearing(*eye.forward());
+        info!("cámara: rumbo {heading:.2}, inclinación {pitch:.2}");
         let mut shot = commands.spawn(Screenshot::primary_window());
         shot.observe(save_to_disk(capture.file(index)));
         if index == shots - 1 {
@@ -258,12 +275,16 @@ fn place_player(capture: Res<CapturePlugin>, terrain: Res<Terrain>, mut player: 
 
 fn place_sun(
     capture: Res<CapturePlugin>,
-    mut light: Single<&mut Transform, With<DirectionalLight>>,
+    mut lights: Query<(&Star, &mut Transform)>,
+    mut daylight: ResMut<Daylight>,
     mut exposure: Single<&mut Exposure, With<Orbit>>,
 ) {
     let Some(sun) = capture.sun else { return };
     let away = Quat::from_euler(EulerRot::YXZ, -sun.x.to_radians(), sun.y.to_radians(), 0.0) * Vec3::NEG_Z;
-    **light = Transform::from_translation(away).looking_at(Vec3::ZERO, Vec3::Y);
+    for (_, mut light) in lights.iter_mut().filter(|(star, _)| **star == Star::Sun) {
+        *light = Transform::from_translation(away).looking_at(Vec3::ZERO, Vec3::Y);
+    }
+    daylight.key = away;
     exposure.ev100 = sun.z;
 }
 

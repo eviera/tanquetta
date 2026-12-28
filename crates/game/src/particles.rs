@@ -21,7 +21,10 @@ use bevy::{
 
 use map::noise;
 
-use crate::camera::{CameraSet, Orbit};
+use crate::{
+    camera::{CameraSet, Orbit},
+    sky::{Daylight, LightUp},
+};
 
 /// Las que pasan de acá se pierden, empezando por las más viejas.
 const MAX_PARTICLES: usize = 6000;
@@ -46,6 +49,7 @@ impl Plugin for ParticlesPlugin {
         app.add_plugins(MaterialPlugin::<PuffMaterial>::default())
             .init_resource::<Particles>()
             .add_systems(Startup, setup)
+            .add_systems(PreUpdate, relight.after(LightUp).run_if(resource_changed::<Daylight>))
             .add_systems(Update, (animate, shade, draw).chain().in_set(DrawParticles).after(CameraSet));
     }
 }
@@ -128,6 +132,9 @@ struct PuffMaterial {
     #[texture(2)]
     #[sampler(3)]
     noise: Handle<Image>,
+    /// Luz del sol o de la luna, y del cielo, respecto de una tarde despejada.
+    #[uniform(4)]
+    light: [Vec4; 2],
 }
 
 impl Material for PuffMaterial {
@@ -187,7 +194,7 @@ fn setup(
     mut puffs: ResMut<Assets<PuffMaterial>>,
 ) {
     let canvas = Canvas(meshes.add(Brush::default().mesh()));
-    let puff = PuffMaterial { puffs: images.add(puff_atlas()), noise: images.add(tiling_noise()) };
+    let puff = PuffMaterial { puffs: images.add(puff_atlas()), noise: images.add(tiling_noise()), light: [Vec4::ONE; 2] };
     let look = (NoFrustumCulling, NotShadowCaster, NotShadowReceiver);
     commands.spawn((Name::new("Partículas"), Mesh3d(canvas.0.clone()), MeshMaterial3d(puffs.add(puff)), look));
     commands.insert_resource(canvas);
@@ -317,6 +324,17 @@ fn animate(time: Res<Time>, mut particles: ResMut<Particles>) {
     }
 }
 
+/// El humo se oscurece con el cielo.
+fn relight(daylight: Res<Daylight>, puffs: Query<&MeshMaterial3d<PuffMaterial>>, mut materials: ResMut<Assets<PuffMaterial>>) {
+    let usual = Daylight::default();
+    let light = [daylight.beam * daylight.direct / usual.beam, daylight.ambient / usual.ambient].map(|part| part.extend(0.0));
+    for puff in &puffs {
+        if let Some(mut material) = materials.get_mut(&puff.0) {
+            material.light = light;
+        }
+    }
+}
+
 fn cell(position: Vec3) -> IVec3 {
     (position / CELL).floor().as_ivec3()
 }
@@ -325,7 +343,7 @@ fn cell(position: Vec3) -> IVec3 {
 fn shade(
     time: Res<Time>,
     mut particles: ResMut<Particles>,
-    sun: Single<&GlobalTransform, With<DirectionalLight>>,
+    daylight: Res<Daylight>,
     mut grid: Local<HashMap<IVec3, (f32, f32)>>,
 ) {
     grid.clear();
@@ -338,7 +356,7 @@ fn shade(
         filled.0 += particle.opacity() * bulk * (1.0 - heat).max(0.0);
         filled.1 += heat * particle.opacity() * bulk;
     }
-    let step = sun.back() * CELL;
+    let step = daylight.key * CELL;
     let ease = 1.0 - (-time.delta_secs() * 7.0).exp();
     for particle in particles.smoke.iter_mut().filter(|particle| !particle.solid) {
         let mut thickness = 0.0;
@@ -501,8 +519,9 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(particles).init_resource::<Time>().add_systems(Update, shade);
         // El sol viene del este.
-        let sun = Transform::IDENTITY.looking_to(Vec3::NEG_X, Vec3::Y);
-        app.world_mut().spawn((DirectionalLight::default(), GlobalTransform::from(sun)));
+        let mut daylight = Daylight::default();
+        daylight.key = Vec3::X;
+        app.insert_resource(daylight);
         app.update();
         let smoke = &app.world().resource::<Particles>().smoke;
         let sunny: Vec<f32> = smoke[..8].iter().map(|particle| particle.light.0).collect();

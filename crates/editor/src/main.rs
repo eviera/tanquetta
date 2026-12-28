@@ -7,6 +7,7 @@ mod canvas;
 mod editor;
 mod panels;
 mod relief;
+mod sky;
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -60,7 +61,7 @@ impl eframe::App for App {
 }
 
 /// Opciones de las capturas: `--style relieve|satelite|pendientes`, `--look este,sur,escala`, `--select n` (0 es el jugador),
-/// `--card n` abre la ficha de un tanque, `--measure x,z,x,z` y `--ring x,z,radio`, `--seed n` genera otro terreno, `--help-card`
+/// `--card n` abre la ficha de un tanque, `--measure x,z,x,z` y `--ring x,z,radio`, `--seed n` genera otro terreno, `--sky hora,nubes`, `--help-card`,
 /// `--save archivo` guarda el mapa, `--play` abre el juego y `--lang en|es` elige el idioma.
 fn scripted(editor: &mut Editor, ctx: &egui::Context) {
     let args: Vec<String> = std::env::args().collect();
@@ -76,6 +77,9 @@ fn scripted(editor: &mut Editor, ctx: &egui::Context) {
     }
     if let Some([seed]) = numbers("--seed").first().map(Vec::as_slice) {
         editor.map.land.reseed(*seed as u32);
+    }
+    if let Some([hour, clouds]) = numbers("--sky").first().map(Vec::as_slice) {
+        (editor.map.sky.hour, editor.map.sky.clouds) = (*hour, *clouds);
     }
     if let Some([x, z, scale]) = numbers("--look").first().map(Vec::as_slice) {
         (editor.view.center, editor.view.scale, editor.view.whole) = (vec2(*x, *z), *scale, false);

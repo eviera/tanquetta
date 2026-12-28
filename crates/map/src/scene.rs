@@ -9,7 +9,7 @@ use glam::Vec2;
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
 
-use crate::{Ground, Land, Model, SIZE, Stowage};
+use crate::{Ground, Land, Model, SIZE, Sky, Stowage};
 
 /// Hasta dónde se pueden poner tanques, desde el centro: un poco antes de los bordes invisibles.
 pub const EDGE: f32 = SIZE / 2.0 - 25.0;
@@ -28,6 +28,9 @@ pub struct Map {
     pub version: u32,
     pub name: String,
     pub land: Land,
+    /// Los mapas anteriores no lo tienen: siguen siendo de tarde y despejados.
+    #[serde(default)]
+    pub sky: Sky,
     pub player: Unit,
     pub enemies: Vec<Unit>,
 }
@@ -184,6 +187,7 @@ impl Map {
             version: VERSION,
             name: UNTITLED.0.into(),
             land,
+            sky: Sky::default(),
             player: Unit::new(Model::PanzerII, Vec2::ZERO, 0.0),
             enemies: Vec::new(),
         }
@@ -230,6 +234,7 @@ impl Map {
         // El jugador siempre empieza en condiciones de jugar.
         map.player.damage = map.player.damage.min(90.0);
         map.player.motion = Motion::Fixed;
+        map.sky.tidy();
         let land = &mut map.land;
         for value in [&mut land.waves, &mut land.wadis, &mut land.mountains, &mut land.rocks, &mut land.plants] {
             *value = if value.is_finite() { value.clamp(0.0, 3.0) } else { 1.0 };

@@ -19,6 +19,13 @@ Los archivos `models/*_lod.glb` son versiones simplificadas de esos mismos model
 - Rocas y arbustos (`models/scatter.glb`, `textures/terrain/scatter_*`): `namaqualand_boulder_03`,
   `namaqualand_boulder_05`, `namaqualand_boulders_01`, `namaqualand_stones_01`, `shrub_02`.
 
+## Cielo
+
+- Estrellas (`data/stars.csv`): *Yale Bright Star Catalogue*, 5.ª edición, de D. Hoffleit y W. H. Warren Jr. (1991), en la
+  [versión de Harvard](http://tdc-www.harvard.edu/catalogs/bsc5.html). Son datos astronómicos de acceso libre. Posiciones llevadas a 1943.
+- Luna (`textures/sky/moon.png`): mapa del [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/), del Scientific Visualization Studio de la
+  NASA (Ernie Wright), hecho con datos del Lunar Reconnaissance Orbiter. Dominio público.
+
 ## Sonidos (`audio/*`), todos CC0
 
 Mezclados, recortados y filtrados con `tools/audio/build_audio.py`. Los golpes contra acero, arena y roca y los ruidos del

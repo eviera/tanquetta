@@ -30,7 +30,7 @@ const NOTICE: f32 = 3.0;
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
-struct Profile {
+pub struct Profile {
     /// Con el que se guarda y se pide.
     name: String,
     /// Lo que se muestra, en inglés y en español.
@@ -41,6 +41,7 @@ struct Profile {
     ambient_occlusion: Occlusion,
     contact_shadows: bool,
     particles: f32,
+    pub cloud_steps: u32,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -66,7 +67,7 @@ impl Occlusion {
 }
 
 #[derive(Resource)]
-struct Graphics {
+pub struct Graphics {
     profiles: Vec<Profile>,
     chosen: usize,
     /// Dónde se recuerda la elección. Las capturas no la leen ni la guardan.
@@ -82,7 +83,7 @@ impl Graphics {
         Self { profiles, chosen, file }
     }
 
-    fn current(&self) -> &Profile {
+    pub fn current(&self) -> &Profile {
         &self.profiles[self.chosen]
     }
 
