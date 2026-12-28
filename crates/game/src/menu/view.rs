@@ -4,14 +4,18 @@
 
 use bevy::{camera::ClearColorConfig, core_pipeline::tonemapping::Tonemapping, prelude::*, window::PrimaryWindow};
 
-use super::{Choice, Menu, Page, Press, help};
-use crate::{lang::Lang, world::Scenario};
+use super::{
+    Choice, Menu, Page, Press, help,
+    maps::{self, MapName},
+};
+use crate::lang::Lang;
 
 /// Alto de la pantalla en las unidades del diseño.
 const DESIGN: f32 = 900.0;
 /// Las palabras dibujadas: `textures/menu/label_*_en.png` y `_es.png`.
-const LABELS: [&str; 17] = [
+const LABELS: [&str; 18] = [
     "new_game",
+    "load_map",
     "settings",
     "language",
     "english",
@@ -80,9 +84,9 @@ struct MenuCamera;
 
 /// Una opción: su lugar en la lista y cuánto está iluminada, de 0 a 1.
 #[derive(Component)]
-struct Item {
-    index: usize,
-    glow: f32,
+pub struct Item {
+    pub index: usize,
+    pub glow: f32,
 }
 #[derive(Component)]
 struct ItemLabel(usize);
@@ -145,7 +149,7 @@ fn name_waiting(lang: Res<Lang>, assets: Res<AssetServer>, mut waiting: Single<&
     waiting.image = assets.load(label_file("loading", *lang));
 }
 
-fn picture(assets: &AssetServer, name: &str) -> ImageNode {
+pub fn picture(assets: &AssetServer, name: &str) -> ImageNode {
     ImageNode::new(assets.load(format!("textures/menu/{name}.png")))
 }
 
@@ -160,39 +164,46 @@ fn label(parent: &mut ChildSpawnerCommands, image: Handle<Image>, height: f32, c
     });
 }
 
-/// Lo que define una pantalla: cuál es, idioma, si está la presentación, si se usa el control y qué aparato muestra la ayuda.
-type Shown = (Page, Lang, bool, bool, bool);
+/// Lo que define una pantalla: cuál es, idioma, si está la presentación, si se usa el control, qué aparato muestra la ayuda y desde
+/// dónde se ve la lista de mapas.
+type Shown = (Page, Lang, bool, bool, bool, usize);
 
 /// Arma la pantalla que corresponde cada vez que cambia.
 fn change_page(
     mut commands: Commands,
     menu: Res<Menu>,
     assets: Res<AssetServer>,
-    scenario: Res<Scenario>,
     stage: Single<Entity, With<Stage>>,
     mut shown: Local<Option<Shown>>,
 ) {
-    let wanted = menu.page().map(|page| (page, menu.lang, menu.on_title(), menu.pad, menu.help_pad));
+    let wanted = menu.page().map(|page| (page, menu.lang, menu.on_title(), menu.pad, menu.help_pad, menu.first));
     if *shown == wanted {
         return;
     }
     *shown = wanted;
     commands.entity(*stage).despawn_related::<Children>();
-    let Some((page, lang, on_title, pad, help_pad)) = wanted else { return };
+    let Some((page, lang, on_title, pad, help_pad, _)) = wanted else { return };
     let name = |name: &str| assets.load(label_file(name, lang));
     commands.entity(*stage).with_children(|stage| {
         if page == Page::Help {
             help::spawn(stage, &assets, lang, help_pad);
             return;
         }
-        if on_title {
+        // La lista de mapas ocupa todo el alto.
+        if on_title && page != Page::Maps {
             let width = 800.0;
             let node = Node { width: u(width), height: u(width * TITLE.y / TITLE.x), ..at(48.0, 52.0) };
             stage.spawn((picture(&assets, "title"), node));
-            let map = format!("{}: {}", lang.of(("Map", "Mapa")), scenario.0.name);
+        }
+        if on_title {
+            let map = format!("{}: {}", lang.of(("Map", "Mapa")), menu.map.name);
             stage.spawn((words(map, 16.0, CREAM.with_alpha(0.62)), corner(40.0)));
         }
-        let top = if on_title { 372.0 } else { 250.0 };
+        let top = match page {
+            Page::Maps => 122.0,
+            _ if on_title => 372.0,
+            _ => 250.0,
+        };
         let column = Node { flex_direction: FlexDirection::Column, row_gap: u(12.0), ..at(112.0, top) };
         stage.spawn(column).with_children(|column| {
             if let Some(heading) = page.heading() {
@@ -204,7 +215,13 @@ fn change_page(
                     column.spawn(Node { height: u(10.0), ..default() });
                 }
             }
-            for (index, choice) in page.choices().iter().enumerate() {
+            if page == Page::Maps {
+                maps::spawn(column, &menu, &assets, lang);
+            }
+            for (index, choice) in menu.choices(page).iter().enumerate() {
+                if matches!(choice, Choice::Map(_)) {
+                    continue;
+                }
                 let row = Node { height: u(62.0), align_items: AlignItems::Center, ..default() };
                 column
                     .spawn((Item { index, glow: (index == menu.cursor()) as u32 as f32 }, Press::Choice(index), row))
@@ -271,6 +288,8 @@ fn dim(
         None | Some(Page::Main) => 0.0,
         Some(Page::Help) => 0.80,
         Some(Page::Quit | Page::Settings) => 0.35,
+        // Los nombres van en letra chica, sobre el paisaje.
+        Some(Page::Maps) => 0.62,
         Some(Page::Pause | Page::Leave) => 0.55,
     };
     *level += (wanted - *level) * (1.0 - (-time.delta_secs() * 12.0).exp());
@@ -287,6 +306,7 @@ fn light_items(
     menu: Res<Menu>,
     mut items: Query<(&mut Item, &mut Node)>,
     mut words: Query<(&ItemLabel, &mut ImageNode)>,
+    mut names: Query<(&MapName, &mut TextColor)>,
 ) {
     let ease = 1.0 - (-time.delta_secs() * 14.0).exp();
     for (mut item, mut row) in &mut items {
@@ -295,6 +315,9 @@ fn light_items(
         let glow = item.glow;
         for (_, mut image) in words.iter_mut().filter(|(label, _)| label.0 == item.index) {
             image.color = CREAM.with_alpha(0.86).mix(&AMBER, glow);
+        }
+        for (name, mut color) in names.iter_mut().filter(|(name, _)| name.index == item.index) {
+            color.0 = CREAM.with_alpha(0.86).mix(&AMBER, glow).with_alpha(name.fade);
         }
         // La elegida se corre un poco a la derecha.
         row.padding.left = u(16.0 * glow);
@@ -312,7 +335,7 @@ mod tests {
         for file in LABELS.iter().flat_map(|name| Lang::ALL.map(|lang| label_file(name, lang))) {
             assert!(std::path::Path::new(folder).join(&file).exists(), "falta {file}");
         }
-        for page in [Page::Main, Page::Pause, Page::Settings, Page::Help, Page::Quit, Page::Leave] {
+        for page in [Page::Main, Page::Pause, Page::Maps, Page::Settings, Page::Help, Page::Quit, Page::Leave] {
             let choices = page.choices().iter().map(|choice| choice.label());
             for name in choices.chain(page.heading()) {
                 assert!(LABELS.contains(&name), "{name}");

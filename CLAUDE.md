@@ -376,8 +376,8 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Chumberas** (`scatter.rs`): en manchones, como las que rodeaban las chacras de Sidi Bou Zid. Tapan la vista, pero no frenan
   tanques ni proyectiles, y se aplastan.
 - **Detalle según la distancia** (`tank.rs`): cada pieza pasa a una versión liviana a los 60 m y a otra a los 180 m. Los tiros se
-  calculan siempre contra el modelo completo, y una pieza con marcas conserva todo su detalle. Con 31 tanques en pantalla se pasa
-  de 59 a 67 fps; con los 7 actuales no cambia.
+  calculan siempre contra el modelo completo, las sombras se eligen por la cámara del juego (`ShadowLodOrigin`), y una pieza con marcas
+  conserva todo su detalle. Con 31 tanques en pantalla se pasa de 59 a 67 fps; con los 7 actuales no cambia.
 - **Sherman fijos (2):** quietos, con el motor en marcha.
 - **Sherman lejano (1, además de los 4):** en la cima del djebel, al noreste, a 850 m del arranque, para probar el tiro lejano
   (pedido de Emi). La cima está aplanada a propósito (`summits` en `demo.ron`).
@@ -402,7 +402,12 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 ### Presentación, pausa y ayuda (`menu/`, pedido de Emi)
 
 - **Presentación:** aparece enseguida y el mapa se carga atrás; «Nuevo juego» espera si todavía falta. Opciones: nuevo juego,
-  configuración, ayuda y salir, que pregunta antes y viene con el «No» elegido. Todo anda con teclado, mouse y control.
+  cargar mapa, configuración, ayuda y salir, que pregunta antes y viene con el «No» elegido. Todo anda con teclado, mouse y control.
+- **Cargar mapa** (`menu/maps.rs`): el de la demo y los de `maps/`, que se leen al abrir la lista. Elegir uno empieza a jugarlo; queda puesto
+  para «Nuevo juego» hasta cerrar el juego. Un archivo que no se entiende aparece apagado, con el motivo.
+- **Cambio de mapa con el juego abierto** (`ChangeMap`, en `world.rs`): lo que depende del mapa se arma en `LayOut` y se marca `Scenery`, que se
+  saca al poner otro. Todo lo nuevo que dependa del terreno va ahí, no en `Startup`. En pausa los mensajes viejos no se borran: no usar si
+  están vacíos para saber si algo terminó.
 - **Pausa** (Esc o tocar Menú): seguir, empezar de nuevo, ayuda y volver a la presentación. Con un menú abierto no corre el tiempo
   del juego (`Time<Virtual>`), no se oye la partida y los controles no llegan al tanque (`menu::playing`).
 - **Configuración:** por ahora, el idioma (`crates/common`): inglés, que es el inicial, o español. Se recuerda como el nivel gráfico.

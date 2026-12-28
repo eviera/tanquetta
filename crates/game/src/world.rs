@@ -2,8 +2,9 @@
 
 use bevy::{
     anti_alias::taa::TemporalAntiAliasing,
-    camera::Exposure,
+    camera::{Exposure, ShadowLodOrigin},
     core_pipeline::tonemapping::Tonemapping,
+    ecs::{schedule::ScheduleLabel, system::SystemParam},
     light::{
         Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder, SunDisk,
         atmosphere::ScatteringMedium, light_consts::lux,
@@ -11,6 +12,8 @@ use bevy::{
     pbr::AtmosphereSettings,
     post_process::bloom::Bloom,
     prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
+    window::PrimaryWindow,
 };
 
 use map::{Map, Model, Motion, Who};
@@ -22,6 +25,7 @@ use crate::{
     damage::Damage,
     mission::Objective,
     particles::Particles,
+    scatter::Unsown,
     sight::Sight,
     tank::{self, TankModel, TankSpecs},
     terrain::Terrain,
@@ -32,6 +36,35 @@ use crate::{
 /// El mapa que se juega.
 #[derive(Resource)]
 pub struct Scenario(pub Map);
+
+/// Cambia de mapa, con el juego abierto.
+#[derive(Message)]
+pub struct ChangeMap(pub Map);
+
+/// Lo que hay que armar para cada mapa: suelo, rocas y plantas. Corre al arrancar y con cada cambio.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LayOut;
+
+/// Es parte del mapa: se saca al poner otro.
+#[derive(Component)]
+pub struct Scenery;
+
+/// El mapa que viene, mientras se calcula su relieve.
+#[derive(Resource)]
+struct Coming(Task<(Map, Terrain)>);
+
+/// Para saber si todavía se está armando un mapa.
+#[derive(SystemParam)]
+pub struct Travel<'w> {
+    coming: Option<Res<'w, Coming>>,
+    unsown: Option<Res<'w, Unsown>>,
+}
+
+impl Travel<'_> {
+    pub fn under_way(&self) -> bool {
+        self.coming.is_some() || self.unsown.is_some()
+    }
+}
 
 /// Vuelve a empezar la partida.
 #[derive(Message)]
@@ -51,9 +84,44 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Cast>()
             .insert_resource(GlobalAmbientLight::NONE)
+            .add_message::<ChangeMap>()
             .add_systems(Startup, (spawn_sky_and_camera, spawn_tanks))
+            .add_systems(Update, (set_out, arrive.run_if(resource_exists::<Coming>)).chain().before(Restarting))
             .add_systems(Update, (clear_field, spawn_tanks).chain().in_set(Restarting).run_if(on_message::<Restart>));
     }
+}
+
+/// Calcula el relieve del mapa pedido aparte, para que la pantalla de carga no se trabe.
+fn set_out(mut commands: Commands, mut asked: MessageReader<ChangeMap>) {
+    let Some(ChangeMap(map)) = asked.read().last() else { return };
+    let map = map.clone();
+    commands.insert_resource(Coming(AsyncComputeTaskPool::get().spawn(async move {
+        let terrain = Terrain::new(&map.land);
+        (map, terrain)
+    })));
+}
+
+/// Cuando está listo, cambia un mapa por el otro y empieza la partida.
+fn arrive(world: &mut World) {
+    let Some((map, terrain)) = check_ready(&mut world.resource_mut::<Coming>().0) else { return };
+    world.remove_resource::<Coming>();
+    info!("mapa nuevo: {}", map.name);
+    if let Ok(mut window) = world.query_filtered::<&mut Window, With<PrimaryWindow>>().single_mut(world) {
+        window.title = window_title(&map);
+    }
+    let old: Vec<Entity> = world.query_filtered::<Entity, With<Scenery>>().iter(world).collect();
+    world.insert_resource(terrain);
+    world.insert_resource(Scenario(map));
+    // Primero lo nuevo: así las texturas del suelo siguen en uso y no se leen otra vez.
+    world.run_schedule(LayOut);
+    for entity in old {
+        world.despawn(entity);
+    }
+    world.write_message(Restart);
+}
+
+pub fn window_title(map: &Map) -> String {
+    format!("Tanquetta: {}", map.name)
 }
 
 /// Vista con la que empieza la partida: detrás del jugador.
@@ -104,6 +172,9 @@ fn spawn_sky_and_camera(mut commands: Commands, scenario: Res<Scenario>, mut med
         Camera3d::default(),
         first_view(&scenario.0),
         Follow::default(),
+        // Las sombras se eligen por la distancia a esta cámara. Sin esto Bevy toma una cualquiera, que puede ser la del menú, y lo que
+        // está a más de 60 m del centro del mapa se queda sin sombra.
+        ShadowLodOrigin,
         AtmosphereSettings::default(),
         AtmosphereEnvironmentMapLight::default(),
         Exposure { ev100: 13.4 },
@@ -161,7 +232,69 @@ fn spawn_tanks(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use avian3d::prelude::Position;
+    use bevy::time::TimeUpdateStrategy;
+
     use super::*;
+    use crate::{
+        physics::{GroundPlugin, PhysicsCorePlugin, TICK_RATE},
+        vehicle::{VehiclePlugin, spawn_body, spec::TankSpec},
+    };
+
+    /// Al cambiar de mapa queda un solo suelo, el nuevo, y los tanques se apoyan en él.
+    #[test]
+    fn a_new_map_replaces_the_ground_under_the_tanks() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            AssetPlugin::default(),
+            bevy::mesh::MeshPlugin,
+            PhysicsCorePlugin,
+            GroundPlugin,
+            VehiclePlugin,
+        ))
+        .insert_resource(Terrain::default())
+        .insert_resource(Scenario(Map::demo()))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / TICK_RATE)))
+        .add_message::<ChangeMap>()
+        .add_message::<Restart>()
+        .add_systems(Update, (set_out, arrive.run_if(resource_exists::<Coming>)).chain());
+        app.finish();
+        app.cleanup();
+        app.update();
+        let spec = std::sync::Arc::new(TankSpec::panzer_ii());
+        let rest = |app: &mut App| {
+            let place = app.world().resource::<Terrain>().resting_transform(300.0, 200.0, 0.0, 1.4);
+            let tank = spawn_body(&mut app.world_mut().commands(), spec.clone(), place, 0.0);
+            app.world_mut().flush();
+            (0..240).for_each(|_| app.update());
+            let at = app.world().get::<Position>(tank).unwrap().0;
+            let ground = app.world().resource::<Terrain>().height(at.x, at.z);
+            assert!((at.y - ground).abs() < 0.5, "quedó en {} y el suelo está en {ground}", at.y);
+            app.world_mut().despawn(tank);
+            ground
+        };
+        let before = rest(&mut app);
+
+        let mut map = Map::new(77);
+        map.name = "Otro".into();
+        app.world_mut().write_message(ChangeMap(map));
+        for _ in 0..2000 {
+            app.update();
+            if app.world().resource::<Scenario>().0.name == "Otro" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(app.world().resource::<Scenario>().0.name, "Otro");
+        assert_eq!(app.world().resource::<Messages<Restart>>().len(), 1);
+        assert_eq!(app.world_mut().query_filtered::<(), With<Scenery>>().iter(app.world()).count(), 2, "suelo y montañas");
+        let after = rest(&mut app);
+        assert!((before - after).abs() > 1.0, "el relieve es el mismo: {before} y {after}");
+    }
 
     /// El Sherman de la montaña se ve entero desde el arranque y se recorta contra el cielo.
     #[test]

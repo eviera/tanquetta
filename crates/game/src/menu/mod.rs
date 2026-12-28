@@ -4,10 +4,14 @@
 //! aparece enseguida y el mapa se carga atrás, tapado por ella. Se maneja con teclado, mouse o control.
 
 mod help;
+mod maps;
 mod view;
 
 use bevy::{
-    input::{gamepad::GamepadButton, mouse::AccumulatedMouseMotion},
+    input::{
+        gamepad::GamepadButton,
+        mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
+    },
     prelude::*,
     render::{ExtractSchedule, MainWorld, RenderApp, render_resource::PipelineCache},
     ui::UiGlobalTransform,
@@ -20,13 +24,16 @@ use crate::{
     lang::Lang,
     mission::Mission,
     tank::{Models, TankMaterials},
-    world::Restart,
+    world::{ChangeMap, Restart, Scenario, Travel},
 };
+use map::Map;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Main,
     Pause,
+    /// La lista de mapas.
+    Maps,
     Settings,
     Help,
     /// ¿Salir del juego?
@@ -38,6 +45,9 @@ pub enum Page {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Choice {
     NewGame,
+    LoadMap,
+    /// Uno de la lista.
+    Map(usize),
     Settings,
     Language(Lang),
     Back,
@@ -55,6 +65,8 @@ impl Choice {
     fn label(self) -> &'static str {
         match self {
             Self::NewGame => "new_game",
+            // En la lista, cada mapa muestra su propio nombre.
+            Self::LoadMap | Self::Map(_) => "load_map",
             Self::Settings => "settings",
             Self::Language(lang) => lang.of(("english", "spanish")),
             Self::Back => "back",
@@ -70,12 +82,13 @@ impl Choice {
 }
 
 impl Page {
+    /// Las opciones fijas. Las de la lista de mapas dependen de los que haya: ver `Menu::choices`.
     fn choices(self) -> &'static [Choice] {
         match self {
-            Self::Main => &[Choice::NewGame, Choice::Settings, Choice::Help, Choice::Quit],
+            Self::Main => &[Choice::NewGame, Choice::LoadMap, Choice::Settings, Choice::Help, Choice::Quit],
             Self::Pause => &[Choice::Resume, Choice::Restart, Choice::Help, Choice::MainMenu],
             Self::Settings => &[Choice::Language(Lang::English), Choice::Language(Lang::Spanish), Choice::Back],
-            Self::Help => &[],
+            Self::Help | Self::Maps => &[],
             Self::Quit | Self::Leave => &[Choice::Yes, Choice::No],
         }
     }
@@ -84,6 +97,7 @@ impl Page {
         match self {
             Self::Main => None,
             Self::Pause => Some("pause"),
+            Self::Maps => Some("load_map"),
             Self::Settings => Some("settings"),
             Self::Help => Some("help"),
             Self::Quit => Some("ask_quit"),
@@ -119,6 +133,14 @@ pub enum Blip {
 
 #[derive(Resource, Debug)]
 pub struct Menu {
+    /// El mapa puesto: el que se juega con «Nuevo juego».
+    map: Map,
+    /// El que se eligió y todavía hay que cargar.
+    next: Option<Map>,
+    /// La lista de mapas, que se lee de nuevo cada vez que se abre, y el primero que se ve.
+    maps: Vec<maps::Entry>,
+    first: usize,
+    library: fn() -> Vec<maps::Entry>,
     /// Las pantallas abiertas, una encima de la otra, con la opción elegida en cada una. Sin ninguna, se está jugando.
     pages: Vec<(Page, usize)>,
     /// Idioma elegido.
@@ -139,10 +161,25 @@ pub struct Menu {
 }
 
 impl Menu {
-    fn new(on_title: bool, lang: Lang) -> Self {
+    fn new(on_title: bool, lang: Lang, map: Map) -> Self {
         let pages = if on_title { vec![(Page::Main, 0)] } else { Vec::new() };
         let veil = if on_title { 1.0 } else { 0.0 };
-        Self { pages, lang, order: None, pad: false, help_pad: false, fresh: true, ready: false, veil, hold: 0 }
+        Self {
+            map,
+            next: None,
+            maps: Vec::new(),
+            first: 0,
+            library: maps::library,
+            pages,
+            lang,
+            order: None,
+            pad: false,
+            help_pad: false,
+            fresh: true,
+            ready: false,
+            veil,
+            hold: 0,
+        }
     }
 
     pub fn open(&self) -> bool {
@@ -158,32 +195,59 @@ impl Menu {
         self.pages.last().map(|&(page, _)| page)
     }
 
+    fn choices(&self, page: Page) -> Vec<Choice> {
+        if page == Page::Maps { maps::choices(self.maps.len()) } else { page.choices().to_vec() }
+    }
+
     fn cursor(&self) -> usize {
         self.pages.last().map_or(0, |&(_, cursor)| cursor)
     }
 
     fn show(&mut self, page: Page) {
+        if page == Page::Maps {
+            self.maps = (self.library)();
+        }
         let cursor = match page {
             // En las preguntas viene elegido el «No»: un toque de más no hace perder nada.
             Page::Quit | Page::Leave => 1,
             Page::Settings => self.lang as usize,
+            // Viene marcado el que está puesto.
+            Page::Maps => self.maps.iter().position(|entry| entry.map.as_ref() == Ok(&self.map)).unwrap_or(0),
             _ => 0,
         };
         self.pages.push((page, cursor));
         if page == Page::Help {
             self.help_pad = self.pad;
         }
+        self.first = 0;
+        self.follow();
+    }
+
+    /// Corre la lista de mapas para que se vea el elegido.
+    fn follow(&mut self) {
+        if self.page() == Some(Page::Maps) {
+            self.first = maps::scroll(self.first, self.cursor(), self.maps.len());
+        }
     }
 
     /// Pasa a otra opción. Después de la última viene la primera.
     fn step(&mut self, way: i32) -> Option<Blip> {
-        let (page, cursor) = self.pages.last_mut().filter(|_| self.order.is_none())?;
-        let count = page.choices().len();
+        let page = self.page().filter(|_| self.order.is_none())?;
+        let count = self.choices(page).len();
         if count == 0 || way == 0 {
             return None;
         }
+        let (_, cursor) = self.pages.last_mut()?;
         *cursor = (*cursor as i32 + way).rem_euclid(count as i32) as usize;
+        self.follow();
         Some(Blip::Move)
+    }
+
+    /// Lo mismo con la rueda, que se detiene en las puntas.
+    fn roll(&mut self, way: i32) -> Option<Blip> {
+        let last = self.maps.len() as i32;
+        let cursor = self.cursor() as i32;
+        self.step((cursor + way).clamp(0, last) - cursor)
     }
 
     /// Elige la opción que está bajo el mouse.
@@ -195,8 +259,15 @@ impl Menu {
 
     fn accept(&mut self) -> Option<Blip> {
         let &(page, cursor) = self.pages.last().filter(|_| self.order.is_none())?;
-        match page.choices().get(cursor)? {
+        match self.choices(page).get(cursor)? {
             Choice::NewGame => self.order = Some(Order::Play),
+            Choice::LoadMap => self.show(Page::Maps),
+            Choice::Map(index) => {
+                // Uno que no se entiende no se puede elegir: la lista dice por qué.
+                let map = self.maps.get(*index)?.map.as_ref().ok()?;
+                self.next = (*map != self.map).then(|| map.clone());
+                self.order = Some(Order::Play);
+            }
             Choice::Resume => self.order = Some(Order::Resume),
             Choice::Restart => self.order = Some(Order::Restart),
             Choice::Settings => self.show(Page::Settings),
@@ -216,7 +287,7 @@ impl Menu {
         match page {
             Page::Main => self.show(Page::Quit),
             Page::Pause => self.order = Some(Order::Resume),
-            Page::Settings | Page::Help | Page::Quit | Page::Leave => _ = self.pages.pop(),
+            Page::Maps | Page::Settings | Page::Help | Page::Quit | Page::Leave => _ = self.pages.pop(),
         }
         Some(Blip::Back)
     }
@@ -254,7 +325,8 @@ struct Compiling(usize);
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         let lang = app.world().get_resource::<Lang>().copied().unwrap_or_default();
-        app.insert_resource(Menu::new(self.on_title, lang))
+        let map = app.world().resource::<Scenario>().0.clone();
+        app.insert_resource(Menu::new(self.on_title, lang, map))
             .insert_resource(Scripted(self.scripted))
             .init_resource::<Compiling>()
             .add_message::<Blip>()
@@ -277,7 +349,7 @@ impl Plugin for MenuPlugin {
 
 /// Cuadros seguidos sin nada pendiente que hacen falta para dar por terminada la carga.
 const QUIET: u32 = 40;
-/// Segundos después de los que se entra igual, por si algo no carga nunca.
+/// Segundos después de los que se entra igual, por si algún modelo no carga nunca.
 const PATIENCE: f32 = 40.0;
 
 #[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
@@ -288,16 +360,24 @@ fn watch_loading(
     models: Res<Models>,
     materials: Res<TankMaterials>,
     looks: Res<Assets<StandardMaterial>>,
+    travel: Travel,
     mut quiet: Local<u32>,
+    mut waited: Local<f32>,
     mut menu: ResMut<Menu>,
 ) {
     if menu.ready {
+        (*quiet, *waited) = (0, 0.0);
+        return;
+    }
+    *waited += time.delta_secs();
+    if travel.under_way() {
+        *quiet = 0;
         return;
     }
     let still = compiling.0 == 0 && models.loaded(&assets) && materials.loaded(&assets, &looks);
     *quiet = if still { *quiet + 1 } else { 0 };
-    if *quiet > QUIET || time.elapsed_secs() > PATIENCE {
-        info!("todo cargado a los {:.1} s", time.elapsed_secs());
+    if *quiet > QUIET || *waited > PATIENCE {
+        info!("todo cargado en {:.1} s", *waited);
         menu.ready = true;
     }
 }
@@ -328,6 +408,22 @@ impl Held {
     }
 }
 
+/// Lo que giró la rueda, o se deslizaron dos dedos, y todavía no completa un renglón.
+#[derive(Default)]
+struct Rolling(f32);
+
+impl Rolling {
+    fn turn(&mut self, wheel: &AccumulatedMouseScroll) -> Option<i32> {
+        self.0 -= match wheel.unit {
+            MouseScrollUnit::Line => wheel.delta.y,
+            MouseScrollUnit::Pixel => wheel.delta.y / 40.0,
+        };
+        let rows = self.0.trunc();
+        self.0 -= rows;
+        (rows != 0.0).then_some(rows as i32)
+    }
+}
+
 /// Lee teclado, mouse y control, y abre la pausa.
 #[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
 fn steer(
@@ -335,11 +431,13 @@ fn steer(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
+    wheel: Res<AccumulatedMouseScroll>,
     gamepads: Query<&Gamepad>,
     window: Single<&Window, With<PrimaryWindow>>,
     parts: Query<(&Press, &ComputedNode, &UiGlobalTransform)>,
     mission: Option<Res<Mission>>,
     mut held: Local<Held>,
+    mut rolling: Local<Rolling>,
     mut tapping: Local<Option<f32>>,
     mut menu: ResMut<Menu>,
     mut blips: MessageWriter<Blip>,
@@ -393,6 +491,9 @@ fn steer(
         keys.pressed(KeyCode::ArrowDown) || keys.pressed(KeyCode::KeyS) || pressed(GamepadButton::DPadDown) || stick < -0.5;
     let way = held.step(down as i32 - up as i32, time.delta_secs());
     let mut blip = menu.step(way);
+    if menu.page() == Some(Page::Maps) {
+        blip = blip.or_else(|| rolling.turn(&wheel).and_then(|way| menu.roll(way)));
+    }
 
     let pointer = window.physical_cursor_position().filter(|_| moved || buttons.just_pressed(MouseButton::Left));
     let under = pointer.and_then(|at| parts.iter().find(|(_, node, place)| node.contains_point(**place, at)));
@@ -446,6 +547,7 @@ fn carry_out(
     mut buttons: ResMut<ButtonInput<MouseButton>>,
     mut input: ResMut<CameraInput>,
     mut restart: MessageWriter<Restart>,
+    mut change: MessageWriter<ChangeMap>,
     mut exit: MessageWriter<AppExit>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     mut scene: Single<&mut Camera, With<Orbit>>,
@@ -456,6 +558,11 @@ fn carry_out(
             menu.veil = (menu.veil + dt / FADE_OUT).min(1.0);
         }
         let dark = !order.fades() || menu.veil == 1.0;
+        if dark && let Some(map) = menu.next.take() {
+            // Se arma en negro, con el cartel de carga. Los tanques ya quedan puestos.
+            change.write(ChangeMap(map.clone()));
+            (menu.map, menu.ready, menu.fresh) = (map, false, true);
+        }
         if dark && (order != Order::Play || menu.ready) {
             menu.order = None;
             menu.hold = HOLD;
@@ -511,9 +618,13 @@ fn carry_out(
 mod tests {
     use super::*;
 
+    fn title() -> Menu {
+        Menu { library: || maps::sample(&["Kasserine", "", "Gafsa"]), ..Menu::new(true, Lang::English, Map::demo()) }
+    }
+
     #[test]
     fn the_title_starts_a_game_and_asks_before_leaving() {
-        let mut menu = Menu::new(true, Lang::English);
+        let mut menu = title();
         assert!(menu.open() && menu.on_title());
         assert_eq!(menu.step(-1), Some(Blip::Move));
         assert_eq!(menu.accept(), Some(Blip::Accept));
@@ -526,7 +637,7 @@ mod tests {
         menu.accept();
         assert_eq!(menu.order, Some(Order::Exit));
 
-        let mut menu = Menu::new(true, Lang::English);
+        let mut menu = title();
         menu.accept();
         assert_eq!(menu.order, Some(Order::Play));
         // Mientras se va a negro no atiende nada más.
@@ -535,8 +646,8 @@ mod tests {
 
     #[test]
     fn the_language_is_chosen_in_the_settings() {
-        let mut menu = Menu::new(true, Lang::English);
-        menu.step(1);
+        let mut menu = title();
+        menu.step(2);
         menu.accept();
         assert_eq!((menu.page(), menu.cursor()), (Some(Page::Settings), 0));
         menu.step(1);
@@ -544,15 +655,41 @@ mod tests {
         assert_eq!((menu.lang, menu.page()), (Lang::Spanish, Some(Page::Settings)));
         menu.step(1);
         assert_eq!(menu.accept(), Some(Blip::Back));
-        assert_eq!((menu.page(), menu.cursor()), (Some(Page::Main), 1));
+        assert_eq!((menu.page(), menu.cursor()), (Some(Page::Main), 2));
         // Al volver a entrar, viene marcado el que se usa.
         menu.accept();
         assert_eq!(menu.cursor(), 1);
     }
 
     #[test]
+    fn a_map_is_chosen_from_the_list() {
+        let mut menu = title();
+        menu.step(1);
+        menu.accept();
+        // Viene marcado el que está puesto, y elegirlo no carga nada.
+        assert_eq!((menu.page(), menu.cursor(), menu.maps.len()), (Some(Page::Maps), 0, 4));
+        menu.accept();
+        assert!(menu.next.is_none() && menu.order == Some(Order::Play));
+
+        let mut menu = title();
+        menu.show(Page::Maps);
+        menu.roll(2);
+        assert_eq!((menu.accept(), menu.order), (None, None), "ese archivo está roto");
+        menu.roll(1);
+        assert_eq!(menu.accept(), Some(Blip::Accept));
+        assert_eq!((menu.next.as_ref().map(|map| map.name.as_str()), menu.order), (Some("Gafsa"), Some(Order::Play)));
+
+        let mut menu = title();
+        menu.show(Page::Maps);
+        // Después del último mapa está «Volver», y la rueda no da la vuelta.
+        menu.roll(9);
+        assert_eq!((menu.cursor(), menu.roll(1)), (4, None));
+        assert_eq!((menu.accept(), menu.page()), (Some(Blip::Back), Some(Page::Main)));
+    }
+
+    #[test]
     fn escape_goes_back_one_page_at_a_time() {
-        let mut menu = Menu::new(false, Lang::English);
+        let mut menu = Menu::new(false, Lang::English, Map::demo());
         assert!(!menu.open());
         menu.show(Page::Pause);
         menu.point(3);

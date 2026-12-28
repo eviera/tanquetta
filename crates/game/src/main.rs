@@ -55,7 +55,7 @@ fn main() {
         eprintln!("{}: {}", lang.of(("That map cannot be played", "No se puede jugar ese mapa")), lang.read(&error));
         std::process::exit(1);
     });
-    let title = format!("Tanquetta: {}", map.name);
+    let title = world::window_title(&map);
     let capture = capture::CapturePlugin::from_args();
     let mut app = App::new();
     app.add_plugins(

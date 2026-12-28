@@ -16,6 +16,8 @@ use bevy::{
 
 use map::{Ground, Land, Map, SAMPLES, SIZE, STEP, Shape};
 
+use crate::world::{LayOut, Scenery};
+
 const CHUNKS: usize = 16;
 /// Muestras por lado de cada parcela.
 const CHUNK_CELLS: usize = (SAMPLES - 1) / CHUNKS;
@@ -191,7 +193,7 @@ pub struct TerrainPlugin;
 /// Dibuja el suelo. El recurso `Terrain` se arma antes, a partir del mapa.
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<TerrainMaterial>::default()).add_systems(Startup, spawn_terrain);
+        app.add_plugins(MaterialPlugin::<TerrainMaterial>::default()).add_systems(LayOut, spawn_terrain);
     }
 }
 
@@ -239,6 +241,7 @@ fn spawn_terrain(
                 Mesh3d(meshes.add(mesh.translated_by(-center))),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(center),
+                Scenery,
                 VisibilityRange::abrupt(from, to),
                 NotShadowCaster,
             ));
@@ -246,6 +249,7 @@ fn spawn_terrain(
     }
     commands.spawn((
         Name::new("Horizonte"),
+        Scenery,
         Mesh3d(meshes.add(horizon_mesh(terrain.shape()))),
         MeshMaterial3d(material),
         NotShadowCaster,

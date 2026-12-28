@@ -27,6 +27,7 @@ CROP = (0.0, 0.045, 0.82, 0.891)
 # Nombre de archivo y texto de cada opción, en inglés y en español.
 LABELS = {
     "new_game": ("New game", "Nuevo juego"),
+    "load_map": ("Load map", "Cargar mapa"),
     "settings": ("Settings", "Configuración"),
     "language": ("Language", "Idioma"),
     "english": ("English", "English"),

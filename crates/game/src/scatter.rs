@@ -16,7 +16,7 @@ use crate::{
     physics::ground_layers,
     terrain::{Terrain, load_linear},
     vehicle::{Tank, VehicleState},
-    world::Scenario,
+    world::{LayOut, Scenario, Scenery},
 };
 
 /// Desde cuántos metros las chumberas usan su versión liviana.
@@ -24,6 +24,10 @@ const CACTUS_DETAIL: f32 = 40.0;
 
 #[derive(Resource)]
 struct ScatterAssets([Handle<Gltf>; 2]);
+
+/// Todavía no se repartieron las plantas y las rocas de este mapa.
+#[derive(Resource)]
+pub struct Unsown;
 
 pub struct ScatterPlugin;
 
@@ -33,7 +37,11 @@ impl Plugin for ScatterPlugin {
             commands.insert_resource(ScatterAssets(["scatter", "cactus"].map(|file| assets.load(format!("models/{file}.glb")))));
         })
         .init_resource::<Shrubs>()
-        .add_systems(Update, (spawn_scatter.run_if(resource_exists::<ScatterAssets>), crush_shrubs));
+        .add_systems(LayOut, |mut commands: Commands, mut shrubs: ResMut<Shrubs>| {
+            shrubs.0.clear();
+            commands.insert_resource(Unsown);
+        })
+        .add_systems(Update, (spawn_scatter.run_if(resource_exists::<Unsown>), crush_shrubs));
     }
 }
 
@@ -49,6 +57,8 @@ fn spawn_scatter(
     scenario: Res<Scenario>,
     assets: Res<AssetServer>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    // Se conservan de un mapa a otro: así las texturas no se leen de nuevo.
+    mut looks: Local<Vec<Handle<StandardMaterial>>>,
 ) {
     // Se espera a tener los dos.
     let [Some(props), Some(cacti)] = models.0.each_ref().map(|handle| gltfs.get(handle)) else { return };
@@ -57,7 +67,7 @@ fn spawn_scatter(
         let plant = kind.growth != Growth::Mineral;
         let foliage = kind.growth == Growth::Shrub;
         let gltf = if kind.growth == Growth::Cactus { cacti } else { props };
-        let material = materials.add(StandardMaterial {
+        let look = || StandardMaterial {
             base_color_texture: Some(assets.load(format!("textures/terrain/scatter_{}_color.ktx2", kind.name))),
             normal_map_texture: Some(load_linear(&assets, format!("textures/terrain/scatter_{}_normal.ktx2", kind.name))),
             perceptual_roughness: 0.92,
@@ -66,7 +76,11 @@ fn spawn_scatter(
             double_sided: foliage,
             cull_mode: if foliage { None } else { Some(Face::Back) },
             ..default()
-        });
+        };
+        if looks.len() == index {
+            looks.push(materials.add(look()));
+        }
+        let material = &looks[index];
         let variants: Vec<_> = (0..kind.variants)
             .filter_map(|i| {
                 let piece = |suffix| {
@@ -95,7 +109,7 @@ fn spawn_scatter(
             transform.translation.y -= sprout.sink;
             transform.scale = Vec3::splat(size);
             let (mesh, light, collider) = variants[sprout.variant % variants.len()].clone();
-            let mut entity = commands.spawn((Mesh3d(mesh), MeshMaterial3d(material.clone()), transform, range.clone()));
+            let mut entity = commands.spawn((Scenery, Mesh3d(mesh), MeshMaterial3d(material.clone()), transform, range.clone()));
             if let Some(light) = light {
                 entity.insert(VisibilityRange::abrupt(0.0, CACTUS_DETAIL));
                 let range = VisibilityRange { start_margin: CACTUS_DETAIL..CACTUS_DETAIL, ..range.clone() };
@@ -115,7 +129,7 @@ fn spawn_scatter(
         }
         info!("{}: {} instancias", kind.name, sprouts.len());
     }
-    commands.remove_resource::<ScatterAssets>();
+    commands.remove_resource::<Unsown>();
 }
 
 fn convex_hull(mesh: &Mesh) -> Option<Collider> {
