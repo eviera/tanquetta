@@ -19,7 +19,7 @@
 //! `--sky hora,nubes,luna` cambia el cielo del mapa: hora de 0 a 24, nubes de 0 a 100 y la luna como en los archivos (`Full`, `None`…).
 //! `--sun rumbo,altura,exposición` pone el sol en otro lado, en grados: así se sacó la imagen de la presentación.
 //! `--menu` empieza en la presentación y `--keys cuadro:tecla,cuadro:tecla` aprieta teclas, con los nombres de Bevy.
-//! `--player modelo` le da otro tanque al jugador: `PanzerII` o `Sherman`.
+//! `--player modelo` le da otro tanque al jugador: `PanzerII`, `Sherman` o `Abrams`.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
 use std::path::PathBuf;
@@ -171,6 +171,8 @@ fn parse_key(text: &str) -> Option<(u32, KeyCode)> {
         KeyCode::ArrowDown,
         KeyCode::Space,
         KeyCode::KeyW,
+        KeyCode::KeyX,
+        KeyCode::KeyZ,
         KeyCode::KeyF,
         KeyCode::KeyH,
         KeyCode::KeyG,
@@ -409,8 +411,9 @@ fn incoming(
         return;
     }
     let (place, armament) = *player;
-    let gun = if round < 3 { &armament.cannon } else { &armament.coaxial };
-    let index = if round < 3 { round } else { 0 };
+    let shells = armament.cannon.weapon.rounds.len();
+    let gun = if round < shells { &armament.cannon } else { &armament.coaxial };
+    let index = if round < shells { round } else { 0 };
     let spot = place.transform_point(Vec3::new(dice.range(-0.8, 0.8), dice.range(0.5, 1.9), dice.range(-1.8, 1.6)));
     let muzzle = place.transform_point(Vec3::new(45.0, 4.0, -38.0));
     let ammunition = &gun.weapon.rounds[index];

@@ -1,16 +1,20 @@
-//! Las miras: lo que ve el artillero por el tubo, fijo al cañón.
+//! Las miras: lo que ve el artillero por el tubo.
 //!
-//! La imagen acompaña al arma, así que se mueve a la velocidad de la torreta. Hay dos clases:
+//! En las dos primeras la imagen está fija al cañón, así que se mueve a la velocidad de la torreta. Hay tres clases:
 //!
 //! - **De disco** (`Reticle::Dial`, la TZF 4 del Panzer II). El jugador lleva el triángulo al blanco y pone la distancia: al
 //!   aumentarla el triángulo baja y el cañón sube lo que dice la tabla de tiro.
 //! - **De rayas** (`Reticle::Lines`, el telescopio del Sherman). No hay nada que girar: la cruz es el eje del cañón y debajo hay una
 //!   raya cada 400 yardas. El jugador levanta el cañón hasta que la raya de la distancia queda sobre el blanco.
+//! - **Con láser y computadora** (`Reticle::Laser`, la del Abrams). La imagen está estabilizada: se lleva el punto al blanco y listo. El
+//!   láser mide la distancia una vez por segundo y el cañón se corre solo por la caída, por el movimiento del blanco y del tanque
+//!   propio, y porque la mira no está en el mismo lugar que él. Un cuadradito avisa que ya llegó. Tiene dos aumentos.
 //!
-//! Como la mira está a un costado del cañón y apunta paralela a él, de cerca el tiro pega un poco corrido, igual que en la real.
+//! En las dos primeras, como la mira está a un costado del cañón y apunta paralela a él, de cerca el tiro pega un poco corrido, igual que en la real.
 
 use std::f32::consts::FRAC_PI_4;
 
+use avian3d::prelude::*;
 use bevy::{anti_alias::taa::TemporalAntiAliasing, light::CascadeShadowConfig, prelude::*};
 
 use map::noise::fbm;
@@ -24,7 +28,10 @@ use crate::{
         spec::{Reticle, SightSpec},
         turret::{angle_difference, gun_pose, wrap_angle},
     },
-    weapons::Armament,
+    weapons::{
+        Armament,
+        projectile::{Scene, Surface},
+    },
     world::sun_shadows,
 };
 
@@ -34,12 +41,18 @@ const FIELD: f32 = 0.95;
 const STEP: f32 = 50.0;
 /// Cuánto puede adelantarse el pedido del jugador a la torreta, en radianes. Así, al soltar el stick se detiene enseguida.
 const LEAD: f32 = 0.026;
+/// Campo de visión para el que están elegidas las velocidades del stick y del mouse, en grados.
+const FINE_FIELD: f32 = 12.0;
 /// Distancia a la que se manda apuntar el cañón: tan lejos que da lo mismo desde dónde se mida.
 const FAR: f32 = 20_000.0;
 /// Milésimas (de 6400 en el círculo) que abarca la imagen de los triángulos, y grados que gira el disco en toda la escala.
 /// Son las de `tools/textures/build_sight.py`.
 const MARKS_SPAN: f32 = 64.0;
 const SWEEP: f32 = 150.0;
+/// Segundos entre un pulso del láser y el siguiente: el del M1A2 admite uno por segundo (afvdatabase.com/usa/m1abrams.html).
+const PULSE: f32 = 1.0;
+/// Error del cañón, en radianes, con el que ya se puede tirar: 30 cm a 1.000 m. ESTIMADO.
+const ON_TARGET: f32 = 0.0003;
 
 #[derive(Resource)]
 pub struct Sight {
@@ -54,9 +67,25 @@ pub struct Sight {
     /// Cuánto está bajado el triángulo respecto del eje del cañón, en radianes, y giro del disco, en grados.
     drop: f32,
     dial: f32,
+    /// Lo de la mira con láser: aumento menor, segundos hasta el próximo pulso, tanque al que le pegó y si el cañón ya está en su lugar.
+    pub wide: bool,
+    pulse: f32,
+    mark: Option<Entity>,
+    pub ready: bool,
 }
 
 impl Sight {
+    /// Campo de visión con el aumento elegido, en grados.
+    fn field(&self, spec: &SightSpec) -> f32 {
+        spec.wide.filter(|_| self.wide).unwrap_or(spec.field)
+    }
+
+    /// Pone la marca en una dirección.
+    #[cfg(test)]
+    pub fn look_at(&mut self, toward: Vec3) {
+        (self.yaw, self.pitch) = angles(toward);
+    }
+
     /// Sale de la mira y devuelve el lente de la cámara.
     pub fn leave(&mut self, projection: &mut Projection) {
         self.active = false;
@@ -68,7 +97,19 @@ impl Sight {
 
 impl Default for Sight {
     fn default() -> Self {
-        Self { active: false, range: 400.0, yaw: 0.0, pitch: 0.0, slope: 0.0, drop: 0.0, dial: 0.0 }
+        Self {
+            active: false,
+            range: 400.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            slope: 0.0,
+            drop: 0.0,
+            dial: 0.0,
+            wide: false,
+            pulse: 0.0,
+            mark: None,
+            ready: false,
+        }
     }
 }
 
@@ -82,10 +123,16 @@ pub fn angles(direction: Vec3) -> (f32, f32) {
     (f32::atan2(-direction.x, -direction.z), direction.y.asin())
 }
 
-/// Ubicación del objetivo de la mira, que se mueve con el cañón.
+/// Ubicación del objetivo de la mira, que mira para donde el cañón.
 fn lens<'a>(tank: &'a Tank, turret: &Turret, place: Transform) -> Option<(Transform, &'a SightSpec)> {
     let spec = tank.0.turret.sight.as_ref()?;
-    Some((gun_pose(&tank.0.turret, turret, place) * Transform::from_translation(spec.position.into()), spec))
+    let gun = gun_pose(&tank.0.turret, turret, place);
+    if spec.reticle != Reticle::Laser {
+        return Some((gun * Transform::from_translation(spec.position.into()), spec));
+    }
+    // Esta va en el techo de la torreta y no sube ni baja con el cañón.
+    let level = gun_pose(&tank.0.turret, &turret.level(), place);
+    Some((Transform::from_translation(level.transform_point(spec.position.into())).with_rotation(gun.rotation), spec))
 }
 
 /// Entra y sale de la mira.
@@ -109,6 +156,7 @@ pub fn toggle(
         let target = turret.target.unwrap_or(eye.translation + eye.forward() * sight.range) - eye.translation;
         (sight.yaw, sight.pitch) = angles(target);
         sight.slope = hull_slope(place.rotation, sight.yaw);
+        (sight.pulse, sight.mark, sight.wide) = (0.0, None, false);
         sight.range = ((target.length() / STEP).round() * STEP).clamp(STEP, spec.max_range);
         if spec.reticle == Reticle::Lines {
             // El cañón no se mueve: ya estaba levantado para esa distancia, y ahora lo que manda es su eje.
@@ -132,18 +180,46 @@ fn elevation(armament: &Armament, range: f32) -> f32 {
     table.at((range as f64).min(table.max_range())).map_or(0.0, |solution| solution.elevation as f32)
 }
 
+/// El láser: mide a qué distancia está lo que hay bajo la marca y reconoce si es un tanque.
+pub fn lase(
+    time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
+    mut sight: ResMut<Sight>,
+    mut scene: Scene,
+    player: Query<(Entity, &Tank, &Turret, &Transform), With<Player>>,
+) {
+    let Ok((owner, tank, turret, place)) = player.single() else { return };
+    let Some((eye, spec)) = lens(tank, &turret.between_steps(fixed.overstep_fraction()), *place) else { return };
+    if !sight.active || spec.reticle != Reticle::Laser {
+        return;
+    }
+    sight.pulse -= time.delta_secs();
+    if sight.pulse > 0.0 {
+        return;
+    }
+    sight.pulse = PULSE;
+    let ahead = direction(sight.yaw, sight.pitch);
+    let contact = scene.sweep(eye.translation, eye.translation + ahead * spec.max_range, Some(owner), false);
+    // Contra el cielo no vuelve nada: queda la distancia anterior.
+    sight.mark = contact.as_ref().filter(|contact| contact.surface == Surface::Steel).map(|contact| contact.body);
+    if let Some(contact) = contact {
+        sight.range = contact.point.distance(eye.translation);
+    }
+}
+
 /// Mueve el arma según el jugador y pone la cámara en el ocular.
-#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
+#[expect(clippy::type_complexity, clippy::too_many_arguments, reason = "sistema de Bevy")]
 pub fn look_through(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
     input: Res<CameraInput>,
     mut shake: ResMut<Shake>,
     mut sight: ResMut<Sight>,
-    mut player: Query<(&Tank, &mut Turret, &Transform, &mut Armament), (With<Player>, Without<Orbit>)>,
+    mut player: Query<(Entity, &Tank, &mut Turret, &Transform, &mut Armament), (With<Player>, Without<Orbit>)>,
+    speeds: Query<&LinearVelocity>,
     camera: Single<(&mut Transform, Option<&Camera>, Option<&mut Projection>), With<Orbit>>,
 ) {
-    let Ok((tank, mut turret, place, mut armament)) = player.single_mut() else { return };
+    let Ok((owner, tank, mut turret, place, mut armament)) = player.single_mut() else { return };
     if !sight.active {
         return;
     }
@@ -162,27 +238,68 @@ pub fn look_through(
             armament.sight = Some(0.0);
             0.0
         }
+        Reticle::Laser => {
+            // Los mismos botones que en la otra ponen la distancia, acá cambian el aumento.
+            if input.range != 0 {
+                sight.wide = input.range < 0;
+            }
+            armament.sight = Some(sight.range as f64);
+            elevation(&armament, sight.range)
+        }
     };
+    // Lo que se corre el blanco durante el vuelo, descontando la velocidad que el proyectil hereda del tanque.
+    let lead = if spec.reticle == Reticle::Laser {
+        let table = armament.active().table();
+        let flight = table.at((sight.range as f64).min(table.max_range())).map_or(0.0, |solution| solution.time as f32);
+        let speed = |tank: Option<Entity>| tank.and_then(|tank| speeds.get(tank).ok()).map_or(Vec3::ZERO, |speed| speed.0);
+        (speed(sight.mark) - speed(Some(owner))).with_y(0.0) * flight
+    } else {
+        Vec3::ZERO
+    };
+    // Hacia dónde mira el arma respecto de lo que se le pide, en giro y elevación.
+    let gap = if spec.reticle == Reticle::Laser {
+        let aim = eye.translation + direction(sight.yaw, sight.pitch) * sight.range + lead;
+        let ficha = &tank.0.turret;
+        let gun = gun_pose(ficha, &turret.between_steps(fixed.overstep_fraction()), *place);
+        let (yaw, pitch) = angles(aim - gun.transform_point(Vec3::X * ficha.barrel.0));
+        let (own_yaw, own_pitch) = angles(*gun.forward());
+        Vec2::new(angle_difference(own_yaw, yaw), own_pitch - pitch - raised)
+    } else {
+        Vec2::ZERO
+    };
+    sight.ready = gap.length() < ON_TARGET && armament.active().loaded() > 0;
     sight.drop += (raised - sight.drop) * ease(14.0);
     // Las dos escalas están en el mismo disco, una enfrente de la otra.
     let dial = SWEEP * sight.range / spec.max_range + if armament.on_coaxial() { 180.0 } else { 0.0 };
     sight.dial += (dial - sight.dial) * ease(10.0);
 
     if input.fine != Vec2::ZERO {
-        let (yaw, pitch) = angles(*eye.forward());
-        let pitch = pitch - sight.drop;
-        sight.yaw = wrap_angle(yaw + angle_difference(sight.yaw + input.fine.x, yaw).clamp(-LEAD, LEAD));
-        sight.pitch = pitch + (sight.pitch - input.fine.y - pitch).clamp(-LEAD, LEAD);
+        // Lo que la mira tendría en el centro si se moviera junto con el arma.
+        let (yaw, pitch) = if spec.reticle == Reticle::Laser {
+            (sight.yaw + gap.x, sight.pitch + gap.y)
+        } else {
+            let (yaw, pitch) = angles(*eye.forward());
+            (yaw, pitch - sight.drop)
+        };
+        // Con mucho aumento, el mismo toque mueve menos.
+        let fine = input.fine * (sight.field(spec) / FINE_FIELD).min(1.0);
+        sight.yaw = wrap_angle(yaw + angle_difference(sight.yaw + fine.x, yaw).clamp(-LEAD, LEAD));
+        sight.pitch = pitch + (sight.pitch - fine.y - pitch).clamp(-LEAD, LEAD);
     }
     let slope = hull_slope(place.rotation, sight.yaw);
     sight.slope += (slope - sight.slope) * ease(3.0);
     let (lowest, highest) = tank.0.turret.elevation;
     let base = sight.slope - raised;
     sight.pitch = sight.pitch.clamp(lowest.to_radians() + base, highest.to_radians() + base);
-    turret.target = Some(eye.translation + direction(sight.yaw, sight.pitch) * FAR);
+    let ahead = direction(sight.yaw, sight.pitch);
+    let reach = if spec.reticle == Reticle::Laser { sight.range } else { FAR };
+    turret.target = Some(eye.translation + ahead * reach + lead);
 
     let (mut view, camera, projection) = camera.into_inner();
     *view = eye;
+    if spec.reticle == Reticle::Laser {
+        view.rotation = Quat::from_rotation_arc(*eye.forward(), ahead) * eye.rotation;
+    }
     if shake.0 > 1e-3 {
         let t = time.elapsed_secs() * 14.0;
         view.rotation *=
@@ -193,7 +310,7 @@ pub fn look_through(
         && let Projection::Perspective(lens) = &mut *projection
     {
         let size = camera.and_then(Camera::logical_viewport_size).unwrap_or(Vec2::ONE);
-        lens.fov = 2.0 * half_height(spec, size).atan();
+        lens.fov = 2.0 * half_height(sight.field(spec), size).atan();
     }
 }
 
@@ -203,8 +320,8 @@ fn field(screen: Vec2) -> f32 {
 }
 
 /// Tangente de la mitad del ángulo vertical de la cámara, para que el círculo abarque el campo real de la mira.
-fn half_height(spec: &SightSpec, screen: Vec2) -> f32 {
-    (spec.field.to_radians() / 2.0).tan() * screen.y / field(screen)
+fn half_height(degrees: f32, screen: Vec2) -> f32 {
+    (degrees.to_radians() / 2.0).tan() * screen.y / field(screen)
 }
 
 /// Por la mira se ve lejos: las sombras tienen que llegar hasta ahí. Y al cambiar de vista no sirve la imagen anterior.
@@ -238,11 +355,18 @@ enum Glass {
     Pointer,
     /// Retícula de rayas: abarca todo el campo.
     Lines,
+    /// La de la mira con láser, su distancia y el aviso de que se puede tirar.
+    Laser,
+    Digits,
+    Ready,
     Reading,
 }
 
 #[derive(Component)]
 struct ReticleImage;
+
+/// Color de los números que la mira con láser proyecta sobre la imagen.
+const AMBER: Color = Color::srgb(1.0, 0.36, 0.10);
 
 fn spawn_reticle(mut commands: Commands, assets: Res<AssetServer>) {
     let free = Node { position_type: PositionType::Absolute, ..default() };
@@ -259,6 +383,15 @@ fn spawn_reticle(mut commands: Commands, assets: Res<AssetServer>) {
             glass.spawn((Glass::Plate, image("plate"), free.clone()));
             glass.spawn((Glass::Marks, image("marks"), free.clone()));
             glass.spawn((Glass::Lines, image("lines"), free.clone()));
+            glass.spawn((Glass::Laser, image("laser"), free.clone()));
+            glass.spawn((
+                Glass::Digits,
+                Text::default(),
+                TextFont::from(FontSource::monospace()).with_font_size(FontSize::Px(30.0)),
+                TextColor(AMBER),
+                free.clone(),
+            ));
+            glass.spawn((Glass::Ready, Node { border: UiRect::all(px(2)), ..free.clone() }, BorderColor::all(AMBER)));
             // El contorno, enorme, tapa todo lo que queda fuera del tubo.
             glass.spawn((Glass::Tube, image("tube"), free.clone(), Outline::new(px(4000), px(-1), Color::srgb_u8(4, 5, 3))));
             glass.spawn((Glass::Pointer, image("pointer"), free.clone()));
@@ -285,27 +418,41 @@ fn draw_reticle(
     let Some(spec) = player.single().ok().and_then(|tank| tank.0.turret.sight.as_ref()) else { return };
     let (side, center) = (field(screen), screen / 2.0);
     // Puntos de pantalla por unidad de tangente.
-    let scale = center.y / half_height(spec, screen);
+    let scale = center.y / half_height(sight.field(spec), screen);
     let marks = scale * (MARKS_SPAN * std::f32::consts::TAU / 6400.0).tan();
     for (part, mut node, mut turn, text) in &mut parts {
         let own = match part {
             Glass::Plate | Glass::Marks | Glass::Pointer => spec.reticle == Reticle::Dial,
             Glass::Lines => spec.reticle == Reticle::Lines,
+            Glass::Laser | Glass::Digits => spec.reticle == Reticle::Laser,
+            Glass::Ready => spec.reticle == Reticle::Laser && sight.ready,
             Glass::Tube | Glass::Reading => true,
         };
         node.display = if own { Display::Flex } else { Display::None };
         let (middle, size) = match part {
-            Glass::Tube | Glass::Lines => (center, Vec2::splat(side)),
+            Glass::Tube | Glass::Lines | Glass::Laser => (center, Vec2::splat(side)),
             Glass::Plate => {
                 turn.rotation = Rot2::degrees(-sight.dial);
                 (center, Vec2::splat(side))
             }
             Glass::Marks => (center + Vec2::Y * scale * sight.drop.tan(), Vec2::splat(marks)),
             Glass::Pointer => (center - Vec2::Y * side * 0.45, Vec2::new(side * 0.024, side * 0.09)),
+            Glass::Digits => {
+                if let Some(mut text) = text {
+                    text.set_if_neq(Text(format!("{:04.0}", (sight.range / 10.0).round() * 10.0)));
+                }
+                (node.left, node.top) = (px(center.x - 36.0), px(center.y + side * 0.30));
+                continue;
+            }
+            Glass::Ready => (center + Vec2::new(-56.0, side * 0.30 + 11.0), Vec2::splat(15.0)),
             Glass::Reading => {
                 if let Some(mut text) = text {
                     text.set_if_neq(Text(match spec.reticle {
                         Reticle::Dial => format!("{}\n{:.0} m", lang.of(("Range", "Distancia")), sight.range),
+                        Reticle::Laser => {
+                            let zoom = if sight.wide { 3 } else { 10 };
+                            format!("{}\n{:.0} m\n{zoom}×", lang.of(("Laser range", "Distancia por láser")), sight.range)
+                        }
                         // La escala está en cientos de yardas.
                         Reticle::Lines => {
                             let (label, yards) = lang.of((("Estimated range", "yd"), ("Distancia estimada", "yardas")));

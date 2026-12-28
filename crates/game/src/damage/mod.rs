@@ -63,6 +63,7 @@ fn armor_of(model: Model) -> Armor {
     match model {
         Model::PanzerII => Armor::panzer_ii(),
         Model::Sherman => Armor::sherman(),
+        Model::Abrams => Armor::m1a2(),
     }
 }
 
@@ -184,6 +185,7 @@ fn apply(
                     ending = Some(label);
                     commands.entity(tank).insert(Dying::new(fate));
                 }
+                Event::Venting => text = lang.of(("Ammunition venting", "Arde la munición, hacia afuera")).into(),
                 Event::Extinguished => {}
             }
         }
@@ -215,7 +217,7 @@ fn burn(
     mut tanks: Query<(Entity, &mut Damage, Has<Player>)>,
 ) {
     for (tank, mut damage, player) in &mut tanks {
-        if !damage.condition.on_fire() {
+        if !damage.condition.on_fire() && damage.condition.venting() == 0.0 {
             continue;
         }
         let event = damage.condition.burn(time.delta_secs_f64(), &mut || dice.roll());

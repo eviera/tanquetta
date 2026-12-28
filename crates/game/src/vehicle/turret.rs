@@ -31,6 +31,11 @@ impl Turret {
             ..*self
         }
     }
+
+    /// La misma torreta con el cañón horizontal.
+    pub fn level(&self) -> Self {
+        Self { pitch: 0.0, ..*self }
+    }
 }
 
 #[derive(Component)]

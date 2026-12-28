@@ -11,6 +11,9 @@ pub struct Armor {
     pub wear: Wear,
     /// Escotillas y aberturas por donde sale el fuego.
     pub hatches: Vec<Vent>,
+    /// Paneles que se vuelan para que la munición arda hacia afuera, si tiene.
+    #[serde(default)]
+    pub panels: Vec<Vent>,
     /// Rejilla o tapa del motor.
     pub deck: Vent,
 }
@@ -29,6 +32,19 @@ pub struct Plate {
     pub z: (f64, f64),
     /// Espesor de cada chapa, de afuera hacia adentro, en milímetros.
     pub layers: Vec<f64>,
+    /// Blindaje compuesto: a cuántos milímetros de acero equivale contra una carga hueca. Sin esto, vale lo de `layers`.
+    #[serde(default)]
+    pub shaped: Option<f64>,
+}
+
+impl Plate {
+    /// Espesores que cuentan contra una clase de proyectil.
+    pub(crate) fn against(&self, kind: ballistics::Kind) -> &[f64] {
+        match &self.shaped {
+            Some(thickness) if kind == ballistics::Kind::ShapedCharge => std::slice::from_ref(thickness),
+            _ => &self.layers,
+        }
+    }
 }
 
 fn anywhere() -> (f64, f64) {
@@ -111,6 +127,9 @@ pub struct Component {
     /// Está afuera del blindaje: se daña sin perforar.
     #[serde(default)]
     pub exposed: bool,
+    /// Munición detrás de puertas blindadas y con paneles que se vuelan: si arde, el fuego sale para afuera.
+    #[serde(default)]
+    pub vented: bool,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +164,10 @@ impl Armor {
 
     pub fn panzer_ii() -> Self {
         parse("panzer_ii_c.ron", include_str!("../../../assets/data/armor/panzer_ii_c.ron"))
+    }
+
+    pub fn m1a2() -> Self {
+        parse("m1a2.ron", include_str!("../../../assets/data/armor/m1a2.ron"))
     }
 
     /// El mismo tanque sin munición para el cañón: los estantes vacíos no arden ni explotan.

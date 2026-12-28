@@ -1,12 +1,13 @@
 """Versiones livianas de cada pieza de los tanques, para cuando están lejos.
 
-Uso: blender -b --factory-startup --python tools/blender/build_lods.py
+Uso: blender -b --factory-startup --python tools/blender/build_lods.py [-- MODELO ...]
 
 Lee assets/models/NOMBRE.glb y deja assets/models/NOMBRE_lod.glb, con las mallas de cada pieza simplificadas. Cada una se llama
 como la original más `_lod1` o `_lod2`.
 """
 
 import os
+import sys
 
 import bpy
 
@@ -20,7 +21,9 @@ def triangles(mesh):
     return len(mesh.loop_triangles)
 
 
-for name in ("panzer_ii", "sherman", "sherman_wreck"):
+# Se pueden pedir solo algunos: ... -- m1a2
+asked = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+for name in asked or ("panzer_ii", "sherman", "sherman_wreck", "m1a2"):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=f"{REPO}/assets/models/{name}.glb")
     meshes = sorted({o.data for o in bpy.data.objects if o.type == "MESH"}, key=lambda mesh: mesh.name)

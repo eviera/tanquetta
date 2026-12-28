@@ -13,7 +13,7 @@ use crate::{
     controls::{CameraInput, Player},
     damage::{Damage, DamagePlugin, Dying, part_of},
     physics::{PhysicsCorePlugin, TICK_RATE, ground_layers},
-    sight::{Sight, look_through, toggle},
+    sight::{Sight, lase, look_through, toggle},
     vehicle::{Driver, VehiclePlugin, spawn_body},
 };
 
@@ -39,7 +39,7 @@ impl Range {
             .init_resource::<Sight>()
             .init_resource::<Shake>()
             .init_resource::<CameraInput>()
-            .add_systems(Update, (toggle, look_through).chain())
+            .add_systems(Update, (toggle, lase, look_through).chain())
             .add_systems(Update, |mut impacts: MessageReader<Impact>, mut log: ResMut<Log>| {
                 log.0.extend(impacts.read().cloned());
             })
@@ -530,4 +530,90 @@ fn the_sherman_reloads_after_every_shot() {
     assert_eq!(range.app.world().resource::<Log>().0.len(), 4);
     let armament = range.app.world().get::<Armament>(range.tank).unwrap();
     assert_eq!([0, 1, 2, 3].map(|slot| armament.remaining(slot)), [23, 18, 45, 4750]);
+}
+
+/// La mira del Abrams: alcanza con poner la marca sobre el blanco, a cualquier distancia y con cualquier munición.
+#[test]
+fn the_abrams_hits_where_its_mark_is() {
+    for (round, name) in ["M829A1", "M830A1", "M240"].into_iter().enumerate() {
+        for (distance, tilt) in [(100.0, 0.0), (800.0, 0.0), (800.0, 6.0), (1900.0, 0.0)] {
+            if round == 2 && distance > 1000.0 {
+                continue;
+            }
+            let (mut range, target) = at_the_sight(Model::Abrams, distance, round, tilt);
+            range.run(3.0);
+            let sight = range.app.world().resource::<Sight>();
+            // Midió la pared, no la estimación de quien entra.
+            assert!((sight.range - distance).abs() < 8.0 && sight.ready, "{} m, listo: {}", sight.range, sight.ready);
+            let miss = range.shoot().point - target;
+            println!("{name} a {distance} m, inclinado {tilt}°: {:+.2} m de costado y {:+.2} m de alto", miss.x, miss.y);
+            assert!(miss.xy().length() < 0.35 + distance * 0.0003, "{name} a {distance} m: {miss}");
+        }
+    }
+}
+
+/// Con el blanco en marcha, la computadora adelanta el cañón lo que hace falta; el jugador solo lo sigue con la marca.
+#[test]
+fn the_abrams_leads_a_moving_target() {
+    let (mut range, _) = at_the_sight(Model::Abrams, 1200.0, 0, 0.0);
+    let start = Vec3::new(-40.0, 4.0, -1000.0);
+    let speed = 8.0;
+    let target = range
+        .app
+        .world_mut()
+        .spawn((
+            RigidBody::Kinematic,
+            Collider::cuboid(5.0, 2.5, 2.0),
+            Transform::from_translation(start),
+            LinearVelocity(Vec3::X * speed),
+            crate::tank::TankModel::new(Model::Sherman),
+            crate::physics::tank_layers(),
+        ))
+        .id();
+    // Lo sigue como lo haría el jugador, con la marca siempre en el medio.
+    let follow = |range: &mut Range, seconds: f64| {
+        for _ in 0..(seconds * TICK_RATE) as usize {
+            let world = range.app.world_mut();
+            let place = world.get::<Transform>(target).unwrap().translation;
+            let (turret, tank) = (world.get::<Turret>(range.tank).unwrap(), world.get::<Transform>(range.tank).unwrap());
+            let spec = TankSpec::m1a2().turret;
+            let position = spec.sight.unwrap().position;
+            let eye = gun_pose(&TankSpec::m1a2().turret, &turret.level(), *tank).transform_point(position.into());
+            world.resource_mut::<Sight>().look_at(place - eye);
+            range.app.update();
+        }
+    };
+    follow(&mut range, 5.0);
+    range.pull(true, false);
+    follow(&mut range, 0.05);
+    range.pull(false, false);
+    follow(&mut range, 1.5);
+    let impact = range.app.world().resource::<Log>().0[0].clone();
+    // Sin el modelo que se ve, el tiro sigue hasta la pared: se mira por dónde cruzó la distancia del blanco.
+    let part = start.z / impact.point.z;
+    let miss = impact.point.x * part - (start.x + speed * (5.0 + impact.time * part));
+    println!("cruzó a {miss:+.2} m del centro");
+    assert!(miss.abs() < 0.6);
+}
+
+/// Con tres opciones en vez de cuatro, la tecla 4 sigue siendo la ametralladora.
+#[test]
+fn the_last_key_is_always_the_machine_gun() {
+    let mut armament = Armament::usual(Model::Abrams);
+    assert_eq!(armament.slots(), 3);
+    armament.choose(3, 0.0);
+    assert!(armament.on_coaxial());
+}
+
+/// Los botones de la distancia, en el Abrams, cambian el aumento: para atrás, 3; para adelante, 10.
+#[test]
+fn the_range_buttons_zoom_the_abrams_sight() {
+    let (mut range, _) = at_the_sight(Model::Abrams, 800.0, 0, 0.0);
+    for (way, wide) in [(-1, true), (-1, true), (1, false)] {
+        range.app.insert_resource(CameraInput { range: way, ..default() });
+        range.app.update();
+        range.app.insert_resource(CameraInput::default());
+        range.run(0.1);
+        assert_eq!(range.app.world().resource::<Sight>().wide, wide);
+    }
 }

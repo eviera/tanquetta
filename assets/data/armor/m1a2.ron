@@ -1,0 +1,73 @@
+// Blindaje e interior del Abrams M1A2. Espesores en milímetros, posiciones en metros, con los mismos ejes que sherman_m4a1.ron.
+//
+// El blindaje real es secreto. TODO lo de este archivo es ESTIMADO.
+//   Las estimaciones publicadas que cita la gente que estudia el tema le dan al frente de la torreta y del casco de los M1A1HA y M1A2 lo
+//   mismo que unos 600 mm de acero contra una flecha, y entre 700 y 900 mm contra una carga hueca (Steven Zaloga, citado en foros).
+//   No encontré ninguna para los costados, el techo ni la parte trasera: esos números son un cálculo propio y mucho más dudoso.
+//   Son equivalencias medidas sobre el camino del proyectil: como acá se cuenta aparte la inclinación, los espesores del frente ya
+//   vienen descontados con el ángulo que tienen en el modelo: 40° a 46° en la torreta y 39° en el casco.
+//   `shaped` es el equivalente contra carga hueca, cuando no es el mismo que contra un proyectil macizo.
+// Tripulación y ubicación de la munición, [1] https://afvdatabase.com/usa/m1abrams.html: cuatro tripulantes; casi toda la munición va
+//   atrás en la torreta y el resto en el casco, detrás de puertas blindadas y con paneles que dejan salir el fuego hacia afuera.
+(
+    plates: [
+        // Casi acostada: 7° u 8° respecto del suelo. Es fina, pero de frente hay que atravesarla a lo largo.
+        (name: "frente superior", part: Hull, face: Top, z: (-9, -1.7), layers: [50]),
+        (name: "frente inferior", part: Hull, face: Front, layers: [470], shaped: Some(620)),
+        (name: "faldón delantero", part: Hull, face: Side, y: (-9, 1.32), z: (-9, -2.0), layers: [70, 40], shaped: Some(300)),
+        (name: "costado", part: Hull, face: Side, layers: [6, 40]),
+        (name: "parte trasera", part: Hull, face: Rear, layers: [30]),
+        (name: "tapa del motor", part: Hull, face: Top, z: (1.2, 9), layers: [20]),
+        (name: "techo del casco", part: Hull, face: Top, layers: [30]),
+        (name: "piso", part: Hull, face: Bottom, layers: [30]),
+        (name: "frente de la torreta", part: Turret, face: Front, layers: [460], shaped: Some(610)),
+        // Hasta donde llega la tripulación el costado también es compuesto; más atrás está la munición.
+        (name: "costado de la torreta", part: Turret, face: Side, z: (-9, 0.9), layers: [250], shaped: Some(400)),
+        (name: "costado de la torreta", part: Turret, face: Side, layers: [60]),
+        (name: "parte trasera de la torreta", part: Turret, face: Rear, layers: [40]),
+        (name: "techo de la torreta", part: Turret, layers: [40]),
+        (name: "cañón", part: Gun, z: (-9, -2.15), layers: [35]),
+        (name: "mantelete", part: Gun, layers: [450], shaped: Some(650)),
+        (name: "oruga", part: Track, layers: [30]),
+        (name: "rueda", part: Wheel, layers: [30]),
+    ],
+    components: [
+        // Va acostado, en el medio del casco.
+        (name: "conductor", kind: Crew, mount: Hull, center: (0.00, 0.95, -2.35), size: (0.60, 0.65, 1.30), toughness: 3, weight: 10),
+        (name: "artillero", kind: Crew, mount: Turret, center: (0.55, 0.05, -0.35), size: (0.50, 1.10, 0.60), toughness: 3, weight: 10),
+        (name: "comandante", kind: Crew, mount: Turret, center: (0.55, 0.30, 0.50), size: (0.50, 1.10, 0.55), toughness: 3, weight: 10),
+        (name: "cargador", kind: Crew, mount: Turret, center: (-0.50, 0.15, 0.25), size: (0.50, 1.30, 0.60), toughness: 3, weight: 8),
+        (name: "munición de la torreta", kind: Ammo, mount: Turret, center: (0.00, 0.50, 1.55), size: (2.30, 0.55, 1.05), toughness: 12, weight: 25, vented: true),
+        (name: "munición del casco", kind: Ammo, mount: Hull, center: (0.60, 0.95, 1.15), size: (0.70, 0.60, 0.70), toughness: 12, weight: 10, vented: true),
+        (name: "tanque de combustible", kind: Fuel, mount: Hull, center: (-0.85, 1.05, -2.40), size: (0.70, 0.60, 1.40), toughness: 40, weight: 8),
+        (name: "tanque de combustible", kind: Fuel, mount: Hull, center: (0.85, 1.05, -2.40), size: (0.70, 0.60, 1.40), toughness: 40, weight: 8),
+        (name: "tanque de combustible", kind: Fuel, mount: Hull, center: (-1.40, 1.35, 2.20), size: (0.50, 0.40, 1.80), toughness: 40, weight: 8),
+        (name: "tanque de combustible", kind: Fuel, mount: Hull, center: (1.40, 1.35, 2.20), size: (0.50, 0.40, 1.80), toughness: 40, weight: 8),
+        (name: "motor", kind: Engine, mount: Hull, center: (0.00, 1.05, 2.40), size: (1.40, 0.95, 1.60), toughness: 80, weight: 30),
+        (name: "transmisión", kind: Transmission, mount: Hull, center: (0.00, 0.95, 3.40), size: (1.70, 0.80, 0.50), toughness: 90, weight: 18),
+        (name: "cierre del cañón", kind: Gun, mount: Turret, center: (0.07, 0.49, -0.75), size: (0.45, 0.45, 1.40), toughness: 90, weight: 14),
+        (name: "anillo de la torreta", kind: TurretRing, mount: Turret, center: (0.00, -0.06, 0.00), size: (2.16, 0.08, 2.16), toughness: 90, weight: 10),
+        (name: "radio", kind: Radio, mount: Turret, center: (-1.00, 0.55, 0.60), size: (0.35, 0.40, 0.50), toughness: 6, weight: 3),
+        // Afuera del blindaje.
+        (name: "tubo del cañón", kind: Gun, mount: Turret, center: (0.07, 0.49, -3.75), size: (0.26, 0.28, 3.40), toughness: 260, weight: 12, exposed: true),
+        (name: "mira del artillero", kind: Optics, mount: Turret, center: (0.83, 0.98, -0.42), size: (0.55, 0.28, 0.60), toughness: 20, weight: 6, exposed: true),
+        (name: "visor del comandante", kind: Optics, mount: Turret, center: (-0.60, 1.10, -0.26), size: (0.55, 0.60, 0.55), toughness: 25, weight: 5, exposed: true),
+        (name: "rejilla del motor", kind: Engine, mount: Hull, center: (0.00, 1.15, 3.92), size: (1.80, 0.60, 0.25), toughness: 120, weight: 18, exposed: true),
+        (name: "oruga izquierda", kind: Track(Left), mount: Hull, center: (-1.41, 0.60, 0.0), size: (0.64, 1.2, 7.0), toughness: 300, weight: 12, exposed: true),
+        (name: "oruga derecha", kind: Track(Right), mount: Hull, center: (1.41, 0.60, 0.0), size: (0.64, 1.2, 7.0), toughness: 300, weight: 12, exposed: true),
+    ],
+    // Mucho menos que en los otros: lo que no perfora casi no lo gasta. Hay que romperle lo de afuera o buscarle el costado y la cola.
+    // Y al que perfora le cuenta sobre todo lo que alcanzó adentro, no el agujero.
+    wear: (ricochet: 0.04, stopped: 0.15, partial: 0.5, penetrated: 1.3, burst: 0.10),
+    hatches: [
+        (mount: Turret, at: (0.53, 1.05, 0.66)),
+        (mount: Turret, at: (-0.45, 0.95, 0.67)),
+        (mount: Hull, at: (0.0, 1.50, -2.45)),
+    ],
+    // Los paneles del techo de la torreta por donde sale el fuego de la munición.
+    panels: [
+        (mount: Turret, at: (0.53, 0.92, 1.73)),
+        (mount: Turret, at: (-0.55, 0.92, 1.73)),
+    ],
+    deck: (mount: Hull, at: (0.0, 1.72, 2.50)),
+)

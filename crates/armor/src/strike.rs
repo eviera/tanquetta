@@ -1,13 +1,15 @@
 use ballistics::Kind as Ammunition;
 use glam::{DQuat, DVec3};
 
-use crate::{Armor, Kind, Mount, Part, Penetrator, Side, penetrator::slope_factor};
+use crate::{Armor, Kind, Mount, Part, Penetrator, Side};
 
 /// Energía de un gramo de explosivo, en joules.
 const EXPLOSIVE: f64 = 4600.0;
 /// Alcance de las esquirlas contra lo que está afuera del blindaje, en metros, para los 6,2 g de explosivo de una de 2 cm. Crece con la
 /// raíz cúbica de la carga.
 const BLAST: (f64, f64) = (0.55, 6.2);
+/// Parte de la energía de una carga hueca que se lleva el chorro de cobre. ESTIMADO.
+const JET: f64 = 0.10;
 
 /// Dónde está la torreta: eje de giro y ángulo, positivo hacia la izquierda.
 #[derive(Clone, Copy, Debug)]
@@ -85,46 +87,44 @@ pub fn strike(armor: &Armor, penetrator: &Penetrator, hit: &Hit, roll: &mut dyn 
     let (point, normal) = if turning { (on_turret(hit.point), spin * hit.normal) } else { (hit.point, hit.normal) };
 
     let plate = armor.plate(hit.part, point, normal);
-    let mut layers = plate.map_or(&[][..], |plate| &plate.layers);
+    let mut layers = plate.map_or(&[][..], |plate| plate.against(penetrator.kind));
     let cosine = (-direction.dot(hit.normal.normalize_or(-direction))).clamp(0.0, 1.0);
     let angle = cosine.acos();
-    let mut slope = slope_factor(angle);
+    let mut slope = penetrator.slope(angle);
 
     // Las chapas y los proyectiles no son todos iguales: unos puntos porcentuales de diferencia entre tiros.
     let quality = 1.0 + 0.04 * normal_roll(roll);
     let mut speed = hit.speed;
+    let mut left = 1.0;
     let mut closeness = f64::INFINITY;
-    let mut pass = |layers: &[f64], slope: f64, speed: &mut f64| {
-        for layer in layers {
-            let limit = penetrator.limit(layer * slope / quality);
-            closeness = penetrator.capacity(*speed) * quality / (layer * slope);
-            if *speed <= limit {
-                return false;
-            }
-            // Lo que gasta en una chapa le falta en la siguiente.
-            *speed = (*speed * *speed - limit * limit).sqrt();
-        }
-        true
+    let mut pass = |layers: &[f64], slope: f64, speed: &mut f64, left: &mut f64| {
+        layers.iter().all(|layer| {
+            closeness = penetrator.capacity(*speed) * *left * quality / (layer * slope);
+            penetrator.pass(layer * slope / quality, speed, left)
+        })
     };
-    let through = pass(layers, slope, &mut speed);
+    let through = pass(layers, slope, &mut speed, &mut left);
     let mut plate = plate;
     let mut running_gear = matches!(hit.part, Part::Track | Part::Wheel);
-    // Detrás de la oruga está el casco. A una de 2 cm no le queda con qué pasarlo; a una de 75 mm, sí.
+    // Detrás de la oruga está el casco. A una de 2 cm no le queda con qué pasarlo; a una de 75 mm, sí. El chorro de una carga hueca
+    // también sigue.
     if running_gear && through && penetrator.kind != Ammunition::Explosive {
         let outward = DVec3::X * hit.point.x.signum();
         if let Some(hull) = armor.plate(Part::Hull, hit.point, outward) {
-            let behind = slope_factor((-direction.dot(outward)).clamp(0.0, 1.0).acos());
-            let mut left = speed;
-            if pass(&hull.layers, behind, &mut left) {
-                (speed, plate, layers, slope, running_gear) = (left, Some(hull), &hull.layers, behind, false);
+            let behind = penetrator.slope((-direction.dot(outward)).clamp(0.0, 1.0).acos());
+            let inner = hull.against(penetrator.kind);
+            let (mut slower, mut shorter) = (speed, left);
+            if pass(inner, behind, &mut slower, &mut shorter) {
+                (speed, left, plate, layers, slope, running_gear) = (slower, shorter, Some(hull), inner, behind, false);
             }
         }
     }
     let thickness = layers.iter().sum::<f64>();
 
-    let explosive = penetrator.kind == Ammunition::Explosive;
+    let explosive = penetrator.kind.explodes();
     let energy = penetrator.energy(hit.speed) + penetrator.explosive * EXPLOSIVE;
-    let steepness = (angle.to_degrees() - 58.0) / 17.0;
+    let (first, span) = penetrator.bounce();
+    let steepness = (angle.to_degrees() - first) / span;
     let verdict = match through {
         true => Verdict::Penetrated,
         false if explosive => Verdict::Burst,
@@ -150,8 +150,10 @@ pub fn strike(armor: &Armor, penetrator: &Penetrator, hit: &Hit, roll: &mut dyn 
     // Atravesar una oruga y nada más no es llegar adentro.
     if !report.running_gear {
         let inside = match verdict {
+            // Una carga hueca explota afuera: adentro llega lo que queda del chorro.
+            Verdict::Penetrated if penetrator.kind == Ammunition::ShapedCharge => energy * JET * left,
             Verdict::Penetrated if explosive => penetrator.energy(speed) + penetrator.explosive * EXPLOSIVE,
-            Verdict::Penetrated => penetrator.energy(speed),
+            Verdict::Penetrated => penetrator.energy(speed) * left,
             // Esquirlas de la cara de adentro.
             Verdict::Partial => 0.12 * penetrator.energy(hit.speed),
             _ => 0.0,

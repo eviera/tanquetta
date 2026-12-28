@@ -141,6 +141,20 @@ fn smolder(
                 smoke(&mut particles, dice, deck, Vec3::Y * 1.6, 0.45 + 0.5 * hurt, color, 0.16 + 0.3 * hurt);
             }
         }
+        // La munición que arde detrás de los paneles: el chorro sale para arriba y el tanque sigue andando.
+        let venting = damage.condition.venting() as f32;
+        for panel in damage.armor.panels.iter().filter(|_| venting > 0.0) {
+            let (at, up) = (vent(panel, spec, turret, place), place.up().as_vec3());
+            for _ in 0..portion(95.0, dt, dice) {
+                flame(&mut particles, dice, at, up * (6.0 + 16.0 * venting), 0.5 + 0.9 * venting);
+            }
+            for _ in 0..portion(14.0, dt, dice) {
+                smoke(&mut particles, dice, at + up * 4.0, up * 7.0, 1.1, BLACK_SMOKE, 0.6);
+            }
+            for _ in 0..portion(26.0, dt, dice) {
+                ember(&mut particles, dice, at, up * dice_speed(6.0, 19.0, venting));
+            }
+        }
         if damage.condition.on_fire() {
             for _ in 0..portion(38.0, dt, dice) {
                 let at = deck + place.rotation * Vec3::new(dice.range(-0.6, 0.6), 0.0, dice.range(-0.4, 0.6));
@@ -171,7 +185,8 @@ fn perish(
         if !dying.decided {
             dying.decided = true;
             // La mitad de las veces, después de los chorros de fuego termina de explotar.
-            if dying.fate == Fate::CookOff && dice.range(0.0, 1.0) < 0.5 {
+            // Con paneles, el fuego tiene por dónde salir y no llega a explotar.
+            if dying.fate == Fate::CookOff && damage.armor.panels.is_empty() && dice.range(0.0, 1.0) < 0.5 {
                 dying.blast = Some(SIMMER + JETS * dice.range(0.75, 1.0));
             }
         }
@@ -200,7 +215,12 @@ fn perish(
         // Por dónde sale el fuego: las escotillas y, cuando ya no quedan, el hueco de la torreta.
         let up = place.up().lerp(Vec3::Y, 0.5).normalize();
         let openings: Vec<Vec3> = match spec {
-            Some(Tank(spec)) if !blown => damage.armor.hatches.iter().map(|hatch| vent(hatch, spec, turret, &place)).collect(),
+            Some(Tank(spec)) if !blown => {
+                // La munición que está detrás de paneles sale por ahí, y no por las escotillas.
+                let panels = dying.fate == Fate::CookOff && !damage.armor.panels.is_empty();
+                let vents = if panels { &damage.armor.panels } else { &damage.armor.hatches };
+                vents.iter().map(|opening| vent(opening, spec, turret, &place)).collect()
+            }
             _ => {
                 let deck = Vec3::new(damage.armor.deck.at.0 as f32, damage.armor.deck.at.1 as f32, damage.armor.deck.at.2 as f32);
                 vec![place.transform_point(Vec3::Y * (deck.y + 0.15)), place.transform_point(deck - Vec3::Y * 0.2)]

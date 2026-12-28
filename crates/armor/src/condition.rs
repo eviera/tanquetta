@@ -4,6 +4,8 @@ use crate::{Armor, Kind, Report, Verdict};
 const TYPICAL: f64 = 30_000.0;
 /// Integridad por segundo que se come un incendio.
 const FIRE: f64 = 5.0;
+/// Segundos que tarda en arder la munición que está detrás de paneles. ESTIMADO.
+const VENTING: f64 = 9.0;
 
 /// Cómo termina un tanque.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +26,8 @@ pub enum Event {
     Broken(usize),
     Fire,
     Extinguished,
+    /// Arde la munición, pero el fuego sale por los paneles y no llega a la tripulación.
+    Venting,
     Doomed(Fate),
 }
 
@@ -38,13 +42,25 @@ pub struct Condition {
     fire: Option<f64>,
     /// Lleva munición adentro que puede arder o explotar.
     loaded: bool,
+    /// Lleva munición detrás de paneles, que solo puede arder.
+    sealed: bool,
+    /// Segundos que le quedan ardiendo.
+    venting: Option<f64>,
     pub fate: Option<Fate>,
 }
 
 impl Condition {
     pub fn new(armor: &Armor) -> Self {
-        let loaded = armor.components.iter().any(|component| component.kind == Kind::Ammo);
-        Self { health: vec![1.0; armor.components.len()], integrity: 100.0, fire: None, loaded, fate: None }
+        let ammunition = |vented| armor.components.iter().any(|part| part.kind == Kind::Ammo && part.vented == vented);
+        Self {
+            health: vec![1.0; armor.components.len()],
+            integrity: 100.0,
+            fire: None,
+            loaded: ammunition(false),
+            sealed: ammunition(true),
+            venting: None,
+            fate: None,
+        }
     }
 
     /// Un tanque que ya viene golpeado: `damage` va de 0 a 1. Todo está gastado, pero nada deja de funcionar. ESTIMADO.
@@ -57,6 +73,11 @@ impl Condition {
 
     pub fn on_fire(&self) -> bool {
         self.fire.is_some()
+    }
+
+    /// Fuerza con la que sale el fuego por los paneles, de 0 a 1.
+    pub fn venting(&self) -> f64 {
+        self.venting.map_or(0.0, |left| (left / 3.0).min(1.0) * ((VENTING - left) / 0.4).clamp(0.05, 1.0))
     }
 
     /// Aplica un impacto y cuenta qué cambió.
@@ -91,6 +112,12 @@ impl Condition {
             }
             // Las probabilidades son ESTIMADAS. Los primeros Sherman ardían en la mayoría de las perforaciones serias.
             match component.kind {
+                Kind::Ammo if component.vented => {
+                    if self.sealed && lost > 0.02 && roll() < 0.06 + 0.94 * lost {
+                        (self.sealed, self.venting) = (false, Some(VENTING));
+                        events.push(Event::Venting);
+                    }
+                }
                 Kind::Ammo if lost > 0.02 && roll() < 0.06 + 0.28 * lost => {
                     ending = Some(if roll() < 0.3 { Fate::Explosion } else { Fate::CookOff });
                 }
@@ -105,6 +132,7 @@ impl Condition {
         }
         if ending.is_none() && self.integrity <= 0.0 {
             ending = Some(match roll() {
+                chance if self.sealed && chance < 0.6 => Fate::CookOff,
                 _ if !self.loaded => Fate::Burn,
                 chance if chance < 0.25 => Fate::Explosion,
                 chance if chance < 0.75 => Fate::CookOff,
@@ -127,6 +155,7 @@ impl Condition {
 
     /// Pasa el tiempo: el fuego avanza o se apaga.
     pub fn burn(&mut self, dt: f64, roll: &mut dyn FnMut() -> f64) -> Option<Event> {
+        self.venting = self.venting.map(|left| left - dt).filter(|&left| left > 0.0);
         let left = self.fire.as_mut().filter(|_| self.fate.is_none())?;
         *left -= dt;
         if *left <= 0.0 {
@@ -135,7 +164,8 @@ impl Condition {
         }
         self.integrity -= FIRE * dt;
         // Cuando el fuego llega a la munición, el tanque se cocina por dentro.
-        (self.integrity <= 0.0).then(|| self.doom(if roll() < 0.55 && self.loaded { Fate::CookOff } else { Fate::Burn }))
+        (self.integrity <= 0.0)
+            .then(|| self.doom(if roll() < 0.55 && (self.loaded || self.sealed) { Fate::CookOff } else { Fate::Burn }))
     }
 
     /// Si puede moverse: le hacen falta el motor, la transmisión, las dos orugas y el conductor.

@@ -82,7 +82,7 @@ impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Shake>()
             .init_resource::<Sight>()
-            .add_systems(Update, (sight::toggle, follow, aim, sight::look_through).chain().in_set(CameraSet));
+            .add_systems(Update, (sight::toggle, follow, aim, sight::lase, sight::look_through).chain().in_set(CameraSet));
     }
 }
 

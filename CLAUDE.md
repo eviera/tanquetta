@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe «Cargar mapa», el cielo de cada mapa y el Sherman manejable.** Se juega de principio a fin: dos Sherman pasean y dos
+**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe el Abrams.** Se juega de principio a fin: dos Sherman pasean y dos
 están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -46,7 +46,8 @@ Pedido explícitamente:
 - Sonido realista: motor y orugas de todos los tanques, y disparos distintos según arma y munición.
 
 **Después de la demo, pedido por Emi:** el jugador puede manejar cualquier tanque y los enemigos pueden ser cualquiera; se elige en el
-editor. Por ahora hay dos, Panzer II y Sherman. `maps/sidi-bou-zid-sherman.ron` es para probar el Sherman. Los enemigos siguen sin disparar.
+editor. Hay tres: Panzer II, Sherman y Abrams M1A2 (pedido de Emi). `maps/sidi-bou-zid-sherman.ron` y `sidi-bou-zid-abrams.ron` son para
+probarlos. Los enemigos siguen sin disparar.
 
 Fuera de alcance: que los Sherman disparen o reaccionen, derrota del jugador, multijugador, otros tanques o mapas,
 progresión, infantería, aviación, menús elaborados.
@@ -121,7 +122,7 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación; objetivo 9 = los cuatro)
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
     # --menu empieza en la presentación (sin esto, directo al mapa) y --keys 300:ArrowDown,330:Enter aprieta teclas en esos cuadros
-    # --lang en o es elige el idioma; --player Sherman (o PanzerII) cambia el tanque del jugador
+    # --lang en o es elige el idioma; --player Sherman (PanzerII o Abrams) cambia el tanque del jugador
     # --sky hora,nubes,luna cambia el cielo del mapa (--sky 21.5,30,Full); --sun rumbo,altura,exposición mueve solo el sol
     # --record archivo guarda lo que saldría por los parlantes (f32 estéreo), para buscar chasquidos sin escuchar
     # RUST_LOG=warn,tanquetta=debug lista cada sonido con su distancia, volumen y retardo
@@ -200,6 +201,24 @@ modelo las tiene. Son **dos placas**, no una de 34,5 mm: tratarlas por separado 
 - El factor `i` de la M61 (0,60) sale de comparar la perforación publicada con la caída que marca esa retícula.
 - Contra un Panzer II alcanza con 1 a 3 tiros desde cualquier lado, a 800 m. Contra otro Sherman, a 1.000 m entra por el
   costado y no por el frente inclinado; a 300 m, de frente, la M61 pasa 4 de cada 10 veces.
+
+### Abrams M1A2
+
+63,1 t · 7,92 × 3,66 m · turbina de 1.232 CV netos · 48 km/h a campo traviesa, 32 km/h en unos 8 s · 4 tripulantes · torreta 40°/s,
+cañón 25°/s y de −10° a +20° · estabilizado en los dos ejes · **gira en el lugar** (`pivots`) · rueda motriz atrás.
+
+**Cañón M256 de 120 mm** (`ammo/m256_120mm.ron`), de a uno: recarga de 5 s y reparto 22 + 20 `ESTIMADOS`. Coaxial M240 de 7,62 mm.
+
+| Munición | Tipo (`Kind`) | V₀ | Perforación `ESTIMADA`, sobre su camino |
+|---|---|---|---|
+| M829A1 | Flecha (`Dart`): se gasta milímetro a milímetro, casi no rebota | 1.575 m/s | 560 mm a 2.000 m |
+| M830A1 | Carga hueca (`ShapedCharge`): explota al tocar | 1.410 m/s | 350 mm, igual a cualquier distancia |
+
+- **El blindaje real es secreto:** todo `armor/m1a2.ron` es `ESTIMADO`. El frente vale unos 600 mm contra flechas y 800 contra carga hueca
+  (`shaped`), medidos con la inclinación que tienen las chapas en el modelo. El costado es fino: unos 46 mm.
+- La munición va detrás de paneles (`vented`, `panels`): si le pegan, arde hacia arriba 9 s y se pierde, pero ni explota ni mata.
+- Destruye a un Panzer II o a un Sherman de un tiro a 3.000 m. A él, un Sherman le entra de costado o por atrás; el Panzer II, por atrás, y de
+  costado solo a quemarropa. Entre dos Abrams, de frente a 2.000 m la flecha no pasa; de costado, siempre.
 
 ### Consecuencia de diseño: el combate es asimétrico
 
@@ -336,6 +355,10 @@ agrega un nivel extra opcional que no sea el predeterminado.
 yardas); se levanta el cañón hasta que la raya de la distancia queda sobre el blanco. Al entrar, el cañón ya viene levantado para lo que
 se apuntaba. Las rayas son para la M61. Una prueba las compara con la tabla de tiro.
 
+**Mira del Abrams** (`Reticle::Laser`): se lleva el punto al blanco y se tira. El láser mide una vez por segundo, y el cañón se corre solo por
+la caída, por el movimiento del blanco y el propio, y porque la mira va en otro lado. El cuadradito avisa que el cañón ya está en su lugar.
+Tiene 10 y 3 aumentos, que se cambian con los botones de la distancia. La retícula es una reconstrucción `ESTIMADA`.
+
 **Torreta fija al doblar:** aunque el casco gire, sigue apuntando al mismo lugar. Es una ayuda de juego pedida por Emi, no
 histórica (`holds_aim` en la ficha). Para llegar a un blanco nuevo sí gira a su velocidad real.
 
@@ -353,9 +376,9 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Disparar lo elegido | Clic izquierdo o Espacio | RT |
 | Disparar la ametralladora sin elegirla | F | RB |
 | Entrar a la mira y salir | Clic derecho o Q | LT (L2) |
-| Elegir | 1 y 2 perforantes · 3 explosiva · 4 ametralladora | LB (siguiente) o cruceta ← → |
+| Elegir | 1 y 2 perforantes · 3 explosiva · 4 ametralladora (en el Abrams, 3 o 4) | LB (siguiente) o cruceta ← → |
 | Recargar | R | X |
-| Distancia de la mira (solo en la del Panzer II) | Rueda, o Z / X | Cruceta ↑ ↓ |
+| Distancia de la mira (Panzer II) o aumento (Abrams) | Rueda, o Z / X | Cruceta ↑ ↓ |
 | Frenar | Tecla contraria a la marcha (S si avanza); si se mantiene, retrocede | Stick izquierdo, igual |
 | Cámara a su posición original | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
@@ -479,6 +502,7 @@ Los tanques salen de modelos CC-BY de Sketchfab, separados en piezas y repintado
 suelos son CC0 de Poly Haven; las chumberas las generan nuestros scripts. Los sonidos, CC0 o CC-BY. No usar modelos extraídos de otros juegos, aunque digan CC-BY.
 Marcas: cruz alemana y palmera del DAK **sin la esvástica**; estrella estadounidense en los Sherman.
 
+- **Abrams:** M1A2, con su pintura arena original. No tiene carcasa propia. `build_tanks.py` acepta también descargas en glTF.
 - **Panzer II:** Ausf. C, con escotilla partida, sin cúpula y con las chapas frontales agregadas.
 - **Sherman:** es un M4A1E9, de casco fundido como el M4A1. Se le plegaron los faldones de posguerra. Hay una carcasa
   quemada aparte para cuando explota.
@@ -497,13 +521,13 @@ blender -b --factory-startup --python tools/blender/build_scatter.py -- DESCARGA
 python tools/textures/build_terrain.py DESCARGAS_POLY_HAVEN TRABAJO
 blender -b --factory-startup --python tools/blender/build_cactus.py
 python tools/textures/build_cactus.py TRABAJO
-blender -b --factory-startup --python tools/blender/build_ammo_icons.py
+blender -b --factory-startup --python tools/blender/build_ammo_icons.py      # con -- NOMBRES dibuja solo esos
 python tools/textures/build_hud_icons.py
 python tools/textures/build_sight.py
 python -I tools/textures/build_sky.py CATÁLOGO_DE_YALE MAPA_DE_LA_LUNA
 python tools/textures/build_title.py FOTO TIPOGRAFÍAS      # cómo sacar la foto y qué tipografías: en el script; con - en vez de FOTO, solo las letras
 python tools/textures/build_controls.py DIAGRAMA_DE_XELU
-python tools/audio/build_audio.py DESCARGAS_DE_SONIDO
+python tools/audio/build_audio.py DESCARGAS_DE_SONIDO [PASOS]
 python tools/audio/build_wind.py
 ```
 
@@ -565,6 +589,9 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 - Retícula: <https://panzerworld.com/german-armor-optics> y, sobre la TZF 5b,
   <https://lonesentry.com/articles/ttt08/coaxial-sighting-telescope.html>
 - Sherman M4A1: <https://afvdatabase.com/usa/m4sherman.html>
+- Abrams M1A2: <https://afvdatabase.com/usa/m1abrams.html> y <https://www.globalsecurity.org/military/systems/ground/m1-specs.htm>
+- Munición de 120 mm: <https://en.wikipedia.org/wiki/M829>,
+  <https://www.fbcinc.com/source/Northrop_Resources/120mm_M830A1.pdf>; las perforaciones salen de otro juego, ver `ammo/m256_120mm.ron`
 - Cañón M3 de 75 mm: <https://www.theshermantank.com/wp-content/uploads/M3-gun-Data.pdf>
 - Bala SmK: <https://en.wikipedia.org/wiki/K_bullet>
 - Sidi Bou Zid: <https://en.wikipedia.org/wiki/Battle_of_Sidi_Bou_Zid>

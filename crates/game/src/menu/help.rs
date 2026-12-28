@@ -231,7 +231,7 @@ const CALLOUTS: [Callout; 10] = [
     callout("pad_lt", Trigger::Pad(GamepadButton::LeftTrigger2), Topic::Sight, false, 72.0, ("LT   Gunsight", "LT   Mira"), ("on and off", "entrar y salir")),
     callout("pad_lb", Trigger::Pad(GamepadButton::LeftTrigger), Topic::Ammo, false, 194.0, ("LB   Next ammunition", "LB   Munición siguiente"), same("")),
     callout("pad_left_stick", Trigger::LeftStick, Topic::Drive, false, 423.0, ("Drive", "Manejar"), ("forward, reverse and turn", "avanzar, retroceder y girar")),
-    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 616.0, ("↑ ↓  Gunsight range", "↑ ↓  Distancia de la mira"), ("← →  select ammunition", "← →  elegir munición")),
+    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 616.0, ("↑ ↓  Gunsight range or zoom", "↑ ↓  Distancia o aumento"), ("← →  select ammunition", "← →  elegir munición")),
     callout("pad_view", Trigger::Pad(GamepadButton::Select), Topic::Drive, false, -52.0, ("Set the tank upright", "Enderezar el tanque"), same("")),
     callout("pad_menu", Trigger::Pad(GamepadButton::Start), Topic::Game, true, -52.0, ("Pause", "Pausa"), ("hold: restart", "mantener: empezar de nuevo")),
     callout("pad_rt", Trigger::Pad(GamepadButton::RightTrigger2), Topic::Fire, true, 72.0, ("RT   Fire", "RT   Disparar"), ("whatever is selected", "lo que esté elegido")),

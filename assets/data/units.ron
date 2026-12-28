@@ -4,6 +4,7 @@
 // Fuentes:
 //   [1] https://en.wikipedia.org/wiki/2_cm_KwK_30 y https://en.wikipedia.org/wiki/Panzer_II (dotación total)
 //   [2] https://afvdatabase.com/usa/m4sherman.html (dotación total del M4A1, producción temprana)
+//   [3] https://afvdatabase.com/usa/m1abrams.html (medidas y dotación total del M1A2)
 //   El reparto entre municiones es ESTIMADO, y es el mismo de assets/data/ammo.
 {
     PanzerII: (
@@ -34,6 +35,20 @@
             ]),
             (weapon: ("M1919A4 machine gun", "Ametralladora M1919A4"), capacity: 4750, step: 250, loads: [ // [2]
                 (name: "M2 AP", about: ("armor-piercing", "perforante"), count: 4750),
+            ]),
+        ],
+    ),
+    Abrams: (
+        name: "Abrams M1A2",
+        short: "Abrams",
+        size: (7.92, 3.66), // [3]
+        stowage: [
+            (weapon: ("120 mm M256 gun", "Cañón de 120 mm M256"), capacity: 42, step: 1, loads: [ // [3]
+                (name: "M829A1", about: ("depleted uranium dart", "flecha de uranio empobrecido"), count: 22),
+                (name: "M830A1", about: ("multi-purpose shaped charge", "carga hueca multipropósito"), count: 20),
+            ]),
+            (weapon: ("M240 machine gun", "Ametralladora M240"), capacity: 10000, step: 2500, loads: [ // [3]
+                (name: "M80", about: ("ball", "bala común"), count: 10000),
             ]),
         ],
     ),

@@ -331,6 +331,52 @@ def engines():
     save_loop("sherman_tracks_1", band(load("fs/438120.mp3", 47.0, 9.0), 600))
 
 
+def abrams():
+    """La turbina: un M1A1 real que arranca y queda en ralentí. El motor acelerado es esa misma grabación, más aguda y con más aire."""
+    turbine = load("fs/542582.mp3", 17.3, 5.6)
+    save_loop("abrams_idle_1", band(turbine, 60, 6000))
+    whine = pitch(load("fs/542582.mp3", 14.6, 8.4), 1.32)
+    air = band(np.random.default_rng(1500).standard_normal(len(whine)), 180, 2400)
+    growl = band(np.random.default_rng(1501).standard_normal(len(whine)), 35, 140)
+    save_loop("abrams_run_1", band(unit(whine) + 0.45 * unit(air) + 0.5 * unit(growl), 35, 5200))
+    # Orugas con tacos de goma: menos chirrido y más zumbido que las de acero.
+    steel = load("fs/121531.mp3", 3.6, 5.6)
+    hum = band(np.random.default_rng(1502).standard_normal(len(steel)), 60, 420)
+    save_loop("abrams_tracks_1", 0.55 * unit(band(pitch(steel, 0.8), 200, 2200))[: int(5.2 * RATE)] + unit(hum)[: int(5.2 * RATE)])
+
+
+def smoothbore():
+    """120 mm M256: lo mismo que el 75, todavía más grave y largo, con el latigazo seco de un proyectil a 1.500 m/s."""
+    rumble = load("fs/675613.mp3", 3.32, 4.4)
+    for i, start in enumerate([3.55, 16.33, 29.12]):
+        body = pitch(onset(load("fs/438508.mp3", start, 2.4)), 0.62)
+        slam = onset(load("bangs/" + ["cannon_01", "cannon_02", "cannon_04"][i] + ".ogg"))
+        crack = onset(load(f"{ARMS}/Mosin Nagant/M_21P.wav", [1.0, 4.98, 9.12][i], 0.8))
+        for name, tone, bite in [("gun120", 1.0, 0.75), ("gun120heat", 0.93, 0.45)]:
+            layers = mix(
+                (fade(pitch(body, tone), 0.60), 0.95, 0),
+                (fade(pitch(slam, 0.50 * tone), 0.38), 0.75, 0),
+                (fade(pitch(crack, 0.55 * tone), 0.09), bite, 0),
+                (thump(92 * tone, 27, 1.4, 0.34), 1.15, 0),
+                (fade(pitch(onset(rumble), 0.68 * tone), 1.1), 0.45, 0.04),
+            )
+            save(f"{name}_{i + 1}", drive(band(layers, 24), 2.5))
+
+
+def m240():
+    """M240: como la Browning, algo más seca, porque tira más rápido."""
+    for i, start in enumerate([1.0, 4.98, 9.12, 14.1]):
+        near = pitch(onset(load(f"{ARMS}/Mosin Nagant/M_21P.wav", start, 0.9)), 0.92)
+        away = onset(load(f"{ARMS}/Mosin Nagant/M_26P.wav", [1.1, 6.06, 10.7, 1.1][i], 0.9))
+        layers = mix(
+            (fade(near, 0.058), 1.0, 0),
+            (fade(band(away, 160), 0.13), 0.36, 0.002),
+            (thump(185, 85, 0.2, 0.03), 0.38, 0),
+            (fade(modes([1500, 2500, 3800], 0.08, 0.010, 60 + i), 0.02), 0.10, 0.013),
+        )
+        save(f"m240_{i + 1}", drive(band(layers, 80), 1.7))
+
+
 def fires():
     flames = load("fs/674901.mp3", 6.0, 14.0)
     save_loop("fire_1", band(flames, 40, 3000))
@@ -340,7 +386,7 @@ def fires():
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-steps = (cannon, machine_gun, handling, impacts, track_break, explosions, engines, fires, tank_gun, browning, breech)
+steps = (cannon, machine_gun, handling, impacts, track_break, explosions, engines, fires, tank_gun, browning, breech, abrams, smoothbore, m240)
 # Con nombres después de la carpeta, hace solo esos.
 for step in [step for step in steps if not sys.argv[2:] or step.__name__ in sys.argv[2:]]:
     step()

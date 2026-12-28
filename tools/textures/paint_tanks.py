@@ -125,6 +125,10 @@ class Surface:
         self.edge = np.clip(ndimage.gaussian_filter(slope, 1.2 * size / 2048) * 5, 0, 1)
 
     def read(self, path, mode):
+        # Los originales en glTF traen la rugosidad en el canal verde y el metal en el azul de una misma imagen.
+        if isinstance(path, tuple):
+            image = Image.open(path[0]).convert("RGB").getchannel(path[1])
+            return np.asarray(image.resize((self.size, self.size), Image.LANCZOS), np.float32) / 255
         return np.asarray(Image.open(path).convert(mode).resize((self.size, self.size), Image.LANCZOS), np.float32) / 255
 
     def bake(self, name, kind):
@@ -390,6 +394,20 @@ def sherman_wreck():
     return [wreck]
 
 
+def m1a2():
+    # El original ya viene en el arena de la Tormenta del Desierto, con desgaste y marcas. Solo se le suma el polvo de los demás tanques.
+    def surface(name, size, dust, orm_size=None):
+        def job():
+            packed = SOURCE / f"{name}_Metallic-{name}_Roughness.png"
+            s = Surface(name, SOURCE / f"{name}_Base_color.png", SOURCE / f"{name}_Normal_OpenGL.png", (packed, "G"), (packed, "B"), size)
+            s.dust(dust)
+            s.save(f"m1a2_{name}", orm_size=orm_size)
+
+        return job
+
+    return [surface("abram", 4096, 0.32, 2048), surface("track", 1024, 0.50), surface("transmin", 1024, 0.45)]
+
+
 def compress(png):
     out = OUT / (png.stem + ".ktx2")
     flags = ["-srgb"] if png.stem.endswith("_color") else ["-linear"]
@@ -402,7 +420,7 @@ def compress(png):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    jobs = {"panzer_ii": panzer_ii, "sherman": sherman, "sherman_wreck": sherman_wreck}[MODEL]()
+    jobs = {"panzer_ii": panzer_ii, "sherman": sherman, "sherman_wreck": sherman_wreck, "m1a2": m1a2}[MODEL]()
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(lambda job: job(), jobs))
     if "--sin-comprimir" not in sys.argv:

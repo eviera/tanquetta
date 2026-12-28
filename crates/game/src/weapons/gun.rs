@@ -3,9 +3,6 @@
 use armor::Penetrator;
 use ballistics::{Environment, FiringTable, Weapon};
 
-/// Hasta dónde se calculan las tablas de tiro, en metros.
-const TABLE_RANGE: f64 = 2000.0;
-
 pub struct Gun {
     pub weapon: Weapon,
     tables: Vec<FiringTable>,
@@ -29,7 +26,7 @@ pub struct Discharge {
 
 impl Gun {
     pub fn new(weapon: Weapon, environment: &Environment) -> Self {
-        let tables = weapon.rounds.iter().map(|round| FiringTable::new(round, environment, TABLE_RANGE)).collect();
+        let tables = weapon.rounds.iter().map(|round| FiringTable::new(round, environment, weapon.table_range)).collect();
         let penetrators = weapon.rounds.iter().map(Penetrator::new).collect();
         let mut stock: Vec<Vec<u32>> =
             weapon.rounds.iter().map(|round| vec![weapon.magazine; round.magazines as usize]).collect();

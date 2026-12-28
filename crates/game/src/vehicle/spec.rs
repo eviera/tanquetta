@@ -39,9 +39,12 @@ pub struct TrackSpec {
     pub mass: f32,
     pub wheels_z: Vec<f32>,
     pub wheel_radius: f32,
-    /// (y, z, radio exterior de la oruga, radio de la rueda)
+    /// Motriz y tensora: (y, z, radio exterior de la oruga, radio de la rueda). Cuál va adelante depende del tanque.
     pub sprocket: (f32, f32, f32, f32),
     pub idler: (f32, f32, f32, f32),
+    /// Cuánto le cuesta rodar, comparada con una oruga de la época.
+    #[serde(default = "usual")]
+    pub drag: f32,
 }
 
 #[derive(Deserialize, Debug)]
@@ -77,6 +80,14 @@ pub struct GearboxSpec {
     pub forward: Vec<f32>,
     pub reverse: f32,
     pub efficiency: f32,
+    /// Cuánto multiplica la fuerza al arrancar, si la caja tiene convertidor de par. Con embrague común, nada.
+    #[serde(default = "usual")]
+    pub converter: f32,
+}
+
+/// Multiplicador de lo que no cambia.
+fn usual() -> f32 {
+    1.0
 }
 
 #[derive(Deserialize, Debug)]
@@ -93,6 +104,9 @@ pub struct HandlingSpec {
     /// Grados por segundo cuadrado.
     pub yaw_acceleration: f32,
     pub max_lateral_acceleration: f32,
+    /// Si gira en el lugar, con una oruga hacia adelante y la otra hacia atrás.
+    #[serde(default)]
+    pub pivots: bool,
 }
 
 #[derive(Deserialize, Debug)]
@@ -118,7 +132,7 @@ pub struct TurretSpec {
     pub sight: Option<SightSpec>,
 }
 
-/// Mira telescópica fija al cañón.
+/// Mira del artillero.
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct SightSpec {
@@ -126,6 +140,9 @@ pub struct SightSpec {
     pub position: (f32, f32, f32),
     /// Campo de visión real, en grados.
     pub field: f32,
+    /// Campo del aumento menor, si tiene dos.
+    #[serde(default)]
+    pub wide: Option<f32>,
     /// Hasta dónde llega la escala, en metros.
     pub max_range: f32,
     pub reticle: Reticle,
@@ -139,6 +156,8 @@ pub enum Reticle {
     /// La retícula está fija y tiene una raya para cada distancia: se levanta el cañón hasta que la raya queda sobre el blanco.
     /// Estadounidense, M55 y M70F.
     Lines,
+    /// La mide un láser y una computadora mueve el cañón: solo hay que poner la marca sobre el blanco. La del Abrams.
+    Laser,
 }
 
 /// Prisma convexo: un perfil (y, z) extendido a lo ancho.
@@ -178,6 +197,7 @@ impl TankSpec {
         match model {
             Model::PanzerII => Self::panzer_ii(),
             Model::Sherman => Self::sherman(),
+            Model::Abrams => Self::m1a2(),
         }
     }
 
@@ -187,6 +207,10 @@ impl TankSpec {
 
     pub fn sherman() -> Self {
         parse("sherman_m4a1.ron", include_str!("../../../../assets/data/tanks/sherman_m4a1.ron"))
+    }
+
+    pub fn m1a2() -> Self {
+        parse("m1a2.ron", include_str!("../../../../assets/data/tanks/m1a2.ron"))
     }
 
     pub fn hull_collider(&self) -> Collider {
@@ -209,6 +233,12 @@ impl TankSpec {
             NoAutoAngularInertia,
             NoAutoCenterOfMass,
         )
+    }
+
+    /// Extremos de la oruga, el de adelante y el de atrás.
+    pub fn track_ends(&self) -> [(f32, f32, f32, f32); 2] {
+        let TrackSpec { sprocket, idler, .. } = self.track;
+        if sprocket.1 < idler.1 { [sprocket, idler] } else { [idler, sprocket] }
     }
 
     /// Resistencia a girar sobre el eje vertical, en kg·m².

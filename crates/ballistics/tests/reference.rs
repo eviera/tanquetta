@@ -210,3 +210,15 @@ fn ammunition_data_is_complete() {
     assert_eq!(drag_coefficient(0.0), 0.2629);
     assert_eq!(drag_coefficient(9.0), 0.4988);
 }
+
+/// La flecha del Abrams pierde lo que dice su fuente: 69 m/s en los primeros 1.000 m y 135 m/s en 2.000 m.
+#[test]
+fn a_dart_keeps_its_speed() {
+    let round = Weapon::m256_120mm().round("M829A1").expect("munición").clone();
+    let environment = Environment::default();
+    let lost = |range| round.muzzle_velocity - fire(&round, &environment, range).velocity.length();
+    println!("pierde {:.0} m/s a 1.000 m y {:.0} m/s a 2.000 m", lost(1000.0), lost(2000.0));
+    assert!((lost(1000.0) - 69.0).abs() < 4.0 && (lost(2000.0) - 135.0).abs() < 6.0);
+    let table = FiringTable::new(&round, &environment, Weapon::m256_120mm().table_range);
+    assert!(table.max_range() >= 4000.0 && table.at(2000.0).unwrap().elevation.to_degrees() < 0.35);
+}

@@ -15,7 +15,14 @@ pub struct Weapon {
     pub tracer_every: u32,
     /// Desvío típico de cada tiro respecto del eje del cañón, en milirradianes.
     pub dispersion: f64,
+    /// Hasta dónde se calcula su tabla de tiro, en metros.
+    #[serde(default = "usual_range")]
+    pub table_range: f64,
     pub rounds: Vec<Round>,
+}
+
+fn usual_range() -> f64 {
+    2000.0
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -26,11 +33,14 @@ pub struct Round {
     /// Kilogramos y metros.
     pub mass: f64,
     pub caliber: f64,
+    /// Calibre del cañón, si el proyectil es más angosto y viaja dentro de un casquillo que se separa al salir.
+    #[serde(default)]
+    pub bore: Option<f64>,
     /// Velocidad en la boca, en m/s.
     pub muzzle_velocity: f64,
     /// Cuánto frena el aire respecto del proyectil estándar G1.
     pub form_factor: f64,
-    /// Perforación publicada a 30°: (distancia en m, mm).
+    /// Perforación publicada a 30°: (distancia en m, mm). La de las flechas y las cargas huecas, medida sobre su camino.
     pub penetration: Vec<(f64, f64)>,
     /// Gramos de explosivo.
     pub explosive: f64,
@@ -49,6 +59,17 @@ pub enum Kind {
     /// Perforante con núcleo de tungsteno.
     TungstenCore,
     Explosive,
+    /// Flecha larga y pesada, de tungsteno o uranio: atraviesa gastándose, y la inclinación casi no la desvía.
+    Dart,
+    /// Carga hueca: al tocar explota y un chorro de cobre perfora lo mismo a cualquier distancia.
+    ShapedCharge,
+}
+
+impl Kind {
+    /// Estalla contra lo primero que toca.
+    pub fn explodes(self) -> bool {
+        matches!(self, Self::Explosive | Self::ShapedCharge)
+    }
 }
 
 impl Weapon {
@@ -72,12 +93,27 @@ impl Weapon {
         parse("m1919a4.ron", include_str!("../../../assets/data/ammo/m1919a4.ron"))
     }
 
+    /// Cañón de 120 mm del Abrams.
+    pub fn m256_120mm() -> Self {
+        parse("m256_120mm.ron", include_str!("../../../assets/data/ammo/m256_120mm.ron"))
+    }
+
+    /// Ametralladora coaxial del Abrams.
+    pub fn m240() -> Self {
+        parse("m240.ron", include_str!("../../../assets/data/ammo/m240.ron"))
+    }
+
     pub fn round(&self, name: &str) -> Option<&Round> {
         self.rounds.iter().find(|round| round.name == name)
     }
 }
 
 impl Round {
+    /// Ancho del cañón que la dispara, en metros.
+    pub fn gun_caliber(&self) -> f64 {
+        self.bore.unwrap_or(self.caliber)
+    }
+
     /// Frenado del aire por unidad de densidad, coeficiente y velocidad al cuadrado, en m²/kg.
     pub(crate) fn drag_area_per_mass(&self) -> f64 {
         let area = std::f64::consts::PI * self.caliber * self.caliber / 4.0;

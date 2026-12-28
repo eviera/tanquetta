@@ -45,7 +45,7 @@ Camera and turret: mouse or arrows / right stick
 Fire the selected weapon: click or Space / RT     Reload: R / X
 Select: 1, 2, 3, 4 / LB or D-pad ← →
 Machine gun, without selecting it: F / RB
-Gunsight: right click or Q / LT (on and off)     Range (Panzer II): wheel or Z / X, D-pad ↑ ↓
+Gunsight: right click or Q / LT (on and off)     Range (Panzer II) or zoom (Abrams): wheel or Z / X, D-pad ↑ ↓
 White dot: where you want to aim. Circle: where the shot will land
 Camera back in place: C / press the right stick
 Set upright if you roll over: Backspace / View button     Restart: F5 / hold Menu
@@ -57,7 +57,7 @@ Cámara y torreta: mouse o flechas / stick derecho
 Disparar lo elegido: clic o Espacio / RT     Recargar: R / X
 Elegir: 1, 2, 3, 4 / LB o cruceta ← →
 Ametralladora sin elegirla: F / RB
-Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II): cruceta ↑ ↓, rueda o Z / X
+Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II) o aumento (Abrams): cruceta ↑ ↓, rueda o Z / X
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
@@ -65,7 +65,7 @@ Pausa: Esc / tocar Menú     Nivel gráfico: G     Ver las formas de choque: F3"
 );
 
 /// Munición, su imagen y el icono de lo que hace. En la última opción de un tanque, que es la ametralladora, va el nombre del arma.
-const PICTURES: [(&str, &str, Option<&str>); 8] = [
+const PICTURES: [(&str, &str, Option<&str>); 11] = [
     ("Pzgr. 39", "pzgr_39", Some("piercing")),
     ("Pzgr. 40", "pzgr_40", Some("tungsten")),
     ("Sprgr. 39", "sprgr_39", Some("explosive")),
@@ -74,6 +74,9 @@ const PICTURES: [(&str, &str, Option<&str>); 8] = [
     ("M72", "m72", Some("piercing")),
     ("M48", "m48", Some("explosive")),
     ("M1919A4", "m1919a4", None),
+    ("M829A1", "m829a1", Some("tungsten")),
+    ("M830A1", "m830a1", Some("explosive")),
+    ("M240", "m240", None),
 ];
 
 /// Nombre que entra en el recuadro junto a la cantidad: el de la ametralladora del Sherman va sin la variante.

@@ -152,8 +152,8 @@ pub fn drive_tanks(
                 }
             }
 
-            // Rueda motriz (adelante) y tensora (atrás).
-            for (end, &(y, z, radius, _)) in [&track.sprocket, &track.idler].into_iter().enumerate() {
+            // Las ruedas de los extremos: motriz y tensora.
+            for (end, (y, z, radius, _)) in spec.track_ends().into_iter().enumerate() {
                 let outward = if end == 0 { ahead } else { -ahead };
                 let center = to_world(Vec3::new(x, y, z));
                 for (k, angle) in END_ANGLES.iter().enumerate() {
@@ -207,7 +207,7 @@ pub fn drive_tanks(
                     weight += contact.load;
                 }
                 let mass = track.mass;
-                let rolling = weight * (soil.rolling_resistance + soil.rolling_resistance_per_speed * speed.abs());
+                let rolling = weight * track.drag * (soil.rolling_resistance + soil.rolling_resistance_per_speed * speed.abs());
                 let free = speed + (drive.force[side] - reaction) * h / mass;
                 let friction = (drive.brake[side] + rolling) * h / mass;
                 state.tracks[side].speed = free - free.clamp(-friction, friction);

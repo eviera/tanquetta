@@ -1,0 +1,20 @@
+// El mismo terreno de la demo, manejando un Abrams. Los de 1943 caen de un tiro; los otros dos Abrams, de frente, no.
+(
+    version: 1,
+    name: "Sidi Bou Zid: Abrams",
+    land: (
+        seed: 0,
+        ranges: [(bearing: 0, distance: 560, height: 390)],
+        djebels: [(at: (643, -661), radius: 370, height: 140, turn: 0)],
+        summits: [(at: (551, -647), lift: -14.14579)],
+    ),
+    player: (model: Abrams, at: (0, 0), heading: 346),
+    enemies: [
+        (model: Sherman, at: (26, -92), heading: 210, turret: -18),
+        (model: PanzerII, at: (-54, -165), heading: 290, turret: -48, motion: Patrol(60)),
+        (model: Sherman, at: (120, -330), heading: 110, turret: 35, motion: Patrol(90)),
+        (model: Abrams, at: (-70, -270), heading: 195),
+        (model: Abrams, at: (20, -480), heading: 250, turret: 60, motion: Patrol(120)),
+        (model: Sherman, at: (551, -647), heading: 220, objective: false),
+    ],
+)

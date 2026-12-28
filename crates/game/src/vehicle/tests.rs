@@ -540,3 +540,38 @@ fn a_sherman_drives_like_thirty_tonnes() {
         assert_eq!(track.speed() > 3.0, climbs, "cuesta de {slope}°");
     }
 }
+
+/// El Abrams acelera como dice su ficha y gira en el lugar, con una oruga para cada lado.
+#[test]
+fn an_abrams_is_fast_and_turns_on_the_spot() {
+    let mut track = Track::with(TankSpec::m1a2(), 0.0);
+    let start = track.position();
+    track.drive(0.0, 1.0, 3.0);
+    let [left, right] = [0, 1].map(|side| track.state().tracks[side].speed);
+    let moved = (track.position() - start).with_y(0.0).length();
+    println!("giro en el lugar: rumbo {:.0}°, se corrió {moved:.2} m, orugas a {left:.1} y {right:.1} m/s", track.heading());
+    assert!(track.heading() > 60.0 && moved < 0.8 && left > 0.4 && right < -0.4);
+
+    let mut track = Track::with(TankSpec::m1a2(), 0.0);
+    let mut time = 0.0;
+    while track.speed() < 32.0 && time < 20.0 {
+        track.drive(1.0, 0.0, 0.1);
+        time += 0.1;
+    }
+    track.drive(1.0, 0.0, 14.0);
+    println!("Abrams: 32 km/h en {time:.1} s y {:.1} km/h de máxima", track.speed());
+    assert!((5.5..8.5).contains(&time) && (44.0..50.0).contains(&track.speed()));
+    let mut track = Track::with(TankSpec::m1a2(), 25.0);
+    track.drive(1.0, 0.0, 10.0);
+    assert!(track.speed() > 3.0, "no sube 25°");
+}
+
+#[test]
+fn stick_ride_on_flat_ground_in_an_abrams() {
+    flat_ride(TankSpec::m1a2());
+}
+
+#[test]
+fn stick_ride_on_the_real_map_in_an_abrams() {
+    map_ride(TankSpec::m1a2());
+}

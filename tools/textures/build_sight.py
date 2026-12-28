@@ -1,4 +1,4 @@
-"""Dibuja lo que se ve por las miras: la TZF 4 del Panzer II y el telescopio del Sherman.
+"""Dibuja lo que se ve por las miras: la TZF 4 del Panzer II, el telescopio del Sherman y la mira principal del Abrams.
 
     python tools/textures/build_sight.py
 
@@ -8,6 +8,10 @@ Genera en `assets/textures/hud/`:
   sight_marks.png   triángulo principal y tres chicos a cada lado
   sight_pointer.png puntero fijo de arriba
   sight_lines.png   retícula del Sherman: una cruz y una raya cada 400 yardas
+  sight_laser.png   retícula del Abrams: un punto, un círculo y cuatro rayas
+
+La del Abrams es una RECONSTRUCCIÓN: no apareció un dibujo oficial. La disposición sigue lo que cuentan quienes la simularon (el láser se
+apunta con el punto del centro, y la distancia se lee abajo): https://gunnerheatpc.com/news/articles/gunnery-guide-m1ip
 
 La del Sherman sale del dibujo original de la mira M70F, para el cañón de 75 mm y la M61:
   https://www.theshermantank.com/wp-content/uploads/m70frecticle75mmsherman.png (manual TM 9-759, figura 202)
@@ -152,6 +156,32 @@ def lines():
     halo.save(OUT / "sight_lines.png", optimize=True)
 
 
+def laser():
+    scale = 2
+    side = SIDE // 2
+    image = Image.new("L", (side * scale, side * scale), 0)
+    draw = ImageDraw.Draw(image)
+    center = image.width / 2
+    unit = center / 100
+
+    def bar(x0, y0, x1, y1):
+        draw.rectangle((center + x0 * unit, center + y0 * unit, center + x1 * unit, center + y1 * unit), fill=255)
+
+    draw.ellipse([center + d * 0.42 * unit for d in (-1, -1, 1, 1)], fill=255)
+    draw.ellipse([center + d * 4.6 * unit for d in (-1, -1, 1, 1)], outline=255, width=round(0.42 * unit))
+    for sign in (-1, 1):
+        bar(*sorted((sign * 7, sign * 26))[:1], -0.24, *sorted((sign * 7, sign * 26))[1:], 0.24)
+        low, high = sorted((sign * 7, sign * 16))
+        bar(-0.24, low, 0.24, high)
+    image = image.resize((side, side), Image.Resampling.LANCZOS)
+    out = Image.new("RGBA", image.size, INK + (0,))
+    out.putalpha(image)
+    halo = Image.new("RGBA", image.size, (255, 244, 220, 0))
+    halo.putalpha(image.filter(ImageFilter.GaussianBlur(3)).point(lambda a: min(round(a * 1.1), 120)))
+    halo.alpha_composite(out)
+    halo.save(OUT / "sight_laser.png", optimize=True)
+
+
 def tube():
     side = 1024
     image = Image.new("RGBA", (side, side))
@@ -179,5 +209,6 @@ def pointer():
 plate()
 marks()
 lines()
+laser()
 tube()
 pointer()

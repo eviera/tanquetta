@@ -7,11 +7,15 @@ Genera `assets/textures/hud/*.png` con fondo transparente. Las medidas de vainas
 explosiva (https://forum.warthunder.com/t/german-ww2-spaag-flaks-20-50mm-and-their-ammunition/833); punta negra para la SmK con
 trazadora (https://en.wikipedia.org/wiki/K_bullet). Las del Sherman: 75 × 350 mm R y 7,62 × 63 mm; negras las perforantes y verde
 oliva con ojiva de espoleta la explosiva, que eran los colores del ejército de Estados Unidos en 1943. La M61 lleva capuchón y ojiva
-postiza; la M72 es maciza. La forma exacta de los proyectiles es ESTIMADA.
+postiza; la M72 es maciza. Las del Abrams: 120 × 570 mm, con vaina que se quema y culote de acero; la flecha asoma de su casquillo y la
+M830A1 termina en una punta fina. La forma exacta de los proyectiles es ESTIMADA.
+
+Con nombres después de `--` dibuja solo esos: ... -- m829a1 m830a1 m240
 """
 
 import math
 import os
+import sys
 
 import bpy
 import numpy as np
@@ -180,6 +184,48 @@ def cloth_belt():
             bpy.context.object.data.materials.append(material(CLOTH))
 
 
+PROPELLANT = ((0.42, 0.33, 0.18), 0.0, 0.75)
+SABOT = ((0.62, 0.62, 0.64), 1.0, 0.35)
+
+
+def combustible_case():
+    """Vaina de 120 × 570 mm: solo queda el culote de acero, el resto se quema con la pólvora."""
+    lathe([(0, 78), (3, 81.5), (9, 81.5), (11, 77), (90, 77)], STEEL)
+    lathe([(90, 76), (470, 74), (520, 66), (570, 60.5)], PROPELLANT)
+
+
+def dart_round():
+    combustible_case()
+    # El casquillo, con su cintura, y la flecha que sale por el medio.
+    lathe([(566, 59.8), (600, 59.8)], BLACK)
+    lathe([(600, 59.8), (606, 44), (640, 24), (690, 20), (735, 30), (760, 56), (782, 59.8), (792, 59.8), (794, 46), (788, 22)], SABOT)
+    lathe([(785, 11), (905, 11)] + ogive(905, 975, 11, 0.8), BLACK)
+
+
+def spiked_round():
+    combustible_case()
+    lathe([(566, 59.8), (640, 59.8)], BLACK)
+    lathe([(640, 59.8), (650, 40), (742, 40), (760, 34)], BLACK)
+    lathe([(752, 40.2), (764, 40.2)], YELLOW)
+    lathe([(764, 38), (812, 17), (905, 15), (912, 19), (930, 19), (936, 12), (945, 10)], BLACK)
+
+
+def linked_belt():
+    """Cinta de eslabones de la M240: cuatro comunes de punta de cobre y una trazadora de punta naranja."""
+    orange = ((0.85, 0.22, 0.02), 0.0, 0.42)
+    pitch = 14.4
+    for i in range(15):
+        z = (7 - i) * pitch
+        x = 1.0 * math.sin(i * 0.7)
+        lathe([(0, 5.2), (0.6, 6.0), (1.3, 6.0), (2.0, 5.2), (3.4, 5.2), (4.2, 5.97), (39.6, 5.75), (43.6, 4.38), (51.2, 4.36),
+               (51.2, 3.95)], BRASS, x, z)
+        nose = ogive(54, 71, 3.92, 0.5)
+        lathe([(50.8, 3.92)] + nose[:9], COPPER, x, z)
+        lathe(nose[8:], orange if i % 5 == 2 else COPPER, x, z)
+        for from_, to in ((8, 17), (26, 36)):
+            lathe([(from_, 6.05), (from_, 6.75), (to, 6.65), (to, 6.0)], LINK, x, z)
+
+
 def light(location, size, power):
     data = bpy.data.lights.new("luz", "AREA")
     data.size, data.energy = size, power
@@ -239,6 +285,15 @@ def render(name, build, center, width, tilt):
     image.save()
 
 
+ASKED = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+draw = render
+
+
+def render(name, *how):
+    if not ASKED or name.removesuffix(".png") in ASKED:
+        draw(name, *how)
+
+
 render("pzgr_39.png", solid_round, 102.5, 222, 8)
 render("pzgr_40.png", tungsten_round, 102.5, 222, 8)
 render("sprgr_39.png", explosive_round, 102.5, 222, 8)
@@ -259,3 +314,6 @@ render("m61.png", scaled(capped_round, 0.33), 0.33 * 327, 222, 8)
 render("m72.png", scaled(shot_round, 0.33), 0.33 * 327, 222, 8)
 render("m48.png", scaled(shell_round, 0.33), 0.33 * 327, 222, 8)
 render("m1919a4.png", cloth_belt, 42.4, 236, 90)
+render("m829a1.png", scaled(dart_round, 0.215), 0.215 * 487, 222, 8)
+render("m830a1.png", scaled(spiked_round, 0.215), 0.215 * 487, 222, 8)
+render("m240.png", linked_belt, 35.5, 236, 90)

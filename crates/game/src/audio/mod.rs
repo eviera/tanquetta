@@ -59,6 +59,10 @@ pub enum Clip {
     Gun75,
     Gun75He,
     M1919,
+    /// Cañón de 120 mm del Abrams, con flecha y con carga hueca.
+    Gun120,
+    Gun120Heat,
+    M240,
     /// Vaina que cae adentro de la torreta.
     Case,
     MagazineOut,
@@ -86,6 +90,9 @@ pub enum Clip {
     ShermanIdle,
     ShermanRun,
     ShermanTracks,
+    AbramsIdle,
+    AbramsRun,
+    AbramsTracks,
     Fire,
     /// Pólvora que arde a chorro.
     Jet,
@@ -108,7 +115,7 @@ const fn recording(clip: Clip, file: &'static str, variants: usize, volume: f32,
     Recording { clip, file, variants, volume, reach, far }
 }
 
-const RECORDINGS: [Recording; 31] = [
+const RECORDINGS: [Recording; 37] = [
     recording(Clip::Pzgr39, "pzgr39", 3, 0.80, 60.0, false),
     recording(Clip::Pzgr40, "pzgr40", 3, 0.85, 60.0, false),
     recording(Clip::Sprgr39, "sprgr39", 3, 0.80, 60.0, false),
@@ -116,6 +123,9 @@ const RECORDINGS: [Recording; 31] = [
     recording(Clip::Gun75, "gun75", 3, 1.00, 110.0, false),
     recording(Clip::Gun75He, "gun75he", 3, 1.00, 110.0, false),
     recording(Clip::M1919, "m1919", 4, 0.42, 60.0, false),
+    recording(Clip::Gun120, "gun120", 3, 1.00, 160.0, false),
+    recording(Clip::Gun120Heat, "gun120heat", 3, 1.00, 160.0, false),
+    recording(Clip::M240, "m240", 4, 0.42, 60.0, false),
     recording(Clip::Case, "case", 4, 0.12, 6.0, false),
     recording(Clip::MagazineOut, "magazine_out", 1, 0.32, 10.0, false),
     recording(Clip::MagazineIn, "magazine_in", 1, 0.38, 10.0, false),
@@ -137,6 +147,9 @@ const RECORDINGS: [Recording; 31] = [
     recording(Clip::ShermanIdle, "sherman_idle", 1, 0.80, 20.0, false),
     recording(Clip::ShermanRun, "sherman_run", 1, 1.20, 26.0, false),
     recording(Clip::ShermanTracks, "sherman_tracks", 1, 0.90, 22.0, false),
+    recording(Clip::AbramsIdle, "abrams_idle", 1, 0.75, 20.0, false),
+    recording(Clip::AbramsRun, "abrams_run", 1, 1.05, 24.0, false),
+    recording(Clip::AbramsTracks, "abrams_tracks", 1, 0.90, 24.0, false),
     recording(Clip::Fire, "fire", 1, 1.00, 26.0, false),
     recording(Clip::Jet, "jet", 1, 1.40, 60.0, false),
     recording(Clip::Wind, "wind", 1, 1.00, 60.0, false),
@@ -364,7 +377,7 @@ fn hush(mut commands: Commands, mut echoes: ResMut<Echoes>, voices: Query<Entity
 }
 
 /// Qué suena al disparar cada munición, por su nombre.
-const REPORTS: [(&str, Clip); 8] = [
+const REPORTS: [(&str, Clip); 11] = [
     ("Pzgr. 39", Clip::Pzgr39),
     ("Pzgr. 40", Clip::Pzgr40),
     ("Sprgr. 39", Clip::Sprgr39),
@@ -373,6 +386,9 @@ const REPORTS: [(&str, Clip); 8] = [
     ("M72", Clip::Gun75),
     ("M48", Clip::Gun75He),
     ("M2 AP", Clip::M1919),
+    ("M829A1", Clip::Gun120),
+    ("M830A1", Clip::Gun120Heat),
+    ("M80", Clip::M240),
 ];
 
 fn hear_shots(mut fired: MessageReader<Fired>, mut sounds: MessageWriter<Sound>) {
@@ -478,6 +494,8 @@ struct Hum {
 /// Régimen del motor en cada grabación: el que da la misma cantidad de explosiones por segundo.
 const PANZER_RPM: (f32, f32) = (600.0, 1560.0);
 const SHERMAN_RPM: (f32, f32) = (600.0, 1750.0);
+/// En la turbina no hay explosiones que contar: la grabación acelerada es la misma, subida de tono. ESTIMADO.
+const ABRAMS_RPM: (f32, f32) = (900.0, 2300.0);
 /// Velocidad de las orugas en las grabaciones, en m/s. ESTIMADA.
 const TRACKS_SPEED: f32 = 4.5;
 
@@ -487,6 +505,7 @@ fn start_hums(mut commands: Commands, tanks: Query<(Entity, &TankModel), (Added<
         let own = match model.model {
             Model::PanzerII => [Clip::PanzerIdle, Clip::PanzerRun, Clip::PanzerTracks],
             Model::Sherman => [Clip::ShermanIdle, Clip::ShermanRun, Clip::ShermanTracks],
+            Model::Abrams => [Clip::AbramsIdle, Clip::AbramsRun, Clip::AbramsTracks],
         };
         for (i, clip) in own.into_iter().chain([Clip::Fire, Clip::Jet]).enumerate() {
             // Cada tanque arranca en otro punto de la grabación: si no, dos motores iguales suenan a uno solo con eco.
@@ -522,6 +541,7 @@ fn run_hums(
         let engine = match model.model {
             Model::PanzerII => PANZER_RPM,
             Model::Sherman => SHERMAN_RPM,
+            Model::Abrams => ABRAMS_RPM,
         };
         let rpm = state.drivetrain.rpm;
         let (idle, run) = engine_blend(rpm, engine);
@@ -529,10 +549,18 @@ fn run_hums(
         let load = 0.7 + 0.3 * driver.throttle.abs().max(driver.steer.abs());
         let tracks = state.tracks.iter().map(|track| track.speed.abs()).sum::<f32>() / 2.0;
         let (level, pitch) = match hum.clip {
+            // La turbina gira casi siempre igual de rápido: cambia poco de tono.
+            Clip::AbramsIdle => (idle * running as u32 as f32, 1.0 + 0.25 * (rpm / engine.0 - 1.0)),
+            Clip::AbramsRun => (run * load * running as u32 as f32, 1.0 + 0.35 * (rpm / engine.1 - 1.0)),
             Clip::PanzerIdle | Clip::ShermanIdle => (idle * running as u32 as f32, rpm / engine.0),
             Clip::PanzerRun | Clip::ShermanRun => (run * load * running as u32 as f32, rpm / engine.1),
-            Clip::PanzerTracks | Clip::ShermanTracks => ((tracks / 6.0).powf(0.7).min(1.2), 0.55 + 0.45 * tracks / TRACKS_SPEED),
-            Clip::Jet => (dying.map_or(0.0, Dying::jets), 1.0),
+            Clip::PanzerTracks | Clip::ShermanTracks | Clip::AbramsTracks => {
+                ((tracks / 6.0).powf(0.7).min(1.2), 0.55 + 0.45 * tracks / TRACKS_SPEED)
+            }
+            Clip::Jet => {
+                let venting = damage.map_or(0.0, |damage| damage.condition.venting() as f32);
+                (dying.map_or(venting, Dying::jets), 1.0)
+            }
             _ => {
                 let burning = damage.is_some_and(|damage| damage.condition.on_fire()) as u32 as f32;
                 (dying.map_or(burning * 0.7, Dying::flames), 1.0)

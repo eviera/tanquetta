@@ -1,0 +1,52 @@
+// Cañón de ánima lisa M256 de 120 mm del Abrams M1A2. Unidades SI salvo donde se aclara.
+//
+// Fuentes:
+//   [1] https://en.wikipedia.org/wiki/M829 (M829A1: 1.575 m/s)
+//   [2] https://military-history.fandom.com/wiki/120%C3%97570mm_NATO (M829A1: flecha de 21,6 × 680 mm y 4,64 kg; pierde 69 m/s en
+//       los primeros 1.000 m y 135 m/s en 2.000 m)
+//   [3] https://www.fbcinc.com/source/Northrop_Resources/120mm_M830A1.pdf (M830A1: 11,4 kg y 1.410 m/s)
+//   [4] https://old-wiki.warthunder.com/M256_(120_mm)/Ammunition (perforación: es un dato de otro juego, no de un ensayo)
+//   [5] https://afvdatabase.com/usa/m1abrams.html (42 proyectiles en el M1A2)
+//   La perforación real es secreta. Para la M829 original, Jane's da 540 mm a 2.000 m [1].
+//   En estas municiones la perforación no va «a 30°» como en las demás: son los milímetros que atraviesan medidos sobre su camino.
+(
+    name: "120 mm M256",
+    fire_rate: 12, // de a un tiro: manda la recarga
+    magazine: 1,
+    reload: 5.0, // a mano, por el cargador. ESTIMADO
+    tracer_every: 1,
+    dispersion: 0.2, // milirradianes. ESTIMADO
+    table_range: 4000,
+    rounds: [
+        (
+            // Flecha de uranio empobrecido: el casquillo que la guía se separa al salir y sigue solo el dardo.
+            name: "M829A1",
+            kind: Dart,
+            mass: 4.64, // [2]
+            caliber: 0.0216, // el de la flecha [2]
+            bore: Some(0.120),
+            muzzle_velocity: 1575, // [1]
+            form_factor: 1.83, // calculado para que pierda velocidad como dice [2]
+            penetration: [(2000, 560)], // ESTIMADO [4]
+            explosive: 0,
+            tracer_range: Some(3000), // ESTIMADO
+            self_destruct: None,
+            magazines: 22, // ESTIMADO, la mitad de la dotación [5]
+        ),
+        (
+            // Multipropósito: un chorro de cobre que perfora igual a cualquier distancia, y además explosivo.
+            name: "M830A1",
+            kind: ShapedCharge,
+            mass: 11.4, // [3]
+            caliber: 0.080, // el proyectil, sin el casquillo que lo guía. ESTIMADO
+            bore: Some(0.120),
+            muzzle_velocity: 1410, // [3]
+            form_factor: 1.2, // ESTIMADO: no encontré su velocidad a distancia
+            penetration: [(0, 350)], // ESTIMADO [4]
+            explosive: 2000, // gramos, ESTIMADO [4]
+            tracer_range: Some(3000), // ESTIMADO
+            self_destruct: None,
+            magazines: 20, // ESTIMADO [5]
+        ),
+    ],
+)

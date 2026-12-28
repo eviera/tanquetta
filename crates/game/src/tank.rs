@@ -48,6 +48,7 @@ impl TankModel {
             (Model::PanzerII, _) => "panzer_ii",
             (Model::Sherman, false) => "sherman",
             (Model::Sherman, true) => "sherman_wreck",
+            (Model::Abrams, _) => "m1a2",
         }
     }
 
@@ -66,6 +67,7 @@ impl TankModel {
         match self.model {
             Model::PanzerII => 1.4,
             Model::Sherman => 1.8,
+            Model::Abrams => 2.4,
         }
     }
 }

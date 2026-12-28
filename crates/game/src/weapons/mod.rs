@@ -110,6 +110,7 @@ impl Armament {
         match model {
             Model::PanzerII => [Weapon::kwk_30(), Weapon::mg_34()],
             Model::Sherman => [Weapon::m3_75mm(), Weapon::m1919a4()],
+            Model::Abrams => [Weapon::m256_120mm(), Weapon::m240()],
         }
     }
 
@@ -158,7 +159,9 @@ impl Armament {
     }
 
     fn choose(&mut self, slot: usize, settle: f64) {
-        if slot < self.slots() && self.remaining(slot) > 0 {
+        // La última tecla es siempre la ametralladora, aunque el cañón lleve menos municiones.
+        let slot = slot.min(self.slots() - 1);
+        if self.remaining(slot) > 0 {
             (self.slot, self.settle) = (slot, settle);
         }
     }
@@ -198,6 +201,7 @@ pub struct Trigger {
 pub struct Fired {
     pub muzzle: Vec3,
     pub direction: Vec3,
+    /// El del cañón, aunque el proyectil sea más angosto.
     pub caliber: f32,
     /// Nombre de la munición.
     pub round: String,
@@ -263,7 +267,7 @@ fn operate_guns(
             fired.write(Fired {
                 muzzle,
                 direction: direction.as_vec3(),
-                caliber: round.caliber as f32,
+                caliber: round.gun_caliber() as f32,
                 round: round.name.clone(),
                 carrier,
             });

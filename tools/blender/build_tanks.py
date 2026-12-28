@@ -6,7 +6,9 @@ posición, normal y oclusión en espacio de tanque, que usa `tools/textures/pain
 Uso (una carpeta por modelo, con `source/` y `textures/`, tal como los baja Sketchfab):
     blender -b --factory-startup --python tools/blender/build_tanks.py -- MODELO CARPETA_MODELO CARPETA_HORNEADO [--sin-hornear]
 
-MODELO: panzer_ii | sherman | sherman_wreck
+MODELO: panzer_ii | sherman | sherman_wreck | m1a2
+
+El del Abrams viene en glTF: en su carpeta va directamente lo que trae el .zip.
 
 Convención de salida: metros, origen en el suelo y en el centro del casco. En Blender el frente mira a +Y,
 que glTF convierte en −Z, el "adelante" de Bevy.
@@ -28,7 +30,11 @@ BAKE_SIZE = 2048
 
 def load():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.fbx(filepath=glob.glob(SOURCE + "/source/*.fbx")[0])
+    fbx = glob.glob(SOURCE + "/source/*.fbx")
+    if fbx:
+        bpy.ops.import_scene.fbx(filepath=fbx[0])
+    else:
+        bpy.ops.import_scene.gltf(filepath=glob.glob(SOURCE + "/*.gltf")[0])
     objects = [o for o in bpy.data.objects if o.type == "MESH"]
     for o in objects:
         o.data.transform(o.matrix_world)
@@ -234,6 +240,47 @@ def sherman_wreck():
     return assemble({"Wreck": objects}, {}, {}, to_game)
 
 
+def m1a2():
+    """Abrams M1A2. Original: frente a −Y, derecha a −X; ya viene separado en piezas. La motriz va atrás y la tensora adelante."""
+    groups = {}
+    wheels = {"L": [], "R": []}
+    for o in load():
+        co = coords(o)
+        lo, hi = co.min(0), co.max(0)
+        c = (lo + hi) / 2
+        side = "R" if c[0] < 0 else "L"
+        size = hi - lo
+        name = o.name.split(".")[0]
+        if name == "КОРПУС":  # casco
+            key = "Hull"
+        elif name in ("БАШНЯ", "трос"):  # torreta y cable de remolque, que cuelga de ella
+            key = "Turret"
+        elif name == "СТВОЛ":  # cañón
+            key = "Gun"
+        elif name == "Куб":
+            key = f"Sprocket_{side}"
+        elif size[1] > 1.5:
+            key = f"Track_{side}"
+        else:
+            wheels[side].append((c[1], o))
+            continue
+        groups.setdefault(key, []).append(o)
+    for side, found in wheels.items():
+        for i, (_, o) in enumerate(sorted(found, key=lambda wheel: wheel[0])):
+            groups[f"Idler_{side}" if i == 0 else f"Wheel_{side}{i - 1}"] = [o]
+
+    hull = coords(groups["Hull"][0])
+    tracks = np.concatenate([coords(groups[k][0]) for k in ("Track_L", "Track_R")])
+    # Con esta escala el largo (7,92 m) y el ancho (3,66 m) reales quedan a 1 % cada uno: el modelo es apenas más ancho.
+    s = 3.07
+    size = (hull.max(0) - hull.min(0)) * s
+    middle_y = (hull[:, 1].max() + hull[:, 1].min()) / 2
+    print("ESCALA", s, "casco", size, "ancho orugas", (tracks[:, 0].max() - tracks[:, 0].min()) * s)
+    to_game = Matrix(((-s, 0, 0, 0), (0, -s, 0, middle_y * s), (0, 0, s, -tracks[:, 2].min() * s), (0, 0, 0, 1)))
+    pivots = {"Turret": (0.0, 0.285, 0.53), "Gun": (-0.022, -0.20, 0.691)}
+    return assemble(groups, pivots, {"Gun": "Turret"}, to_game)
+
+
 def bake(objects):
     """Hornea por material: posición, normal y oclusión en espacio de tanque."""
     os.makedirs(BAKE_DIR, exist_ok=True)
@@ -297,8 +344,8 @@ def split_track(track, variants=4):
     size = max(n for n, times in count.items() if times > 40)
     anchors = []
     for center in (c.mean(0) for _, c in pieces if len(c) == size):
-        # El Sherman original trae un eslabón repetido encima de otro.
-        if all(np.linalg.norm(center - other) > 0.03 for other in anchors):
+        # El Sherman y el Abrams originales traen un eslabón repetido encima de otro.
+        if all(np.linalg.norm(center - other) > 0.06 for other in anchors):
             anchors.append(center)
     # Orden a lo largo del recorrido, por vecino más cercano, desde abajo y al medio.
     start = min(range(len(anchors)), key=lambda i: abs(anchors[i][1]) + 10 * anchors[i][2])
@@ -351,7 +398,7 @@ def split_track(track, variants=4):
         link.matrix_world = frame(i)
 
 
-parts = {"panzer_ii": panzer_ii, "sherman": sherman, "sherman_wreck": sherman_wreck}[NAME]()
+parts = {"panzer_ii": panzer_ii, "sherman": sherman, "sherman_wreck": sherman_wreck, "m1a2": m1a2}[NAME]()
 for name, o in sorted(parts.items()):
     o.data.calc_loop_triangles()
     print("PIEZA", name, len(o.data.loop_triangles), [round(v, 2) for v in o.matrix_world.translation], [round(v, 2) for v in o.dimensions])

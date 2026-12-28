@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub enum Model {
     PanzerII,
     Sherman,
+    Abrams,
 }
 
 /// Datos de un tanque para el editor, leídos de `assets/data/units.ron`.
@@ -43,7 +44,7 @@ pub struct Load {
 }
 
 impl Model {
-    pub const ALL: [Self; 2] = [Self::PanzerII, Self::Sherman];
+    pub const ALL: [Self; 3] = [Self::PanzerII, Self::Sherman, Self::Abrams];
 
     pub fn sheet(self) -> &'static Sheet {
         static SHEETS: OnceLock<BTreeMap<Model, Sheet>> = OnceLock::new();

@@ -287,7 +287,7 @@ pub fn fly(
                 }
                 impact.target = Some(contact.body);
                 impact.report = Some(report);
-            } else if projectile.kind != Kind::Explosive && projectile.bounces < 3 {
+            } else if !projectile.kind.explodes() && projectile.bounces < 3 {
                 impact.ricochet = ricochet(velocity, contact.normal, contact.surface, dice.ball());
             }
         }

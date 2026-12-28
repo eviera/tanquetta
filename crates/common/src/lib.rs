@@ -63,7 +63,7 @@ impl Lang {
     }
 }
 
-const PARTS: [Pair; 42] = [
+const PARTS: [Pair; 48] = [
     ("exterior", "exterior"),
     ("front", "frente"),
     ("upper front", "frente superior"),
@@ -106,6 +106,12 @@ const PARTS: [Pair; 42] = [
     ("drivers' periscopes", "periscopios del conductor"),
     ("left track", "oruga izquierda"),
     ("right track", "oruga derecha"),
+    ("front side skirt", "faldón delantero"),
+    ("turret ammo", "munición de la torreta"),
+    ("hull ammo", "munición del casco"),
+    ("fuel cell", "tanque de combustible"),
+    ("gunner's sight", "mira del artillero"),
+    ("commander's viewer", "visor del comandante"),
 ];
 
 #[cfg(test)]
@@ -118,7 +124,7 @@ mod tests {
     #[test]
     fn every_part_of_the_tanks_is_translated() {
         let mut names: Vec<String> = vec!["exterior".into()];
-        for armor in [Armor::panzer_ii(), Armor::sherman()] {
+        for armor in [Armor::panzer_ii(), Armor::sherman(), Armor::m1a2()] {
             names.extend(armor.plates.iter().map(|plate| plate.name.clone()));
             names.extend(armor.components.iter().map(|component| component.name.clone()));
         }

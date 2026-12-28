@@ -15,7 +15,7 @@ impl Rng {
 }
 
 fn round(name: &str) -> ballistics::Round {
-    [Weapon::kwk_30(), Weapon::mg_34(), Weapon::m3_75mm(), Weapon::m1919a4()]
+    [Weapon::kwk_30(), Weapon::mg_34(), Weapon::m3_75mm(), Weapon::m1919a4(), Weapon::m256_120mm(), Weapon::m240()]
         .iter()
         .find_map(|weapon| weapon.round(name).cloned())
         .expect("munición")
@@ -330,4 +330,90 @@ fn the_75_mm_gun_does_what_history_says() {
     assert!(duel(&sherman, "M61", side, 1000.0).0 > 0.95 && duel(&sherman, "M61", side, 1000.0).1 <= 4);
     assert!(duel(&sherman, "M61", slope, 1000.0).0 < 0.2);
     assert!(duel(&sherman, "M48", side, 300.0).0 == 0.0 && duel(&sherman, "M48", side, 300.0).1 > 4);
+}
+
+/// Punto y dirección de cada chapa. El ángulo es el del modelo; `duel` tira horizontal, así que va todo como inclinación.
+const NOSE: (Part, DVec3, DVec3) = (Part::Hull, DVec3::new(0.3, 1.0, -3.7), DVec3::new(0.0, -0.81, -1.0));
+const GLACIS: (Part, DVec3, DVec3) = (Part::Hull, DVec3::new(0.3, 1.4, -2.8), DVec3::new(0.0, 0.99, -0.14));
+const CHEEK: (Part, DVec3, DVec3) = (Part::Turret, DVec3::new(0.9, 2.0, -2.0), DVec3::new(0.0, 0.87, -1.0));
+const FLANK: (Part, DVec3, DVec3) = (Part::Hull, DVec3::new(1.8, 1.0, 0.3), DVec3::X);
+const SKIRT: (Part, DVec3, DVec3) = (Part::Hull, DVec3::new(1.8, 1.0, -2.6), DVec3::X);
+
+/// El cañón del Abrams destruye a los otros dos de un tiro, desde donde sea.
+#[test]
+fn nothing_from_1943_stops_a_120_mm_gun() {
+    let panzer = (Part::Hull, DVec3::new(0.2, 1.1, -1.3), DVec3::new(0.0, 0.3, -1.0));
+    let sherman = (Part::Hull, DVec3::new(0.3, 1.5, -2.3), DVec3::new(0.0, 0.7, -0.7));
+    for (armor, front) in [(Armor::panzer_ii(), panzer), (Armor::sherman(), sherman)] {
+        for name in ["M829A1", "M830A1"] {
+            let (through, shots) = duel(&armor, name, front, 3000.0);
+            println!("{name} de frente a 3.000 m: perfora {:.0} %, {shots} tiros", 100.0 * through);
+            assert!(through > 0.99 && shots <= 2);
+        }
+    }
+}
+
+/// Lo que puede hacerle cada cañón al Abrams, y dónde.
+#[test]
+fn an_abrams_is_only_open_from_the_side_and_behind() {
+    let armor = Armor::m1a2();
+    let behind = (Part::Hull, DVec3::new(0.2, 1.1, 3.9), DVec3::Z);
+    let rate = |name, target, range| {
+        let (through, shots) = duel(&armor, name, target, range);
+        println!("{name} a {range} m: perfora {:.0} %, {shots} tiros", 100.0 * through);
+        through
+    };
+    for name in ["Pzgr. 40", "M61", "M72", "M48"] {
+        for target in [NOSE, GLACIS, CHEEK] {
+            assert_eq!(rate(name, target, 50.0), 0.0, "{name}: {:?}", target.1);
+        }
+    }
+    // De costado, adelante, el faldón también es compuesto.
+    assert!(rate("M61", SKIRT, 500.0) < 0.05);
+    // Lo que no perfora casi no lo gasta.
+    assert!(duel(&armor, "M61", CHEEK, 500.0).1 > 40);
+    // Un Sherman de cerca y de costado sí puede, y por atrás también. El Panzer II, de costado, solo a quemarropa.
+    assert!(rate("M61", FLANK, 100.0) > 0.9 && rate("M61", behind, 800.0) > 0.9);
+    assert!(rate("Pzgr. 40", FLANK, 250.0) < 0.05 && rate("Pzgr. 40", behind, 50.0) > 0.5);
+    // Entre dos Abrams, de frente a 2.000 m la flecha no entra en la torreta; de costado, siempre.
+    assert!(rate("M829A1", CHEEK, 2000.0) < 0.3 && rate("M829A1", FLANK, 2000.0) > 0.99);
+    // La carga hueca perfora igual de cerca que de lejos.
+    let flank = |range| rate("M830A1", FLANK, range);
+    assert!(flank(100.0) > 0.99 && flank(3500.0) > 0.99 && rate("M830A1", CHEEK, 100.0) == 0.0);
+    let jet = Penetrator::new(&round("M830A1"));
+    assert_eq!(jet.capacity(1400.0), jet.capacity(700.0));
+}
+
+/// Si le pegan a la munición, el fuego sale por los paneles: pierde los tiros, no la tripulación.
+#[test]
+fn an_abrams_vents_its_ammunition() {
+    let armor = Armor::m1a2();
+    let bustle = (Part::Turret, DVec3::new(1.4, 2.0, 1.25), DVec3::X);
+    for (name, range) in [("M72", 200.0), ("M829A1", 1000.0)] {
+        let penetrator = Penetrator::new(&round(name));
+        let (mut vented, mut exploded) = (0, 0);
+        for seed in 1..=200 {
+            let (mut rng, mut condition) = (Rng(seed * 7919), Condition::new(&armor));
+            let mut hit = hit(bustle.0, bustle.1, bustle.2, 0.0, speed(name, range));
+            hit.turret.pivot = DVec3::new(0.0, 1.498, -0.302);
+            let report = strike(&armor, &penetrator, &hit, &mut || rng.roll());
+            let events = condition.take(&armor, &report, &mut || rng.roll());
+            if events.contains(&Event::Venting) {
+                vented += 1;
+                // Desde el primer instante se nota: si no, el juego no sabría que está ardiendo.
+                assert!(condition.fate.is_none() && condition.can_drive(&armor) && condition.venting() > 0.0);
+                condition.burn(1.0, &mut || rng.roll());
+                assert!(condition.venting() > 0.9);
+                condition.burn(10.0, &mut || rng.roll());
+                assert_eq!(condition.venting(), 0.0);
+            }
+            while condition.fate.is_none() {
+                let report = strike(&armor, &penetrator, &hit, &mut || rng.roll());
+                condition.take(&armor, &report, &mut || rng.roll());
+            }
+            exploded += (condition.fate == Some(Fate::Explosion)) as usize;
+        }
+        println!("{name}: {vented} de 200 ardieron por los paneles, {exploded} explotaron");
+        assert!(vented > 60 && exploded == 0);
+    }
 }

@@ -2,7 +2,8 @@
 //!
 //! El jugador pide una velocidad y un giro, y el conductor lleva cada oruga hasta ahí de a poco, con la fuerza que dan
 //! el motor y los frenos. Se dobla como en los tanques de la época: la oruga de adentro se frena y la de afuera empuja;
-//! parado, gira sobre la oruga frenada. No hay giro con las orugas en sentidos opuestos: el Panzer II no podía.
+//! parado, gira sobre la oruga frenada. El Abrams, además, gira en el lugar, con una oruga para cada lado (`pivots`): los de la
+//! época no podían.
 //!
 //! Los cambios de marcha no cortan el empuje: simulados con corte, cada uno sacudía el tanque y se volvía incómodo de
 //! manejar. La marcha y las vueltas del motor se calculan igual, para los indicadores y el sonido.
@@ -91,7 +92,7 @@ impl Drivetrain {
         let max_power = spec.engine.full_torque(spec.engine.max_rpm) * spec.engine.max_rpm * TAU / 60.0;
         let first = Self::gear_speed(spec, 1);
         // Entre marcha y marcha el motor no siempre está en su mejor régimen: rinde un poco menos que el máximo.
-        max_power * spec.gearbox.efficiency * 0.9 / speed.abs().max(first)
+        max_power * spec.gearbox.efficiency * 0.9 / speed.abs().max(first / spec.gearbox.converter)
     }
 
     pub fn update(&mut self, spec: &TankSpec, driver: &Driver, motion: &Motion, dt: f32) -> TrackDrive {
@@ -135,7 +136,7 @@ impl Drivetrain {
         let direction = if backing { -1.0 } else { 1.0 };
         let half_tread = spec.track.center_x;
         // Parado, girar sobre la oruga frenada mueve el centro del tanque.
-        let center = self.cruise.abs().max(self.turn.abs() * half_tread) * direction;
+        let center = if handling.pivots { self.cruise } else { self.cruise.abs().max(self.turn.abs() * half_tread) * direction };
         let speed = (motion.tracks[0] + motion.tracks[1]) / 2.0;
         let limit = Self::pull(spec, speed);
         let gap = center - speed;
@@ -146,7 +147,8 @@ impl Drivetrain {
         let push = (gap * gain + self.effort + launch.clamp(-limit, limit)).clamp(-2.0 * spec.brake_force, limit);
 
         // Fuerza de una oruga contra la otra. Tiene por tope el agarre: más que eso solo las haría patinar.
-        let grip = spec.mass * GRAVITY * 0.5;
+        // Para girar en el lugar hay que barrer la arena con las dos: hace falta casi todo.
+        let grip = spec.mass * GRAVITY * if handling.pivots { 0.7 } else { 0.5 };
         let yaw_gap = self.turn - motion.yaw_rate;
         let yaw_gain = spec.yaw_inertia() * 4.0 / half_tread;
         self.twist = (self.twist + yaw_gap * yaw_gain * 3.0 * dt).clamp(-grip, grip);
@@ -156,21 +158,34 @@ impl Drivetrain {
         }
         let twist = (yaw_gap * yaw_gain + self.twist).clamp(-grip, grip);
         let mut force = [(push + twist) / 2.0, (push - twist) / 2.0];
+        // Para dónde va cada oruga. Al girar en el lugar, una para cada lado.
+        let spin = self.turn * half_tread;
+        let ways =
+            [spin, -spin].map(|own| if spec.handling.pivots && spin.abs() > center.abs() { own.signum() } else { direction });
+        // Las cajas que giran en el lugar no pierden en el freno lo que retienen de la oruga de adentro: se lo pasan a la de afuera.
+        let passed_on = |force: [f32; 2], side: usize| {
+            let kept = if handling.pivots { (-force[1 - side] * ways[1 - side]).max(0.0) } else { 0.0 };
+            kept * (motion.tracks[1 - side].abs() / motion.tracks[side].abs().max(1.0)).min(1.0)
+        };
         // Si a la de afuera no le alcanza el motor, dobla igual: frena más la de adentro y pierde velocidad.
         for side in 0..2 {
-            let excess = (force[side] * direction - Self::pull(spec, motion.tracks[side])).max(0.0) * direction;
+            let excess =
+                (force[side] * ways[side] - Self::pull(spec, motion.tracks[side]) - passed_on(force, side)).max(0.0) * ways[side];
             force[side] -= excess;
-            force[1 - side] -= excess;
+            if ways[0] == ways[1] {
+                force[1 - side] -= excess;
+            }
         }
 
         // Lo que va a favor de la marcha lo pone el motor, con su potencia repartida; lo que va en contra, el freno.
         let mut drive = TrackDrive::default();
-        let along = force.map(|force| (force * direction).max(0.0));
+        let along = [0, 1].map(|side| (force[side] * ways[side]).max(0.0));
         let faster = motion.tracks[0].abs().max(motion.tracks[1].abs());
-        let share = (Self::pull(spec, faster) / (along[0] + along[1]).max(1.0)).min(1.0);
+        let spare = passed_on(force, 0) + passed_on(force, 1);
+        let share = ((Self::pull(spec, faster) + spare) / (along[0] + along[1]).max(1.0)).min(1.0);
         for side in 0..2 {
-            drive.force[side] = along[side] * direction * share;
-            drive.brake[side] = (-force[side] * direction).clamp(0.0, spec.brake_force);
+            drive.force[side] = along[side] * ways[side] * share;
+            drive.brake[side] = (-force[side] * ways[side]).clamp(0.0, spec.brake_force);
         }
         self.shift(spec, motion, dt);
         drive

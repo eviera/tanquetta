@@ -1,0 +1,87 @@
+// Abrams M1A2. Mismas unidades y ejes que panzer_ii_c.ron.
+//
+// Fuentes:
+//   [1] https://afvdatabase.com/usa/m1abrams.html (63,1 t; 1.232 CV netos a 3.000 rpm y su par; transmisión de 4 marchas adelante y 2
+//       atrás; torreta 40°/s y cañón 25°/s, de −10° a +20°; suspensión y oruga; gira en el lugar)
+//   [2] https://www.globalsecurity.org/military/systems/ground/m1-specs.htm (42 mph en ruta, 30 mph a campo traviesa, de 0 a 20 mph en
+//       7 s)
+//   [3] https://www.steelbeasts.com/topic/12526-tis-fov-in-wide-and-narrow-view/ (campo de la mira en 3 y en 10 aumentos; es un foro,
+//       no un manual)
+//   Medidas y posiciones de las ruedas: tomadas del modelo 3D, que coincide con las reales a 1 %.
+(
+    name: "Abrams M1A2",
+    mass: 63100, // [1]
+    center_of_mass: (1.10, 0.0), // ESTIMADO
+    inertia_box: (3.2, 2.0, 7.0), // ESTIMADO
+    track: (
+        center_x: 1.415,
+        width: 0.635, // [1]
+        link_pitch: 0.194, // [1]
+        chevron: 0.0, // tacos de goma rectos
+        contact_length: 4.575, // [1]
+        mass: 3000, // ESTIMADO
+        // ESTIMADO: con bujes de goma y ruedas grandes pierde menos. Elegido para que llegue a la velocidad de [2] a campo traviesa.
+        drag: 0.6,
+        // Promedio de los dos lados: las barras de torsión los dejan corridos unos 20 cm.
+        wheels_z: [-2.125, -1.26, -0.545, 0.17, 0.885, 1.61, 2.355],
+        wheel_radius: 0.40,
+        // Al revés que en los otros dos tanques: la motriz va atrás y la tensora adelante.
+        sprocket: (0.86, 3.06, 0.42, 0.33),
+        idler: (0.84, -3.15, 0.40, 0.32),
+    ),
+    suspension: (static_deflection: 0.11, bump_travel: 0.22, damping_ratio: 0.42), // ESTIMADO
+    engine: (
+        // Turbina AGT1500. El par es máximo casi parada; los extremos son de [1], el punto del medio es ESTIMADO.
+        torque: [(1000, 5150), (2000, 4000), (3000, 2920)],
+        idle_rpm: 900, // ESTIMADO
+        max_rpm: 3000,
+        // La rejilla de atrás, a todo lo ancho.
+        exhaust: [(at: (-0.45, 1.15, 3.98), toward: (0.0, 0.15, 1.0)), (at: (0.45, 1.15, 3.98), toward: (0.0, 0.15, 1.0))],
+    ),
+    gearbox: (
+        forward: [16.0, 30.0, 47.0, 67.6], // la máxima es de [2]; el escalonamiento, ESTIMADO
+        reverse: 30.0, // ESTIMADO
+        efficiency: 0.80,
+        // ESTIMADO: lo que hace falta para subir la pendiente máxima de la ficha, 60 % [1].
+        converter: 2.4,
+    ),
+    brake_force: 230000, // ESTIMADO
+    camera: (2.9, 15.0),
+    // En m/s², grados/s y grados/s². Todo ESTIMADO, salvo lo que se aclara.
+    handling: (
+        top_speed: 48, // a campo traviesa [2]
+        acceleration: 1.5, // para llegar a 32 km/h en unos 7 s [2]
+        coasting: 1.1,
+        braking: 4.5,
+        max_yaw_rate: 38,
+        yaw_acceleration: 90,
+        max_lateral_acceleration: 3.0,
+        pivots: true, // [1]
+    ),
+    turret: (
+        pivot: (0.0, 1.498, -0.302),
+        traverse_speed: 40, // [1]
+        elevation_speed: 25, // [1]
+        // En este no es una ayuda de juego: el cañón está estabilizado en los dos ejes [1].
+        holds_aim: true,
+        elevation: (-10.0, 20.0), // [1]
+        shape: (x: (-1.55, 1.55), profile: [(0.04, -1.50), (0.35, -2.00), (0.85, -1.10), (0.92, 0.80), (0.90, 2.10), (0.35, 2.20), (0.04, 0.90)]),
+        gun_pivot: (0.068, 0.494, -1.489),
+        barrel: (0.0, 3.99, 0.09),
+        // A la derecha del cañón, en el mantelete. Posición tomada del modelo.
+        coaxial: Some((0.24, 0.08, -1.10)),
+        // Mira principal del artillero, en el techo. Campo en 10 aumentos y en 3 [3].
+        sight: Some((position: (0.767, 0.43, 0.75), field: 6.5, wide: Some(16.5), max_range: 4000, reticle: Laser)),
+    ),
+    hull: [
+        (x: (-1.05, 1.05), profile: [(0.45, -2.90), (0.95, -3.75), (1.20, -3.75), (1.20, 3.70), (0.80, 3.60), (0.45, 3.00)]),
+        (x: (-1.80, 1.80), profile: [(1.20, -3.88), (1.28, -3.70), (1.48, -2.30), (1.50, 3.80), (1.20, 3.80)]),
+        // Tapa del motor, más alta que el resto.
+        (x: (-1.75, 1.75), profile: [(1.45, 1.20), (1.50, 1.20), (1.70, 1.70), (1.70, 3.75), (1.45, 3.75)]),
+    ],
+    // Orugas, un poco más chicas que las reales y sin rozamiento: el agarre lo resuelve la suspensión y esto es el tope.
+    tracks: [
+        (x: (-1.72, -1.12), profile: [(0.18, -2.00), (0.18, 2.30), (0.55, 3.22), (0.86, 3.38), (1.18, 3.10), (1.20, -3.00), (0.85, -3.45), (0.52, -3.18)]),
+        (x: (1.12, 1.72), profile: [(0.18, -2.00), (0.18, 2.30), (0.55, 3.22), (0.86, 3.38), (1.18, 3.10), (1.20, -3.00), (0.85, -3.45), (0.52, -3.18)]),
+    ],
+)

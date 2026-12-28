@@ -89,7 +89,8 @@ fn raise_dust(
             }
             let rate = (speed.abs() + 1.6 * scrape) / SPACING * dt * count * particles.density;
             // La cola de la oruga, según para dónde va.
-            let tail = if speed >= 0.0 { track.idler.1 } else { track.sprocket.1 };
+            let [front, rear] = spec.track_ends();
+            let tail = if speed >= 0.0 { rear.1 } else { front.1 };
             for _ in 0..due(&mut plume.dust[side], rate) {
                 // Sobre todo atrás, y algo a lo largo de toda la oruga.
                 let z = if dice.range(0.0, 1.0) < 0.6 { tail } else { dice.range(-0.5, 0.5) * track.contact_length };
