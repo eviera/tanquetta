@@ -1,0 +1,30 @@
+// Ametralladora coaxial Browning M1919A4 de 7,62 mm del Sherman. Unidades SI salvo donde se aclara.
+//
+// Fuentes:
+//   [1] https://man.fas.org/dod-101/sys/land/m1919.htm (400 a 550 tiros por minuto)
+//   [2] https://en.wikipedia.org/wiki/.30-06_Springfield (bala M2 AP: 163 a 168 granos, 830 m/s; pedido de 1939: 0,42 pulgadas de
+//       acero a 100 yardas)
+//   [3] https://afvdatabase.com/usa/m4sherman.html (4.750 cartuchos entre las dos ametralladoras de este calibre)
+(
+    name: "M1919A4",
+    fire_rate: 500, // [1]
+    magazine: 250, // cajas de 250, https://www.lonesentry.com/blog/?p=9265
+    reload: 7.0, // ESTIMADO
+    tracer_every: 2, // ESTIMADO, igual que la MG 34: con menos parece que tira más lento
+    dispersion: 0.9, // milirradianes. ESTIMADO
+    rounds: [
+        (
+            name: "M2 AP",
+            kind: Solid,
+            mass: 0.0108, // [2]
+            caliber: 0.00782,
+            muzzle_velocity: 830, // [2]
+            form_factor: 0.52, // ESTIMADO, igual que la SmK
+            penetration: [(91, 10.7)], // [2]; ahí es de frente y acá cuenta como a 30°, igual que en las demás balas de fusil
+            explosive: 0,
+            tracer_range: Some(900), // ESTIMADO
+            self_destruct: None,
+            magazines: 19, // [3]
+        ),
+    ],
+)

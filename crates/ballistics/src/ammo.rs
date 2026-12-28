@@ -62,6 +62,16 @@ impl Weapon {
         parse("mg_34.ron", include_str!("../../../assets/data/ammo/mg_34.ron"))
     }
 
+    /// Cañón de 75 mm del Sherman.
+    pub fn m3_75mm() -> Self {
+        parse("m3_75mm.ron", include_str!("../../../assets/data/ammo/m3_75mm.ron"))
+    }
+
+    /// Ametralladora coaxial del Sherman.
+    pub fn m1919a4() -> Self {
+        parse("m1919a4.ron", include_str!("../../../assets/data/ammo/m1919a4.ron"))
+    }
+
     pub fn round(&self, name: &str) -> Option<&Round> {
         self.rounds.iter().find(|round| round.name == name)
     }

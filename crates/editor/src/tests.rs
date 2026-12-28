@@ -5,7 +5,7 @@ use eframe::egui::{
     Context, CursorGrab, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2,
     ViewportCommand, pos2, vec2,
 };
-use map::{Map, Motion, SIZE, Who};
+use map::{Map, Model, Motion, SIZE, Who};
 
 use crate::{
     canvas::handle,
@@ -103,6 +103,28 @@ fn enemies_are_placed_facing_the_player_or_the_drag() {
 
     bench.key(Key::Escape, Modifiers::NONE);
     assert_eq!(bench.editor.tool, Tool::Select);
+}
+
+/// Con el mismo tanque de los dos lados no se confunden, y los enemigos nuevos son del modelo elegido.
+#[test]
+fn the_player_and_the_enemies_can_be_any_tank() {
+    let mut bench = Bench::new();
+    bench.editor.map.player.change_model(Model::Sherman);
+    bench.key(Key::E, Modifiers::NONE);
+    let spot = bench.at(-500.0, 0.0);
+    bench.click(spot, PointerButton::Primary);
+    bench.editor.enemy = Model::PanzerII;
+    let spot = bench.at(-500.0, 300.0);
+    bench.click(spot, PointerButton::Primary);
+    let models: Vec<Model> = bench.editor.map.enemies.iter().map(|unit| unit.model).collect();
+    assert_eq!(models, [Model::Sherman, Model::Sherman, Model::PanzerII]);
+    assert_eq!(bench.editor.map.player.at, (0.0, 0.0), "el jugador no se movió");
+    assert_eq!(bench.editor.name_of(Who::Player), "Sherman (you)");
+    bench.key(Key::P, Modifiers::NONE);
+    let spot = bench.at(100.0, 100.0);
+    bench.click(spot, PointerButton::Primary);
+    assert_eq!(bench.editor.map.enemies.len(), 3);
+    assert!((Vec2::from(bench.editor.map.player.at) - vec2(100.0, 100.0)).length() < 2.0);
 }
 
 #[test]

@@ -1,8 +1,13 @@
-//! Mira TZF 4: lo que ve el artillero por el tubo, fijo al cañón.
+//! Las miras: lo que ve el artillero por el tubo, fijo al cañón.
 //!
-//! La imagen acompaña al arma, así que se mueve a la velocidad de la manivela. El jugador lleva el triángulo al blanco y
-//! pone la distancia: al aumentarla el triángulo baja y el cañón sube lo que dice la tabla de tiro. Como la mira está a un
-//! costado del cañón y apunta paralela a él, de cerca el tiro pega un poco corrido, igual que en la real.
+//! La imagen acompaña al arma, así que se mueve a la velocidad de la torreta. Hay dos clases:
+//!
+//! - **De disco** (`Reticle::Dial`, la TZF 4 del Panzer II). El jugador lleva el triángulo al blanco y pone la distancia: al
+//!   aumentarla el triángulo baja y el cañón sube lo que dice la tabla de tiro.
+//! - **De rayas** (`Reticle::Lines`, el telescopio del Sherman). No hay nada que girar: la cruz es el eje del cañón y debajo hay una
+//!   raya cada 400 yardas. El jugador levanta el cañón hasta que la raya de la distancia queda sobre el blanco.
+//!
+//! Como la mira está a un costado del cañón y apunta paralela a él, de cerca el tiro pega un poco corrido, igual que en la real.
 
 use std::f32::consts::FRAC_PI_4;
 
@@ -16,7 +21,7 @@ use crate::{
     lang::Lang,
     vehicle::{
         Tank, Turret,
-        spec::SightSpec,
+        spec::{Reticle, SightSpec},
         turret::{angle_difference, gun_pose, wrap_angle},
     },
     weapons::Armament,
@@ -39,7 +44,7 @@ const SWEEP: f32 = 150.0;
 #[derive(Resource)]
 pub struct Sight {
     pub active: bool,
-    /// Distancia puesta, en metros.
+    /// Distancia puesta, en metros. En las miras de rayas, la que se estimó al entrar.
     pub range: f32,
     /// Hacia dónde se quiere llevar el triángulo, en el mundo y en radianes.
     yaw: f32,
@@ -105,14 +110,26 @@ pub fn toggle(
         (sight.yaw, sight.pitch) = angles(target);
         sight.slope = hull_slope(place.rotation, sight.yaw);
         sight.range = ((target.length() / STEP).round() * STEP).clamp(STEP, spec.max_range);
+        if spec.reticle == Reticle::Lines {
+            // El cañón no se mueve: ya estaba levantado para esa distancia, y ahora lo que manda es su eje.
+            sight.pitch += elevation(&armament, target.length());
+        }
     } else {
         armament.sight = None;
         *follow = Follow::default();
-        orbit_towards(&mut orbit, place.translation, eye.translation + direction(sight.yaw, sight.pitch) * sight.range);
+        let drop = if spec.reticle == Reticle::Lines { elevation(&armament, sight.range) } else { 0.0 };
+        let focus = place.translation + Vec3::Y * tank.0.camera.0;
+        orbit_towards(&mut orbit, focus, eye.translation + direction(sight.yaw, sight.pitch - drop) * sight.range);
         if let Some(mut projection) = projection {
             sight.leave(&mut projection);
         }
     }
+}
+
+/// Cuánto hay que levantar el arma elegida para una distancia, en radianes.
+fn elevation(armament: &Armament, range: f32) -> f32 {
+    let table = armament.active().table();
+    table.at((range as f64).min(table.max_range())).map_or(0.0, |solution| solution.elevation as f32)
 }
 
 /// Mueve el arma según el jugador y pone la cámara en el ocular.
@@ -134,9 +151,18 @@ pub fn look_through(
     let Some((eye, spec)) = lens(tank, &turret.between_steps(fixed.overstep_fraction()), *place) else { return };
     let ease = |rate: f32| 1.0 - (-dt * rate).exp();
 
-    sight.range = (sight.range + input.range as f32 * STEP).clamp(0.0, spec.max_range);
-    armament.sight = Some(sight.range as f64);
-    let raised = armament.active().table().at(sight.range as f64).map_or(0.0, |solution| solution.elevation as f32);
+    let raised = match spec.reticle {
+        Reticle::Dial => {
+            sight.range = (sight.range + input.range as f32 * STEP).clamp(0.0, spec.max_range);
+            armament.sight = Some(sight.range as f64);
+            elevation(&armament, sight.range)
+        }
+        // Se apunta con el eje del cañón: la caída la corrige el jugador con las rayas.
+        Reticle::Lines => {
+            armament.sight = Some(0.0);
+            0.0
+        }
+    };
     sight.drop += (raised - sight.drop) * ease(14.0);
     // Las dos escalas están en el mismo disco, una enfrente de la otra.
     let dial = SWEEP * sight.range / spec.max_range + if armament.on_coaxial() { 180.0 } else { 0.0 };
@@ -210,18 +236,20 @@ enum Glass {
     Plate,
     Marks,
     Pointer,
+    /// Retícula de rayas: abarca todo el campo.
+    Lines,
     Reading,
 }
 
 #[derive(Component)]
-struct Reticle;
+struct ReticleImage;
 
 fn spawn_reticle(mut commands: Commands, assets: Res<AssetServer>) {
     let free = Node { position_type: PositionType::Absolute, ..default() };
     let image = |file: &str| ImageNode::new(assets.load(format!("textures/hud/sight_{file}.png")));
     commands
         .spawn((
-            Reticle,
+            ReticleImage,
             Node { width: percent(100), height: percent(100), overflow: Overflow::clip(), ..free.clone() },
             // Detrás de los demás indicadores.
             GlobalZIndex(-1),
@@ -230,6 +258,7 @@ fn spawn_reticle(mut commands: Commands, assets: Res<AssetServer>) {
         .with_children(|glass| {
             glass.spawn((Glass::Plate, image("plate"), free.clone()));
             glass.spawn((Glass::Marks, image("marks"), free.clone()));
+            glass.spawn((Glass::Lines, image("lines"), free.clone()));
             // El contorno, enorme, tapa todo lo que queda fuera del tubo.
             glass.spawn((Glass::Tube, image("tube"), free.clone(), Outline::new(px(4000), px(-1), Color::srgb_u8(4, 5, 3))));
             glass.spawn((Glass::Pointer, image("pointer"), free.clone()));
@@ -248,7 +277,7 @@ fn draw_reticle(
     lang: Res<Lang>,
     player: Query<&Tank, With<Player>>,
     camera: Single<&Camera, With<Orbit>>,
-    mut reticle: Single<&mut Visibility, With<Reticle>>,
+    mut reticle: Single<&mut Visibility, With<ReticleImage>>,
     mut parts: Query<(&Glass, &mut Node, &mut UiTransform, Option<&mut Text>)>,
 ) {
     **reticle = if sight.active { Visibility::Inherited } else { Visibility::Hidden };
@@ -259,8 +288,14 @@ fn draw_reticle(
     let scale = center.y / half_height(spec, screen);
     let marks = scale * (MARKS_SPAN * std::f32::consts::TAU / 6400.0).tan();
     for (part, mut node, mut turn, text) in &mut parts {
+        let own = match part {
+            Glass::Plate | Glass::Marks | Glass::Pointer => spec.reticle == Reticle::Dial,
+            Glass::Lines => spec.reticle == Reticle::Lines,
+            Glass::Tube | Glass::Reading => true,
+        };
+        node.display = if own { Display::Flex } else { Display::None };
         let (middle, size) = match part {
-            Glass::Tube => (center, Vec2::splat(side)),
+            Glass::Tube | Glass::Lines => (center, Vec2::splat(side)),
             Glass::Plate => {
                 turn.rotation = Rot2::degrees(-sight.dial);
                 (center, Vec2::splat(side))
@@ -269,7 +304,14 @@ fn draw_reticle(
             Glass::Pointer => (center - Vec2::Y * side * 0.45, Vec2::new(side * 0.024, side * 0.09)),
             Glass::Reading => {
                 if let Some(mut text) = text {
-                    text.set_if_neq(Text(format!("{}\n{:.0} m", lang.of(("Range", "Distancia")), sight.range)));
+                    text.set_if_neq(Text(match spec.reticle {
+                        Reticle::Dial => format!("{}\n{:.0} m", lang.of(("Range", "Distancia")), sight.range),
+                        // La escala está en cientos de yardas.
+                        Reticle::Lines => {
+                            let (label, yards) = lang.of((("Estimated range", "yd"), ("Distancia estimada", "yardas")));
+                            format!("{label}\n{:.0} {yards}\n{:.0} m", (sight.range / 0.9144 / STEP).round() * STEP, sight.range)
+                        }
+                    }));
                 }
                 (node.left, node.top) = (px(24), px(center.y - 20.0));
                 continue;

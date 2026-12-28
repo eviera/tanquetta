@@ -48,6 +48,7 @@
     ),
     // Fuerza máxima de frenado por oruga, en newtons. ESTIMADO: unos 6 m/s² de frenada.
     brake_force: 26000,
+    camera: (2.1, 10.0),
     // Cómo maneja el conductor: en m/s², grados/s y grados/s². Todo ESTIMADO, elegido para que sea fluido.
     handling: (
         top_speed: 27, // km/h en arena; los 40 son en ruta
@@ -74,7 +75,7 @@
         // Boca de la MG 34, respecto del mismo eje.
         coaxial: Some((0.326, -0.03, -0.53)),
         // TZF 4: 2,5 aumentos, campo de 25° y escala hasta 1200 m en la versión tardía [5]. Posición tomada del modelo.
-        sight: Some((position: (0.05, 0.03, -0.32), field: 25, max_range: 1200)),
+        sight: Some((position: (0.05, 0.03, -0.32), field: 25, max_range: 1200, reticle: Dial)),
     ),
 
     // Formas de choque del casco: prismas convexos con un perfil (y, z) y un ancho (desde x, hasta x).

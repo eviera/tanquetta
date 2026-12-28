@@ -156,7 +156,8 @@ fn paint(look: Look) -> Image {
 fn look(impact: &Impact) -> (Look, Vec2) {
     let caliber = impact.caliber;
     if impact.explosive > 0.0 && impact.report.as_ref().is_none_or(|report| report.verdict != Verdict::Penetrated) {
-        return (Look::Blast, Vec2::splat(0.34));
+        // Para los 6,2 g de explosivo de una de 2 cm.
+        return (Look::Blast, Vec2::splat(0.34 * (impact.explosive / 6.2).cbrt().min(3.0)));
     }
     match impact.report.as_ref().map(|report| report.verdict) {
         Some(Verdict::Penetrated) => (Look::Hole, Vec2::splat(caliber * 3.1)),

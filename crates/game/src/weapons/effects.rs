@@ -68,9 +68,12 @@ fn emit(
             Surface::Air => {}
         }
         if impact.explosive > 0.0 {
-            particles.glow.push(flash(impact.point + impact.normal * 0.15, 1.1, 0.07, FLAME));
-            puffs(&mut particles, dice, impact.point, impact.normal * 2.0, 9, SOOT, 1.0, 0.6);
-            sparks(&mut particles, dice, impact, 16, 1.0);
+            // Respecto de los 6,2 g de explosivo de una de 2 cm: el radio crece con la raíz cúbica.
+            let size = (impact.explosive / 6.2).cbrt();
+            particles.glow.push(flash(impact.point + impact.normal * 0.15 * size, 1.1 * size, 0.07 * size.sqrt(), FLAME));
+            let count = (9.0 * size) as usize;
+            puffs(&mut particles, dice, impact.point, impact.normal * 2.0 * size.sqrt(), count, SOOT, size, 0.6);
+            sparks(&mut particles, dice, impact, (16.0 * size) as usize, size.sqrt());
         }
     }
 }
@@ -81,20 +84,23 @@ pub fn flash(position: Vec3, radius: f32, life: f32, color: Vec3) -> Particle {
 
 fn muzzle_blast(particles: &mut Particles, dice: &mut Dice, shot: &Fired) {
     let big = shot.caliber > 0.015;
-    let scale = if big { 1.0 } else { 0.4 };
+    // De un cañón de 2 cm para arriba, el fogonazo crece algo menos que el calibre.
+    let scale = if big { (shot.caliber / 0.02).powf(0.8) } else { 0.4 };
     for i in 0..3 {
         let reach = (0.10 + 0.22 * i as f32) * scale;
         let radius = (0.30 - 0.07 * i as f32) * scale * dice.range(0.8, 1.25);
-        let mut fire = flash(shot.muzzle + shot.direction * reach, radius, 0.035, FLAME);
+        let mut fire = flash(shot.muzzle + shot.direction * reach, radius, 0.035 * scale.max(1.0).sqrt(), FLAME);
         fire.velocity = shot.carrier;
         particles.glow.push(fire);
     }
-    let (count, alpha) = if big { (5, 0.30) } else { (1, 0.16) };
+    let (count, alpha) = if big { ((5.0 * scale) as usize, 0.30) } else { (1, 0.16) };
     for _ in 0..count {
         particles.smoke.push(Particle {
             position: shot.muzzle + shot.direction * dice.range(0.1, 0.5) * scale,
-            velocity: shot.carrier + shot.direction * dice.range(3.0, 11.0) * scale + dice.ball() * 1.2 * scale,
-            life: dice.range(0.7, 1.5),
+            velocity: shot.carrier
+                + shot.direction * dice.range(3.0, 11.0) * scale.max(1.0).sqrt() * scale.min(1.0)
+                + dice.ball() * 1.2 * scale,
+            life: dice.range(0.7, 1.5) * scale.max(1.0).sqrt(),
             size: (0.10 * scale, dice.range(0.45, 0.8) * scale),
             color: SMOKE * 1.3,
             alpha,

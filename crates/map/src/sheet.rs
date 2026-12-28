@@ -43,6 +43,8 @@ pub struct Load {
 }
 
 impl Model {
+    pub const ALL: [Self; 2] = [Self::PanzerII, Self::Sherman];
+
     pub fn sheet(self) -> &'static Sheet {
         static SHEETS: OnceLock<BTreeMap<Model, Sheet>> = OnceLock::new();
         let sheets = SHEETS.get_or_init(|| {

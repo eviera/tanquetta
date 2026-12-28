@@ -124,6 +124,22 @@ fn ammunition_never_exceeds_what_fits() {
     assert!(panzer.ammo.is_empty(), "la dotación normal no se guarda");
 }
 
+/// Se puede manejar cualquier tanque, contra cualquier otro, y el archivo lo recuerda.
+#[test]
+fn any_tank_can_be_driven_and_any_can_be_an_enemy() {
+    for own in Model::ALL {
+        let mut map = Map::new(3);
+        map.player.change_model(own);
+        map.enemies = Model::ALL.map(|model| Unit::new(model, Vec2::new(50.0, 80.0), 0.0)).into();
+        let text = ron::to_string(&map).unwrap();
+        assert_eq!(Map::parse(&text).unwrap(), map);
+    }
+    let mut unit = Unit::new(Model::PanzerII, Vec2::ZERO, 0.0);
+    unit.set_rounds(&Model::PanzerII.sheet().stowage[0], "Pzgr. 39", 20);
+    unit.change_model(Model::Sherman);
+    assert!(unit.ammo.is_empty() && unit.shells() == 90);
+}
+
 #[test]
 fn problems_are_pointed_out() {
     let demo = Map::demo();

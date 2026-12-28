@@ -38,10 +38,12 @@ impl Entry {
             Ok(map) => {
                 let task = match map.enemies.iter().filter(|unit| unit.counts()).count() {
                     0 => lang.of(("No enemies: free roam", "Sin enemigos: recorrido libre")).into(),
-                    1 => lang.of(("1 Sherman to destroy", "1 Sherman por destruir")).into(),
-                    n => lang.of((format!("{n} Shermans to destroy"), format!("{n} Sherman por destruir"))),
+                    1 => lang.of(("1 tank to destroy", "1 tanque por destruir")).into(),
+                    n => lang.of((format!("{n} tanks to destroy"), format!("{n} tanques por destruir"))),
                 };
-                format!("{task}  ·  {source}")
+                let own = &map.player.model.sheet().short;
+                let drive = lang.of((format!("you drive the {own}"), format!("manejás el {own}")));
+                format!("{task}  ·  {drive}  ·  {source}")
             }
             Err(error) => format!("{}: {}", lang.of(("Cannot be played", "No se puede jugar")), lang.read(error)),
         }
@@ -142,8 +144,8 @@ mod tests {
     #[test]
     fn maps_with_the_same_name_are_told_apart() {
         let entries = sample(&["Kasserine"]);
-        assert_eq!(entries[0].details(Lang::English), "4 Shermans to destroy  ·  the demo map");
-        assert_eq!(entries[1].details(Lang::Spanish), "Sin enemigos: recorrido libre  ·  Kasserine.ron");
+        assert_eq!(entries[0].details(Lang::English), "4 tanks to destroy  ·  you drive the Panzer II  ·  the demo map");
+        assert_eq!(entries[1].details(Lang::Spanish), "Sin enemigos: recorrido libre  ·  manejás el Panzer II  ·  Kasserine.ron");
         assert!(sample(&[""])[1].details(Lang::Spanish).starts_with("No se puede jugar"));
         // Los de verdad se leen todos.
         assert!(library().iter().all(|entry| entry.map.is_ok() && !entry.name().is_empty()));

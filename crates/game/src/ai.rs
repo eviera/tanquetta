@@ -1,4 +1,4 @@
-//! Conductor de los Sherman móviles: pasean por su zona sin reaccionar al jugador.
+//! Conductor de los tanques móviles: pasean por su zona sin reaccionar al jugador.
 //!
 //! Eligen al azar un punto de su zona al que se llegue derecho, sin rocas, cuestas fuertes ni otros tanques en el medio, van
 //! a una velocidad que cambia en cada tramo y a veces se detienen un rato. Manejan con los mismos pedidos que el jugador, así
@@ -205,6 +205,8 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
     use map::{Map, Motion};
 
+    use map::Model;
+
     use super::*;
     use crate::{
         physics::{GroundPlugin, PhysicsCorePlugin, TICK_RATE},
@@ -236,7 +238,7 @@ mod tests {
         let tank = spawn_body(&mut app.world_mut().commands(), Arc::new(TankSpec::sherman()), place, 0.0);
         app.world_mut().flush();
         let damage = Damage::new(Arc::new(Armor::sherman()));
-        app.world_mut().entity_mut(tank).insert((TankModel::Sherman, damage, Patrol::new(home, radius)));
+        app.world_mut().entity_mut(tank).insert((TankModel::new(Model::Sherman), damage, Patrol::new(home, radius)));
         tank
     }
 

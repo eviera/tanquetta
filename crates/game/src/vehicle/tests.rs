@@ -30,6 +30,10 @@ struct Track {
 impl Track {
     /// Pista inclinada `slope` grados: hacia −Z sube.
     fn new(slope: f32) -> Self {
+        Self::with(TankSpec::panzer_ii(), slope)
+    }
+
+    fn with(spec: TankSpec, slope: f32) -> Self {
         let mut app = headless();
         let tilt = Quat::from_rotation_x(slope.to_radians());
         app.world_mut().spawn((
@@ -44,7 +48,7 @@ impl Track {
         app.update();
         let mut commands = app.world_mut().commands();
         let start = Transform::from_translation(tilt * Vec3::Y * 0.05).with_rotation(tilt);
-        let tank = spawn_body(&mut commands, Arc::new(TankSpec::panzer_ii()), start, 0.0);
+        let tank = spawn_body(&mut commands, Arc::new(spec), start, 0.0);
         app.world_mut().flush();
         let mut track = Self { app, tank };
         track.drive(0.0, 0.0, 2.0);
@@ -431,7 +435,16 @@ const STICK_ROUTE: [(&str, Vec2, f32); 9] = [
 
 #[test]
 fn stick_ride_on_flat_ground() {
-    let mut track = Track::new(0.0);
+    flat_ride(TankSpec::panzer_ii());
+}
+
+#[test]
+fn stick_ride_on_flat_ground_in_a_sherman() {
+    flat_ride(TankSpec::sherman());
+}
+
+fn flat_ride(spec: TankSpec) {
+    let mut track = Track::with(spec, 0.0);
     for (name, stick, seconds) in STICK_ROUTE {
         let ride = ride(&mut track.app, track.tank, stick, seconds);
         println!("plano {name:>16}: {ride:.1?} rumbo {:.0}", track.heading());
@@ -442,6 +455,15 @@ fn stick_ride_on_flat_ground() {
 
 #[test]
 fn stick_ride_on_the_real_map() {
+    map_ride(TankSpec::panzer_ii());
+}
+
+#[test]
+fn stick_ride_on_the_real_map_in_a_sherman() {
+    map_ride(TankSpec::sherman());
+}
+
+fn map_ride(spec: TankSpec) {
     use crate::terrain::Terrain;
     let mut app = headless();
     app.insert_resource(Terrain::default()).add_plugins(crate::physics::GroundPlugin);
@@ -449,7 +471,7 @@ fn stick_ride_on_the_real_map() {
     app.cleanup();
     app.update();
     let place = app.world().resource::<Terrain>().resting_transform(0.0, 0.0, 14f32.to_radians(), 1.4);
-    let tank = spawn_body(&mut app.world_mut().commands(), Arc::new(TankSpec::panzer_ii()), place, 0.0);
+    let tank = spawn_body(&mut app.world_mut().commands(), Arc::new(spec), place, 0.0);
     app.world_mut().flush();
     ride(&mut app, tank, Vec2::ZERO, 2.0);
     for (name, stick, seconds) in STICK_ROUTE {
@@ -495,4 +517,26 @@ fn drawn_motion_is_even_between_frames() {
     let (low, high) = speeds.iter().fold((f32::MAX, f32::MIN), |(low, high), &v| (low.min(v), high.max(v)));
     println!("velocidad dibujada entre {low:.2} y {high:.2} m/s");
     assert!(high - low < 0.05 * high, "avanza a saltos");
+}
+
+/// El Sherman llega a su velocidad, frena, sube lo que sube uno real y no trepa lo imposible.
+#[test]
+fn a_sherman_drives_like_thirty_tonnes() {
+    let mut track = Track::with(TankSpec::sherman(), 0.0);
+    track.drive(1.0, 0.0, 4.0);
+    let early = track.speed();
+    track.drive(1.0, 0.0, 12.0);
+    let fast = track.speed();
+    println!("Sherman: {early:.1} km/h a los 4 s y {fast:.1} a los 16 s");
+    assert!((22.0..27.0).contains(&fast) && early < 0.8 * fast);
+    let start = track.position().z;
+    track.drive(-1.0, 0.0, 3.0);
+    println!("frena en {:.1} m", (track.position().z - start).abs());
+    assert!(track.speed() < 1.0);
+    for (slope, climbs) in [(15.0, true), (40.0, false)] {
+        let mut track = Track::with(TankSpec::sherman(), slope);
+        track.drive(1.0, 0.0, 10.0);
+        println!("cuesta de {slope}°: {:.1} km/h", track.speed());
+        assert_eq!(track.speed() > 3.0, climbs, "cuesta de {slope}°");
+    }
 }

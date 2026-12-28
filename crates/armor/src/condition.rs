@@ -74,8 +74,10 @@ impl Condition {
             Verdict::Penetrated => armor.wear.penetrated,
             Verdict::Burst => armor.wear.burst,
         };
-        // Una bala de fusil raya la pintura; no gasta un tanque en proporción a su energía.
-        self.integrity -= wear * (report.energy / TYPICAL).powf(1.6).min(3.0);
+        // Una bala de fusil raya la pintura; no gasta un tanque en proporción a su energía. De los calibres grandes tampoco se cuenta
+        // toda: la mayor parte se va en agujerear la chapa. ESTIMADO.
+        let force = report.energy / TYPICAL;
+        self.integrity -= wear * force.powf(1.6).min(3.0) * (force / 4.0).max(1.0).sqrt();
         let mut ending = None;
         for &(i, energy) in &report.damage {
             let component = &armor.components[i];

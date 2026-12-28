@@ -170,16 +170,15 @@ const NOTES: [(Topic, &[(Pair, Pair)]); 6] = [
         Topic::Fire,
         &[
             (("Left click or Space", "Clic izquierdo o Espacio"), ("fire what is selected", "disparar lo elegido")),
-            (same("F"), ("MG 34, without selecting it", "MG 34, sin elegirla")),
+            (same("F"), ("machine gun, without selecting it", "ametralladora, sin elegirla")),
         ],
     ),
     (
         Topic::Ammo,
         &[
-            (same("1"), ("Pzgr. 39, armor-piercing", "Pzgr. 39, perforante")),
-            (same("2"), ("Pzgr. 40, tungsten core", "Pzgr. 40, de tungsteno")),
-            (same("3"), ("Sprgr. 39, high-explosive", "Sprgr. 39, explosiva")),
-            (same("4"), same("MG 34")),
+            (same("1  2"), ("armor-piercing, both kinds", "perforantes, las dos clases")),
+            (same("3"), ("high-explosive", "explosiva")),
+            (same("4"), ("machine gun", "ametralladora")),
             (same("R"), ("reload", "recargar")),
         ],
     ),
@@ -187,7 +186,7 @@ const NOTES: [(Topic, &[(Pair, Pair)]); 6] = [
         Topic::Sight,
         &[
             (("Right click or Q", "Clic derecho o Q"), ("on and off", "entrar y salir")),
-            (("Wheel, or Z  X", "Rueda, o Z  X"), ("set the range", "poner la distancia")),
+            (("Wheel, or Z  X", "Rueda, o Z  X"), ("set the range (Panzer II)", "poner la distancia (Panzer II)")),
         ],
     ),
     (
@@ -236,7 +235,7 @@ const CALLOUTS: [Callout; 10] = [
     callout("pad_view", Trigger::Pad(GamepadButton::Select), Topic::Drive, false, -52.0, ("Set the tank upright", "Enderezar el tanque"), same("")),
     callout("pad_menu", Trigger::Pad(GamepadButton::Start), Topic::Game, true, -52.0, ("Pause", "Pausa"), ("hold: restart", "mantener: empezar de nuevo")),
     callout("pad_rt", Trigger::Pad(GamepadButton::RightTrigger2), Topic::Fire, true, 72.0, ("RT   Fire", "RT   Disparar"), ("whatever is selected", "lo que esté elegido")),
-    callout("pad_rb", Trigger::Pad(GamepadButton::RightTrigger), Topic::Fire, true, 194.0, ("RB   MG 34 machine gun", "RB   Ametralladora MG 34"), ("without selecting it", "sin tener que elegirla")),
+    callout("pad_rb", Trigger::Pad(GamepadButton::RightTrigger), Topic::Fire, true, 194.0, ("RB   Machine gun", "RB   Ametralladora"), ("without selecting it", "sin tener que elegirla")),
     callout("pad_x", Trigger::Pad(GamepadButton::West), Topic::Ammo, true, 560.0, ("Reload", "Recargar"), same("")),
     callout("pad_right_stick", Trigger::RightStick, Topic::View, true, 650.0, ("Camera and turret", "Cámara y torreta"), ("press it: camera back in place", "apretarlo: cámara a su lugar")),
 ];

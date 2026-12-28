@@ -2,6 +2,7 @@
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use map::Model;
 use serde::Deserialize;
 
 #[derive(Deserialize, Debug)]
@@ -17,6 +18,8 @@ pub struct TankSpec {
     pub engine: EngineSpec,
     pub gearbox: GearboxSpec,
     pub brake_force: f32,
+    /// Cámara del jugador: altura del punto que mira y distancia, en metros.
+    pub camera: (f32, f32),
     pub handling: HandlingSpec,
     pub turret: TurretSpec,
     pub hull: Vec<Prism>,
@@ -125,6 +128,17 @@ pub struct SightSpec {
     pub field: f32,
     /// Hasta dónde llega la escala, en metros.
     pub max_range: f32,
+    pub reticle: Reticle,
+}
+
+/// Cómo se le da la distancia a una mira.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reticle {
+    /// Se pone en un disco, que baja la marca con la que se apunta. Alemana, TZF 4.
+    Dial,
+    /// La retícula está fija y tiene una raya para cada distancia: se levanta el cañón hasta que la raya queda sobre el blanco.
+    /// Estadounidense, M55 y M70F.
+    Lines,
 }
 
 /// Prisma convexo: un perfil (y, z) extendido a lo ancho.
@@ -160,6 +174,13 @@ impl Soil {
 }
 
 impl TankSpec {
+    pub fn of(model: Model) -> Self {
+        match model {
+            Model::PanzerII => Self::panzer_ii(),
+            Model::Sherman => Self::sherman(),
+        }
+    }
+
     pub fn panzer_ii() -> Self {
         parse("panzer_ii_c.ron", include_str!("../../../../assets/data/tanks/panzer_ii_c.ron"))
     }

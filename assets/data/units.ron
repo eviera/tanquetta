@@ -4,7 +4,7 @@
 // Fuentes:
 //   [1] https://en.wikipedia.org/wiki/2_cm_KwK_30 y https://en.wikipedia.org/wiki/Panzer_II (dotación total)
 //   [2] https://afvdatabase.com/usa/m4sherman.html (dotación total del M4A1, producción temprana)
-//   El reparto entre municiones es ESTIMADO. El del Panzer II es el mismo de assets/data/ammo.
+//   El reparto entre municiones es ESTIMADO, y es el mismo de assets/data/ammo.
 {
     PanzerII: (
         name: "Panzer II Ausf. C",
@@ -28,10 +28,11 @@
         size: (5.84, 2.62), // [2]
         stowage: [
             (weapon: ("75 mm M3 gun", "Cañón de 75 mm M3"), capacity: 90, step: 1, loads: [ // [2]
-                (name: "M61", about: ("armor-piercing", "perforante"), count: 50),
-                (name: "M48", about: ("high-explosive", "explosiva"), count: 40),
+                (name: "M61", about: ("armor-piercing, capped", "perforante con capuchón"), count: 27),
+                (name: "M72", about: ("armor-piercing, solid", "perforante maciza"), count: 18),
+                (name: "M48", about: ("high-explosive", "explosiva"), count: 45),
             ]),
-            (weapon: (".30 cal. machine guns", "Ametralladoras de 7,62 mm"), capacity: 4750, step: 250, loads: [ // [2]
+            (weapon: ("M1919A4 machine gun", "Ametralladora M1919A4"), capacity: 4750, step: 250, loads: [ // [2]
                 (name: "M2 AP", about: ("armor-piercing", "perforante"), count: 4750),
             ]),
         ],

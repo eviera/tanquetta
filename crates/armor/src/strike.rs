@@ -5,8 +5,9 @@ use crate::{Armor, Kind, Mount, Part, Penetrator, Side, penetrator::slope_factor
 
 /// Energía de un gramo de explosivo, en joules.
 const EXPLOSIVE: f64 = 4600.0;
-/// Alcance de las esquirlas de una explosión de 2 cm contra lo que está afuera del blindaje, en metros.
-const BLAST: f64 = 0.55;
+/// Alcance de las esquirlas contra lo que está afuera del blindaje, en metros, para los 6,2 g de explosivo de una de 2 cm. Crece con la
+/// raíz cúbica de la carga.
+const BLAST: (f64, f64) = (0.55, 6.2);
 
 /// Dónde está la torreta: eje de giro y ángulo, positivo hacia la izquierda.
 #[derive(Clone, Copy, Debug)]
@@ -55,7 +56,7 @@ pub struct Report {
     pub angle: f64,
     /// Joules al llegar, con el explosivo.
     pub energy: f64,
-    /// Pegó en una oruga o una rueda.
+    /// Pegó en una oruga o una rueda, y no pasó de ahí.
     pub running_gear: bool,
     /// (pieza, joules recibidos)
     pub damage: Vec<(usize, f64)>,
@@ -84,27 +85,42 @@ pub fn strike(armor: &Armor, penetrator: &Penetrator, hit: &Hit, roll: &mut dyn 
     let (point, normal) = if turning { (on_turret(hit.point), spin * hit.normal) } else { (hit.point, hit.normal) };
 
     let plate = armor.plate(hit.part, point, normal);
-    let layers = plate.map_or(&[][..], |plate| &plate.layers);
+    let mut layers = plate.map_or(&[][..], |plate| &plate.layers);
     let cosine = (-direction.dot(hit.normal.normalize_or(-direction))).clamp(0.0, 1.0);
     let angle = cosine.acos();
-    let slope = slope_factor(angle);
-    let thickness = layers.iter().sum::<f64>();
+    let mut slope = slope_factor(angle);
 
     // Las chapas y los proyectiles no son todos iguales: unos puntos porcentuales de diferencia entre tiros.
     let quality = 1.0 + 0.04 * normal_roll(roll);
     let mut speed = hit.speed;
-    let mut through = true;
     let mut closeness = f64::INFINITY;
-    for layer in layers {
-        let limit = penetrator.limit(layer * slope / quality);
-        closeness = penetrator.capacity(speed) * quality / (layer * slope);
-        if speed <= limit {
-            through = false;
-            break;
+    let mut pass = |layers: &[f64], slope: f64, speed: &mut f64| {
+        for layer in layers {
+            let limit = penetrator.limit(layer * slope / quality);
+            closeness = penetrator.capacity(*speed) * quality / (layer * slope);
+            if *speed <= limit {
+                return false;
+            }
+            // Lo que gasta en una chapa le falta en la siguiente.
+            *speed = (*speed * *speed - limit * limit).sqrt();
         }
-        // Lo que gasta en una chapa le falta en la siguiente.
-        speed = (speed * speed - limit * limit).sqrt();
+        true
+    };
+    let through = pass(layers, slope, &mut speed);
+    let mut plate = plate;
+    let mut running_gear = matches!(hit.part, Part::Track | Part::Wheel);
+    // Detrás de la oruga está el casco. A una de 2 cm no le queda con qué pasarlo; a una de 75 mm, sí.
+    if running_gear && through && penetrator.kind != Ammunition::Explosive {
+        let outward = DVec3::X * hit.point.x.signum();
+        if let Some(hull) = armor.plate(Part::Hull, hit.point, outward) {
+            let behind = slope_factor((-direction.dot(outward)).clamp(0.0, 1.0).acos());
+            let mut left = speed;
+            if pass(&hull.layers, behind, &mut left) {
+                (speed, plate, layers, slope, running_gear) = (left, Some(hull), &hull.layers, behind, false);
+            }
+        }
     }
+    let thickness = layers.iter().sum::<f64>();
 
     let explosive = penetrator.kind == Ammunition::Explosive;
     let energy = penetrator.energy(hit.speed) + penetrator.explosive * EXPLOSIVE;
@@ -124,14 +140,14 @@ pub fn strike(armor: &Armor, penetrator: &Penetrator, hit: &Hit, roll: &mut dyn 
         capacity: penetrator.capacity(hit.speed),
         angle: angle.to_degrees(),
         energy,
-        running_gear: matches!(hit.part, Part::Track | Part::Wheel),
+        running_gear,
         damage: Vec::new(),
         core: None,
         splinters: Vec::new(),
     };
 
-    outside(armor, hit, &mut report, on_turret, explosive);
-    // Atravesar una oruga no alcanza para llegar adentro: al 2 cm no le queda con qué pasar además el casco.
+    outside(armor, hit, &mut report, on_turret, penetrator.explosive);
+    // Atravesar una oruga y nada más no es llegar adentro.
     if !report.running_gear {
         let inside = match verdict {
             Verdict::Penetrated if explosive => penetrator.energy(speed) + penetrator.explosive * EXPLOSIVE,
@@ -148,7 +164,7 @@ pub fn strike(armor: &Armor, penetrator: &Penetrator, hit: &Hit, roll: &mut dyn 
 }
 
 /// Daño a lo que está afuera del blindaje.
-fn outside(armor: &Armor, hit: &Hit, report: &mut Report, on_turret: impl Fn(DVec3) -> DVec3, explosive: bool) {
+fn outside(armor: &Armor, hit: &Hit, report: &mut Report, on_turret: impl Fn(DVec3) -> DVec3, explosive: f64) {
     let grazing = if report.verdict == Verdict::Ricochet { 0.25 } else { 1.0 };
     for (i, component) in armor.components.iter().enumerate().filter(|(_, component)| component.exposed) {
         let share = if let Kind::Track(side) = component.kind {
@@ -156,7 +172,7 @@ fn outside(armor: &Armor, hit: &Hit, report: &mut Report, on_turret: impl Fn(DVe
             if struck { 1.0 } else { 0.0 }
         } else {
             let local = if component.mount == Mount::Turret { on_turret(hit.point) } else { hit.point };
-            let reach = if explosive { BLAST } else { 0.04 };
+            let reach = if explosive > 0.0 { BLAST.0 * (explosive / BLAST.1).cbrt() } else { 0.04 };
             (1.0 - component.distance(local) / reach).max(0.0)
         };
         if share > 0.0 {

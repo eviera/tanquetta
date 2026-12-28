@@ -45,7 +45,7 @@ Camera and turret: mouse or arrows / right stick
 Fire the selected weapon: click or Space / RT     Reload: R / X
 Select: 1, 2, 3, 4 / LB or D-pad ← →
 Machine gun, without selecting it: F / RB
-Gunsight: right click or Q / LT (on and off)     Range: wheel or Z / X, D-pad ↑ ↓
+Gunsight: right click or Q / LT (on and off)     Range (Panzer II): wheel or Z / X, D-pad ↑ ↓
 White dot: where you want to aim. Circle: where the shot will land
 Camera back in place: C / press the right stick
 Set upright if you roll over: Backspace / View button     Restart: F5 / hold Menu
@@ -57,20 +57,35 @@ Cámara y torreta: mouse o flechas / stick derecho
 Disparar lo elegido: clic o Espacio / RT     Recargar: R / X
 Elegir: 1, 2, 3, 4 / LB o cruceta ← →
 Ametralladora sin elegirla: F / RB
-Mira: L2 o clic derecho o Q (entrar y salir)     Distancia: cruceta ↑ ↓, rueda o Z / X
+Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II): cruceta ↑ ↓, rueda o Z / X
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
 Pausa: Esc / tocar Menú     Nivel gráfico: G     Ver las formas de choque: F3",
 );
 
-/// Imagen, nombre e icono de lo que hace de cada recuadro, en el orden de `Armament`.
-const SLOTS: [(&str, &str, Option<&str>); 4] = [
-    ("pzgr_39", "Pzgr. 39", Some("piercing")),
-    ("pzgr_40", "Pzgr. 40", Some("tungsten")),
-    ("sprgr_39", "Sprgr. 39", Some("explosive")),
-    ("mg_34", "MG 34", None),
+/// Munición, su imagen y el icono de lo que hace. En la última opción de un tanque, que es la ametralladora, va el nombre del arma.
+const PICTURES: [(&str, &str, Option<&str>); 8] = [
+    ("Pzgr. 39", "pzgr_39", Some("piercing")),
+    ("Pzgr. 40", "pzgr_40", Some("tungsten")),
+    ("Sprgr. 39", "sprgr_39", Some("explosive")),
+    ("MG 34", "mg_34", None),
+    ("M61", "m61", Some("piercing")),
+    ("M72", "m72", Some("piercing")),
+    ("M48", "m48", Some("explosive")),
+    ("M1919A4", "m1919a4", None),
 ];
+
+/// Nombre que entra en el recuadro junto a la cantidad: el de la ametralladora del Sherman va sin la variante.
+fn short(name: &str) -> &str {
+    name.strip_suffix("A4").unwrap_or(name)
+}
+
+/// Lo que dice cada recuadro de un tanque.
+fn slot_names(armament: &Armament) -> impl Iterator<Item = &str> {
+    armament.cannon.weapon.rounds.iter().map(|round| round.name.as_str()).chain([armament.coaxial.weapon.name.as_str()])
+}
+
 const SLOT: Vec2 = Vec2::new(111.0, 65.0);
 
 const MARKER_SIZE: f32 = 16.0;
@@ -80,11 +95,11 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (spawn_hud, spawn_slots)).add_systems(
+        app.add_systems(Startup, (spawn_hud, spawn_slot_row)).add_systems(
             Update,
             (
                 update_dashboard,
-                update_slots,
+                (fill_slots, update_slots).chain(),
                 toggle_help.run_if(playing),
                 write_help.run_if(resource_changed::<Lang>),
                 (make_room, place_markers).after(CameraSet),
@@ -229,8 +244,28 @@ fn place_markers(
     }
 }
 
-/// Los cuatro recuadros de abajo: las tres municiones del cañón y la ametralladora.
-fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
+fn spawn_slot_row(mut commands: Commands) {
+    commands.spawn((
+        SlotRow,
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            bottom: px(14),
+            justify_content: JustifyContent::Center,
+            column_gap: px(6),
+            ..default()
+        },
+    ));
+}
+
+/// Los recuadros de abajo: las municiones del cañón y la ametralladora del tanque que se maneja.
+fn fill_slots(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    row: Single<Entity, With<SlotRow>>,
+    player: Query<&Armament, (With<Player>, Added<Armament>)>,
+) {
+    let Ok(armament) = player.single() else { return };
     let text = |size: f32, alpha: f32| {
         (
             TextFont::from(FontSource::sans_serif()).with_font_size(FontSize::Px(size)),
@@ -244,76 +279,66 @@ fn spawn_slots(mut commands: Commands, assets: Res<AssetServer>) {
             Node { position_type: PositionType::Absolute, left: px(5), top: px(3), width: px(101), height: px(38), ..default() },
         )
     };
-    commands
-        .spawn((
-            SlotRow,
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                bottom: px(14),
-                justify_content: JustifyContent::Center,
-                column_gap: px(6),
-                ..default()
-            },
-        ))
-        .with_children(|row| {
-            for (i, (file, name, icon)) in SLOTS.into_iter().enumerate() {
-                row.spawn((
-                    Slot(i),
-                    Node {
-                        // El borde se suma por fuera, para que el contenido no se corra.
-                        width: px(SLOT.x + 4.0),
-                        height: px(SLOT.y + 4.0),
-                        border: UiRect::all(px(2)),
-                        border_radius: BorderRadius::all(px(4)),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.03, 0.03, 0.03, 0.72)),
-                    BorderColor::all(Color::NONE),
+    commands.entity(*row).despawn_children().with_children(|row| {
+        for (i, name) in slot_names(armament).enumerate() {
+            let picked = PICTURES.iter().find(|(own, ..)| *own == name);
+            let Some(&(_, file, icon)) = picked else { continue };
+            row.spawn((
+                Slot(i),
+                Node {
+                    // El borde se suma por fuera, para que el contenido no se corra.
+                    width: px(SLOT.x + 4.0),
+                    height: px(SLOT.y + 4.0),
+                    border: UiRect::all(px(2)),
+                    border_radius: BorderRadius::all(px(4)),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.03, 0.03, 0.03, 0.72)),
+                BorderColor::all(Color::NONE),
+            ))
+            .with_children(|slot| {
+                slot.spawn(picture(format!("textures/hud/{file}_off.png")));
+                // Lo que ya está listo: se descubre de izquierda a derecha durante la recarga.
+                slot.spawn((
+                    SlotReady(i),
+                    Node { overflow: Overflow::clip(), ..whole.clone() },
+                    BackgroundColor(Color::srgba(0.95, 0.86, 0.68, 0.26)),
                 ))
-                .with_children(|slot| {
-                    slot.spawn(picture(format!("textures/hud/{file}_off.png")));
-                    // Lo que ya está listo: se descubre de izquierda a derecha durante la recarga.
+                .with_child(picture(format!("textures/hud/{file}.png")));
+                // Debajo de la punta, en el hueco que deja el dibujo inclinado.
+                if let Some(icon) = icon {
                     slot.spawn((
-                        SlotReady(i),
-                        Node { overflow: Overflow::clip(), ..whole.clone() },
-                        BackgroundColor(Color::srgba(0.95, 0.86, 0.68, 0.26)),
-                    ))
-                    .with_child(picture(format!("textures/hud/{file}.png")));
-                    // Debajo de la punta, en el hueco que deja el dibujo inclinado.
-                    if let Some(icon) = icon {
-                        slot.spawn((
-                            ImageNode::new(assets.load(format!("textures/hud/icon_{icon}.png"))),
-                            Node {
-                                position_type: PositionType::Absolute,
-                                right: px(6),
-                                top: px(27),
-                                width: px(22),
-                                height: px(17),
-                                ..default()
-                            },
-                        ));
-                    }
-                    slot.spawn((
-                        Text::new((i + 1).to_string()),
-                        text(10.0, 0.7),
-                        Node { position_type: PositionType::Absolute, left: px(5), top: px(2), ..default() },
+                        ImageNode::new(assets.load(format!("textures/hud/icon_{icon}.png"))),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            right: px(6),
+                            top: px(27),
+                            width: px(22),
+                            height: px(17),
+                            ..default()
+                        },
                     ));
-                    slot.spawn((
-                        Text::new(name),
-                        text(11.0, 0.95),
-                        Node { position_type: PositionType::Absolute, left: px(6), bottom: px(5), ..default() },
-                    ));
-                    slot.spawn((
-                        SlotCount(i),
-                        Text::default(),
-                        text(11.0, 0.95),
-                        Node { position_type: PositionType::Absolute, right: px(6), bottom: px(5), ..default() },
-                    ));
-                });
-            }
-        });
+                }
+                slot.spawn((
+                    Text::new((i + 1).to_string()),
+                    text(10.0, 0.7),
+                    Node { position_type: PositionType::Absolute, left: px(5), top: px(2), ..default() },
+                ));
+                slot.spawn((
+                    Text::new(short(name)),
+                    text(11.0, 0.95),
+                    Node { position_type: PositionType::Absolute, left: px(6), bottom: px(5), ..default() },
+                ));
+                slot.spawn((
+                    SlotCount(i),
+                    Text::default(),
+                    text(11.0, 0.95),
+                    Node { position_type: PositionType::Absolute, right: px(6), bottom: px(5), ..default() },
+                ));
+            });
+        }
+    });
 }
 
 fn update_slots(
@@ -356,6 +381,29 @@ fn update_slots(
         };
         if text.0 != label {
             text.0 = label;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use map::Model;
+
+    use super::*;
+
+    /// Cada munición de cada tanque tiene su imagen, encendida y apagada.
+    #[test]
+    fn every_round_has_its_picture() {
+        for model in Model::ALL {
+            let armament = Armament::usual(model);
+            assert_eq!(slot_names(&armament).count(), armament.slots());
+            for name in slot_names(&armament) {
+                let (_, file, _) = PICTURES.iter().find(|(own, ..)| *own == name).unwrap_or_else(|| panic!("falta {name}"));
+                for file in [format!("{file}.png"), format!("{file}_off.png")] {
+                    let path = format!("{}/../../assets/textures/hud/{file}", env!("CARGO_MANIFEST_DIR"));
+                    assert!(std::path::Path::new(&path).exists(), "falta {file}");
+                }
+            }
         }
     }
 }

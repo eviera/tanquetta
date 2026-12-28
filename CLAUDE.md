@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe «Cargar mapa» y la hora, las nubes y la luna de cada mapa.** Se juega de principio a fin: dos Sherman pasean y dos
+**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe «Cargar mapa», el cielo de cada mapa y el Sherman manejable.** Se juega de principio a fin: dos Sherman pasean y dos
 están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -44,6 +44,9 @@ Pedido explícitamente:
 - Barra de daño sobre el Sherman, de verde a rojo, que aparece solo al acertarle y después se desvanece.
 - Al agotarse la barra, el tanque explota o queda fuera de combate (preferentemente, explota).
 - Sonido realista: motor y orugas de todos los tanques, y disparos distintos según arma y munición.
+
+**Después de la demo, pedido por Emi:** el jugador puede manejar cualquier tanque y los enemigos pueden ser cualquiera; se elige en el
+editor. Por ahora hay dos, Panzer II y Sherman. `maps/sidi-bou-zid-sherman.ron` es para probar el Sherman. Los enemigos siguen sin disparar.
 
 Fuera de alcance: que los Sherman disparen o reaccionen, derrota del jugador, multijugador, otros tanques o mapas,
 progresión, infantería, aviación, menús elaborados.
@@ -114,11 +117,11 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # sin --view muestra lo que ve el jugador; repetible: --view objetivo,giro,inclinación,distancia (grados y metros; 0 = Panzer)
     # --drive acelerador,dirección,segundos maneja solo; --aim, --look y --fire apuntan y disparan; más opciones en capture.rs
     # --graphics nivel elige medio, alto o ultra; --switch veces aprieta la tecla G durante la carga
-    # --sight distancia mira por la TZF 4 (0 = distancia estimada)
+    # --sight distancia entra a la mira (0 = distancia estimada)
     # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación; objetivo 9 = los cuatro)
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
     # --menu empieza en la presentación (sin esto, directo al mapa) y --keys 300:ArrowDown,330:Enter aprieta teclas en esos cuadros
-    # --lang en o es elige el idioma
+    # --lang en o es elige el idioma; --player Sherman (o PanzerII) cambia el tanque del jugador
     # --sky hora,nubes,luna cambia el cielo del mapa (--sky 21.5,30,Full); --sun rumbo,altura,exposición mueve solo el sol
     # --record archivo guarda lo que saldría por los parlantes (f32 estéreo), para buscar chasquidos sin escuchar
     # RUST_LOG=warn,tanquetta=debug lista cada sonido con su distancia, volumen y retardo
@@ -182,8 +185,21 @@ modelo las tiene. Son **dos placas**, no una de 34,5 mm: tratarlas por separado 
 | Mantelete / escudo del rotor | 76 / 51 mm | 0° |
 | Techo de la torreta | 25 mm | 90° |
 
-Cañón M3 de 75 mm, 90 proyectiles. M61 perforante: 6,79 kg, 619 m/s, unos 66 mm a 500 yardas y 30°.
-M48 explosiva: 6,3 kg, 463 m/s (las fuentes difieren). Coaxial de 7,62 mm.
+**Cañón M3 de 75 mm** (`ammo/m3_75mm.ron`), 90 proyectiles, de a uno: recarga de 4,5 s `ESTIMADA`.
+
+| Munición | Tipo | Masa | V₀ | Perforación a 30°, 500 yardas | Dotación `ESTIMADA` |
+|---|---|---|---|---|---|
+| M61 | Perforante con capuchón | 6,79 kg | 619 m/s | 66 mm | 27 |
+| M72 | Perforante maciza, pierde fuerza antes | 6,32 kg | 619 m/s | 76 mm | 18 |
+| M48 | Explosiva, 666 g, con carga reforzada | 6,67 kg | 603 m/s | – | 45 |
+
+- **Ametralladora: sí tenía.** Browning M1919A4 de 7,62 mm **coaxial**: 500 tiros/min, cajas de 250, 4.750 cartuchos. La de proa, la .50
+  del techo y la munición fumígena M89 no están.
+- **Mira:** telescopio de 3 aumentos y 12°19' de campo, con la retícula del manual TM 9-759. En Túnez muchos M4A1 tenían
+  solo el periscopio, casi sin aumento: el telescopio es algo posterior, igual que el mantelete de nuestro modelo.
+- El factor `i` de la M61 (0,60) sale de comparar la perforación publicada con la caída que marca esa retícula.
+- Contra un Panzer II alcanza con 1 a 3 tiros desde cualquier lado, a 800 m. Contra otro Sherman, a 1.000 m entra por el
+  costado y no por el frente inclinado; a 300 m, de frente, la M61 pasa 4 de cada 10 veces.
 
 ### Consecuencia de diseño: el combate es asimétrico
 
@@ -316,6 +332,10 @@ mismo fabricante. La escala hasta 1.200 m para las dos armas sí es de la TZF 4.
 2,5 aumentos es lo histórico, pero es poco zoom: a 800 m un Sherman es más chico que el triángulo. Si a Emi no le alcanza, se
 agrega un nivel extra opcional que no sea el predeterminado.
 
+**Mira del Sherman** (`Reticle::Lines`): no se pone distancia. Tiene una cruz y una raya cada 400 yardas (8, 16, 24… son cientos de
+yardas); se levanta el cañón hasta que la raya de la distancia queda sobre el blanco. Al entrar, el cañón ya viene levantado para lo que
+se apuntaba. Las rayas son para la M61. Una prueba las compara con la tabla de tiro.
+
 **Torreta fija al doblar:** aunque el casco gire, sigue apuntando al mismo lugar. Es una ayuda de juego pedida por Emi, no
 histórica (`holds_aim` en la ficha). Para llegar a un blanco nuevo sí gira a su velocidad real.
 
@@ -331,11 +351,11 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Avanzar, retroceder, girar | W A S D | Stick izquierdo |
 | Girar cámara / apuntar | Mouse, o flechas | Stick derecho |
 | Disparar lo elegido | Clic izquierdo o Espacio | RT |
-| Disparar la MG 34 sin elegirla | F | RB |
+| Disparar la ametralladora sin elegirla | F | RB |
 | Entrar a la mira y salir | Clic derecho o Q | LT (L2) |
-| Elegir | 1 Pzgr. 39 · 2 Pzgr. 40 · 3 Sprgr. · 4 MG 34 | LB (siguiente) o cruceta ← → |
+| Elegir | 1 y 2 perforantes · 3 explosiva · 4 ametralladora | LB (siguiente) o cruceta ← → |
 | Recargar | R | X |
-| Distancia de la mira (solo con la mira puesta) | Rueda, o Z / X | Cruceta ↑ ↓ |
+| Distancia de la mira (solo en la del Panzer II) | Rueda, o Z / X | Cruceta ↑ ↓ |
 | Frenar | Tecla contraria a la marcha (S si avanza); si se mantiene, retrocede | Stick izquierdo, igual |
 | Cámara a su posición original | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
@@ -437,13 +457,21 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - En los archivos y en el editor los rumbos son de brújula, en grados: 0 es el norte y 90 el este.
 - Cuadros de 100 m: letras A–T de oeste a este y números 1–20 de norte a sur. Las coordenadas E y N se cuentan en metros desde la
   esquina suroeste (`view.rs`).
-- Por ahora el jugador es siempre el Panzer II y el enemigo, el Sherman. Los modelos y cuánta munición llevan están en `units.ron`;
+- El jugador y los enemigos pueden ser cualquier `Model`: se elige en el panel, en la ficha de cada tanque o con clic derecho. Los modelos y cuánta munición llevan están en `units.ron`;
   el reparto de la del Sherman es `ESTIMADO`. Con 100 % de daño un enemigo aparece como carcasa. Sin tiros de cañón, no explota.
 - `editor.rs` lleva el estado y la historia para deshacer; `canvas.rs`, el mapa y el mouse; `relief.rs`, el fondo; `panels.rs`, el resto.
   Las pruebas manejan el editor entero con un mouse simulado. No llamar a `ctx` dentro de `input(|…|)`: egui se traba.
 - **Tres dedos en el pad** (`trackpad.rs`, pedido de Emi; solo en la Mac): hacia arriba acerca y hacia abajo aleja, con cualquier herramienta y
   también sobre un tanque. Emi tiene activado «arrastrar con tres dedos», que manda a la vez un arrastre de mouse: se ignora,
   y la flecha se deja quieta.
+
+### Agregar un tanque
+
+`map::Model` es la clave: al sumar uno, el compilador señala cada `match` por completar (ficha, blindaje, armas, modelo 3D y sonidos del motor).
+Además hacen falta sus datos en `tanks/`, `armor/`, `ammo/` y `units.ron`, sus imágenes de munición (`PICTURES` en `hud.rs`) y
+sus sonidos de disparo (`REPORTS` en `audio/mod.rs`); las pruebas avisan si falta alguno. Las municiones se identifican por el nombre. El que no tiene
+carcasa propia, como el Panzer II, usa su mismo modelo quemado y con la torreta corrida. Los fogonazos, explosiones y marcas crecen
+con el calibre y el explosivo.
 
 ### Assets
 

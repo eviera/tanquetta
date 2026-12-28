@@ -280,8 +280,7 @@ fn begin(editor: &mut Editor, pointer: Pos2, world: Vec2) {
             }
         }
         Tool::Player | Tool::Enemy => {
-            let model = if editor.tool == Tool::Player { editor.map.player.model } else { map::Model::Sherman };
-            let who = editor.place(model, world);
+            let who = if editor.tool == Tool::Player { editor.bring(world) } else { editor.add(editor.enemy, world) };
             editor.selected = Some(who);
             Gesture::Place { who, from: pointer }
         }

@@ -1,0 +1,65 @@
+// Cañón de 75 mm M3 L/40 del Sherman. Unidades SI salvo donde se aclara.
+//
+// Fuentes:
+//   [1] https://www.theshermantank.com/wp-content/uploads/M3-gun-Data.pdf (masas, velocidades, perforación y cadencia máxima; con
+//       datos del libro de Hunnicutt). La perforación es la de acero homogéneo a 30°, a 500, 1000, 1500 y 2000 yardas.
+//   [2] https://en.wikipedia.org/wiki/75_mm_gun_M2%E2%80%93M6 (la misma perforación a 500 y 1000 yardas)
+//   [3] https://wiki.warthunder.com/M3_(75_mm)/Ammunition (666 g de explosivo en la M48)
+//   [4] https://www.theshermantank.com/wp-content/uploads/m70frecticle75mmsherman.png (retícula de la mira M70F, manual TM 9-759)
+//   Factores de forma: calculados para reproducir la caída de perforación entre 500 y 2000 yardas con la ley de De Marre. El de la M61
+//   se eligió dentro de lo que admite esa tabla para que las rayas de la mira [4] caigan donde están dibujadas. El de la explosiva se
+//   toma igual, porque la fuente [1] les da el mismo alcance máximo a las dos: 14.000 yardas.
+//   Falta la fumígena M89: el juego todavía no tiene cortinas de humo.
+(
+    name: "75 mm M3",
+    // Máxima [1]. Es de a un tiro: en la práctica manda la recarga.
+    fire_rate: 20,
+    magazine: 1,
+    reload: 4.5, // ESTIMADO: algo más que los 3 s de la cadencia máxima
+    tracer_every: 1,
+    dispersion: 0.3, // milirradianes. ESTIMADO: no encontré una tabla de dispersión de este cañón
+    rounds: [
+        (
+            // Perforante con capuchón. Las de esta época salían sin su carga explosiva; ESTIMADO, no encontré una fuente firme.
+            name: "M61",
+            kind: Solid,
+            mass: 6.79, // [1]: 14,96 libras
+            caliber: 0.075,
+            muzzle_velocity: 619, // [1]
+            form_factor: 0.60,
+            penetration: [(457, 66), (914, 61), (1372, 56), (1829, 51)], // [1] [2]
+            explosive: 0,
+            tracer_range: Some(1600), // ESTIMADO
+            self_destruct: None,
+            magazines: 27, // ESTIMADO
+        ),
+        (
+            // Perforante maciza, sin capuchón: de cerca perfora más, pero pierde velocidad antes.
+            name: "M72",
+            kind: Solid,
+            mass: 6.32, // [1]: 13,94 libras
+            caliber: 0.075,
+            muzzle_velocity: 619, // [1]
+            form_factor: 1.08,
+            penetration: [(457, 76), (914, 63), (1372, 51), (1829, 43)], // [1] [2]
+            explosive: 0,
+            tracer_range: Some(1600), // ESTIMADO
+            self_destruct: None,
+            magazines: 18, // ESTIMADO
+        ),
+        (
+            name: "M48",
+            kind: Explosive,
+            mass: 6.67, // [1]: 14,70 libras
+            caliber: 0.075,
+            // Con la carga reforzada («supercharge») [1]; con la normal, 463 m/s. Es la que casi coincide con la escala de la mira.
+            muzzle_velocity: 603,
+            form_factor: 0.60,
+            penetration: [],
+            explosive: 666, // gramos [3]
+            tracer_range: None,
+            self_destruct: None,
+            magazines: 45, // ESTIMADO: la mitad, como en el M4A2 (TM 9-731B, https://www.lonesentry.com/blog/?p=9265)
+        ),
+    ],
+)

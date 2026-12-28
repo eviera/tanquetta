@@ -17,6 +17,8 @@ use bevy::{
 };
 use cpal::traits::{DeviceTrait, HostTrait};
 
+use map::Model;
+
 use crate::{
     camera::{self, Orbit},
     controls::Player,
@@ -44,6 +46,8 @@ const PAN: f32 = 0.8;
 const HEAD: f32 = 0.00065;
 /// Calibre desde el que un tiro es de cañón, en metros.
 const CANNON: f32 = 0.015;
+/// Y desde el que se carga de a un tiro.
+const BIG: f32 = 0.037;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Clip {
@@ -51,10 +55,17 @@ pub enum Clip {
     Pzgr40,
     Sprgr39,
     Mg34,
+    /// Cañón de 75 mm del Sherman, con perforante y con explosiva.
+    Gun75,
+    Gun75He,
+    M1919,
     /// Vaina que cae adentro de la torreta.
     Case,
     MagazineOut,
     MagazineIn,
+    /// Cañón que se carga de a un tiro: se abre el cierre y cae la vaina; entra el proyectil y se cierra.
+    BreechOpen,
+    BreechClose,
     /// Pegó en acero y no pasó.
     Clang,
     Ricochet,
@@ -97,14 +108,19 @@ const fn recording(clip: Clip, file: &'static str, variants: usize, volume: f32,
     Recording { clip, file, variants, volume, reach, far }
 }
 
-const RECORDINGS: [Recording; 26] = [
+const RECORDINGS: [Recording; 31] = [
     recording(Clip::Pzgr39, "pzgr39", 3, 0.80, 60.0, false),
     recording(Clip::Pzgr40, "pzgr40", 3, 0.85, 60.0, false),
     recording(Clip::Sprgr39, "sprgr39", 3, 0.80, 60.0, false),
     recording(Clip::Mg34, "mg34", 4, 0.42, 60.0, false),
+    recording(Clip::Gun75, "gun75", 3, 1.00, 110.0, false),
+    recording(Clip::Gun75He, "gun75he", 3, 1.00, 110.0, false),
+    recording(Clip::M1919, "m1919", 4, 0.42, 60.0, false),
     recording(Clip::Case, "case", 4, 0.12, 6.0, false),
     recording(Clip::MagazineOut, "magazine_out", 1, 0.32, 10.0, false),
     recording(Clip::MagazineIn, "magazine_in", 1, 0.38, 10.0, false),
+    recording(Clip::BreechOpen, "breech_open", 1, 0.40, 10.0, false),
+    recording(Clip::BreechClose, "breech_close", 1, 0.45, 10.0, false),
     recording(Clip::Clang, "clang", 4, 0.85, 32.0, false),
     recording(Clip::Ricochet, "ricochet", 4, 0.45, 30.0, false),
     recording(Clip::Pierce, "pierce", 3, 1.00, 42.0, false),
@@ -347,14 +363,27 @@ fn hush(mut commands: Commands, mut echoes: ResMut<Echoes>, voices: Query<Entity
     voices.iter().for_each(|voice| commands.entity(voice).despawn());
 }
 
+/// Qué suena al disparar cada munición, por su nombre.
+const REPORTS: [(&str, Clip); 8] = [
+    ("Pzgr. 39", Clip::Pzgr39),
+    ("Pzgr. 40", Clip::Pzgr40),
+    ("Sprgr. 39", Clip::Sprgr39),
+    ("SmK", Clip::Mg34),
+    ("M61", Clip::Gun75),
+    ("M72", Clip::Gun75),
+    ("M48", Clip::Gun75He),
+    ("M2 AP", Clip::M1919),
+];
+
 fn hear_shots(mut fired: MessageReader<Fired>, mut sounds: MessageWriter<Sound>) {
     for shot in fired.read() {
-        if shot.caliber < CANNON {
-            sounds.write(Sound::new(Clip::Mg34, shot.muzzle));
+        let own = REPORTS.iter().find(|(name, _)| *name == shot.round);
+        let Some(&(_, clip)) = own else { continue };
+        sounds.write(Sound::new(clip, shot.muzzle));
+        // Las vainas de fusil no se oyen, y la del 75 suena con el cierre.
+        if !(CANNON..BIG).contains(&shot.caliber) {
             continue;
         }
-        let clip = [Clip::Pzgr39, Clip::Pzgr40, Clip::Sprgr39][shot.round.min(2)];
-        sounds.write(Sound::new(clip, shot.muzzle));
         sounds.write(Sound::new(Clip::Case, shot.muzzle - shot.direction * 1.5).after(0.32));
     }
 }
@@ -416,14 +445,16 @@ fn hear_reloads(
     let Ok((armament, place)) = player.single() else { return };
     let inside = place.transform_point(Vec3::Y * 1.6);
     for (gun, last) in [&armament.cannon, &armament.coaxial].into_iter().zip(&mut *last) {
+        let single = gun.weapon.magazine == 1;
+        let (out, seated) = if single { (Clip::BreechOpen, Clip::BreechClose) } else { (Clip::MagazineOut, Clip::MagazineIn) };
         let left = |gun: &Gun| gun.progress().map(|done| (1.0 - done) * gun.weapon.reload);
         let now = left(gun);
         match (*last, now) {
             // Empieza, o empieza otra vez porque se eligió otra munición.
-            (None, Some(_)) => _ = sounds.write(Sound::new(Clip::MagazineOut, inside)),
-            (Some(before), Some(now)) if now > before => _ = sounds.write(Sound::new(Clip::MagazineOut, inside)),
+            (None, Some(_)) => _ = sounds.write(Sound::new(out, inside)),
+            (Some(before), Some(now)) if now > before => _ = sounds.write(Sound::new(out, inside)),
             (Some(before), Some(now)) if before > SEAT && now <= SEAT => {
-                sounds.write(Sound::new(Clip::MagazineIn, inside));
+                sounds.write(Sound::new(seated, inside));
             }
             _ => {}
         }
@@ -453,9 +484,9 @@ const TRACKS_SPEED: f32 = 4.5;
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 fn start_hums(mut commands: Commands, tanks: Query<(Entity, &TankModel), (Added<TankModel>, With<Tank>)>) {
     for (tank, model) in &tanks {
-        let own = match model {
-            TankModel::PanzerII => [Clip::PanzerIdle, Clip::PanzerRun, Clip::PanzerTracks],
-            _ => [Clip::ShermanIdle, Clip::ShermanRun, Clip::ShermanTracks],
+        let own = match model.model {
+            Model::PanzerII => [Clip::PanzerIdle, Clip::PanzerRun, Clip::PanzerTracks],
+            Model::Sherman => [Clip::ShermanIdle, Clip::ShermanRun, Clip::ShermanTracks],
         };
         for (i, clip) in own.into_iter().chain([Clip::Fire, Clip::Jet]).enumerate() {
             // Cada tanque arranca en otro punto de la grabación: si no, dos motores iguales suenan a uno solo con eco.
@@ -488,7 +519,10 @@ fn run_hums(
             continue;
         };
         let running = dying.is_none() && damage.is_none_or(Damage::engine_runs);
-        let engine = if *model == TankModel::PanzerII { PANZER_RPM } else { SHERMAN_RPM };
+        let engine = match model.model {
+            Model::PanzerII => PANZER_RPM,
+            Model::Sherman => SHERMAN_RPM,
+        };
         let rpm = state.drivetrain.rpm;
         let (idle, run) = engine_blend(rpm, engine);
         // Con carga suena más fuerte que dejándose llevar.
@@ -607,6 +641,15 @@ mod tests {
                 assert!(std::path::Path::new(&path).exists(), "falta {file}");
             }
             assert_eq!(RECORDINGS.iter().filter(|other| other.clip == recording.clip).count(), 1);
+        }
+    }
+
+    #[test]
+    fn every_round_has_its_sound() {
+        for weapon in Model::ALL.into_iter().flat_map(Armament::weapons) {
+            for round in &weapon.rounds {
+                assert!(REPORTS.iter().any(|(name, _)| *name == round.name), "{} no suena", round.name);
+            }
         }
     }
 

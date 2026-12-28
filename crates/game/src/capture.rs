@@ -10,7 +10,7 @@
 //! `--fire arma,segundos` mantiene el gatillo: 0, 1 y 2 son las municiones del cañón y 3 la ametralladora. Informa
 //! cada impacto. `--doom objetivo,final` condena un tanque (0 explosión, 1 munición que arde, 2 incendio, 3 sin tripulación)
 //! y `--incoming munición,cantidad` le tira al jugador desde adelante a la derecha. `--warmup cuadros` cambia la espera inicial.
-//! `--seed número` cambia el azar, que en las capturas es fijo. `--sight distancia` mira por la TZF 4, con 0 para la
+//! `--seed número` cambia el azar, que en las capturas es fijo. `--sight distancia` entra a la mira, con 0 para la
 //! distancia estimada. `--place x,z,orientación` lo coloca en otro punto del mapa.
 //! `--doom 9,final` condena a todos los que hay que destruir y `--restart cuadros` empieza de nuevo después de la carga.
 //! Las capturas son mudas; `--sound` las deja sonar y `--record archivo` guarda lo que saldría por los
@@ -19,6 +19,7 @@
 //! `--sky hora,nubes,luna` cambia el cielo del mapa: hora de 0 a 24, nubes de 0 a 100 y la luna como en los archivos (`Full`, `None`…).
 //! `--sun rumbo,altura,exposición` pone el sol en otro lado, en grados: así se sacó la imagen de la presentación.
 //! `--menu` empieza en la presentación y `--keys cuadro:tecla,cuadro:tecla` aprieta teclas, con los nombres de Bevy.
+//! `--player modelo` le da otro tanque al jugador: `PanzerII` o `Sherman`.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
 use std::path::PathBuf;
@@ -34,7 +35,7 @@ use bevy::{
     render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
 };
 
-use map::Sky;
+use map::{Model, Sky};
 
 use crate::{
     audio::{Recorder, Speakers},
@@ -99,6 +100,8 @@ pub struct CapturePlugin {
     keys: Vec<(u32, KeyCode)>,
     /// Cielo, en vez del que tiene el mapa.
     pub sky: Option<Sky>,
+    /// Tanque del jugador, en vez del que dice el mapa.
+    pub player: Option<Model>,
     /// (rumbo del sol, altura, exposición)
     sun: Option<Vec3>,
     /// Nivel gráfico; sin esto, el normal.
@@ -135,6 +138,7 @@ impl CapturePlugin {
             graphics: values("--graphics").next().map(Into::into),
             lang: values("--lang").next().map(Into::into),
             sky: values("--sky").find_map(parse_sky),
+            player: values("--player").find_map(|text| ron::from_str(text).ok()),
             sun: values("--sun").map(numbers).find(|n| n.len() == 3).map(|n| Vec3::new(n[0], n[1], n[2])),
             switch: values("--switch").find_map(|text| text.parse().ok()).unwrap_or_default(),
             menu: args.iter().any(|arg| arg == "--menu"),

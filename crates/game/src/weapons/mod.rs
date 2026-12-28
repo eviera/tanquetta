@@ -9,7 +9,7 @@ mod tests;
 use avian3d::prelude::*;
 use ballistics::{Environment, Shot, Weapon, scatter};
 use bevy::prelude::*;
-use map::Unit;
+use map::{Model, Unit};
 
 use crate::vehicle::{
     Tank, Turret,
@@ -100,13 +100,22 @@ pub struct Armament {
 
 impl Armament {
     #[cfg(test)]
-    pub fn panzer_ii() -> Self {
-        Self::carrying(Weapon::kwk_30(), Weapon::mg_34())
+    pub fn usual(model: Model) -> Self {
+        let [cannon, coaxial] = Self::weapons(model);
+        Self::carrying(cannon, coaxial)
+    }
+
+    /// El cañón y la ametralladora coaxial de cada tanque.
+    pub fn weapons(model: Model) -> [Weapon; 2] {
+        match model {
+            Model::PanzerII => [Weapon::kwk_30(), Weapon::mg_34()],
+            Model::Sherman => [Weapon::m3_75mm(), Weapon::m1919a4()],
+        }
     }
 
     /// Con los tiros que lleva ese tanque en el mapa.
     pub fn of(unit: &Unit) -> Self {
-        let [cannon, coaxial] = [Weapon::kwk_30(), Weapon::mg_34()].map(|mut weapon| {
+        let [cannon, coaxial] = Self::weapons(unit.model).map(|mut weapon| {
             for round in &mut weapon.rounds {
                 round.magazines = unit.rounds(&round.name) / weapon.magazine;
             }
@@ -190,8 +199,8 @@ pub struct Fired {
     pub muzzle: Vec3,
     pub direction: Vec3,
     pub caliber: f32,
-    /// Qué munición del arma.
-    pub round: usize,
+    /// Nombre de la munición.
+    pub round: String,
     pub carrier: Vec3,
 }
 
@@ -255,7 +264,7 @@ fn operate_guns(
                 muzzle,
                 direction: direction.as_vec3(),
                 caliber: round.caliber as f32,
-                round: discharge.round,
+                round: round.name.clone(),
                 carrier,
             });
             commands.spawn(Projectile::new(owner, round, gun.penetrator(discharge.round), shot, discharge.tracer, dice.roll()));

@@ -110,6 +110,14 @@ impl Unit {
         }
     }
 
+    /// Cambia de tanque. La munición vuelve a la normal: la del otro no le sirve.
+    pub fn change_model(&mut self, model: Model) {
+        if model != self.model {
+            self.model = model;
+            self.ammo.clear();
+        }
+    }
+
     pub fn position(&self) -> Vec2 {
         self.at.into()
     }
@@ -223,12 +231,6 @@ impl Map {
             .map_err(|error| (format!("the file makes no sense ({error})"), format!("no se entiende el archivo ({error})")))?;
         if map.version > VERSION {
             return Err(both(("it was saved by a newer version of the editor", "lo guardó una versión más nueva del editor")));
-        }
-        if map.player.model != Model::PanzerII {
-            return Err(both((
-                "for now the player can only drive the Panzer II",
-                "por ahora el jugador solo puede manejar el Panzer II",
-            )));
         }
         std::iter::once(&mut map.player).chain(&mut map.enemies).for_each(Unit::tidy);
         // El jugador siempre empieza en condiciones de jugar.

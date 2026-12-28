@@ -1,4 +1,4 @@
-"""Dibuja lo que se ve por la mira TZF 4 del Panzer II.
+"""Dibuja lo que se ve por las miras: la TZF 4 del Panzer II y el telescopio del Sherman.
 
     python tools/textures/build_sight.py
 
@@ -7,6 +7,12 @@ Genera en `assets/textures/hud/`:
   sight_plate.png   disco giratorio de distancias: escala del cañón y de la ametralladora, en cientos de metros
   sight_marks.png   triángulo principal y tres chicos a cada lado
   sight_pointer.png puntero fijo de arriba
+  sight_lines.png   retícula del Sherman: una cruz y una raya cada 400 yardas
+
+La del Sherman sale del dibujo original de la mira M70F, para el cañón de 75 mm y la M61:
+  https://www.theshermantank.com/wp-content/uploads/m70frecticle75mmsherman.png (manual TM 9-759, figura 202)
+De ahí son la disposición, los largos y los números. La altura de cada raya es la que da la tabla de tiro del juego; el dibujo es un
+esquema y difiere hasta un 15 %.
 
 No hay un dibujo publicado de la TZF 4. La disposición sale de la TZF 5b, del mismo fabricante y con el mismo mecanismo:
   https://lonesentry.com/articles/ttt08/coaxial-sighting-telescope.html (informe de 1942, con esquema)
@@ -32,6 +38,12 @@ STARTS = {"Kw.K.": 0, "M.G.": 180}
 SCALE_RADIUS = 0.80
 # Milésimas (de 6400) que abarca la imagen de los triángulos.
 MARKS_SPAN = 64
+
+# Campo del telescopio del Sherman, en minutos de arco: 12°19'.
+FIELD = 739
+# Raya de cada distancia, en cientos de yardas, y minutos de arco por debajo de la cruz: la elevación que necesita la M61. La prueba
+# `the_lines_of_the_sherman_sight_match_its_shells` avisa si dejan de coincidir.
+LINES = {4: 16.7, 8: 34.7, 12: 54.1, 16: 75.0, 20: 97.7, 24: 122.3, 28: 149.0, 32: 178.0, 42: 261.5}
 
 
 def font(size):
@@ -93,6 +105,53 @@ def marks():
     halo.save(OUT / "sight_marks.png", optimize=True)
 
 
+def lines():
+    scale = 2
+    image = Image.new("L", (SIDE * scale, SIDE * scale), 0)
+    draw = ImageDraw.Draw(image)
+    center = image.width / 2
+    # Mitad del campo en puntos, y medidas del dibujo original: el radio del círculo son 338.
+    unit = center / 338
+
+    def down(minutes):
+        return center + center * math.tan(math.radians(minutes / 60)) / math.tan(math.radians(FIELD / 120))
+
+    def dash(x, y, length, width=2.0):
+        draw.rectangle((center + (x - length / 2) * unit, y - width / 2 * unit, center + (x + length / 2) * unit, y + width / 2 * unit), fill=255)
+
+    def label(text, x, y):
+        draw.text((center + x * unit, y), text, font=font(round(20 * unit)), fill=255, anchor="mm")
+
+    dash(0, center, 30)
+    draw.rectangle((center - unit, center - 18 * unit, center + unit, center + 9 * unit), fill=255)
+    bottom = down(LINES[42])
+    y = center + 17 * unit
+    while y < bottom:
+        draw.rectangle((center - 0.9 * unit, y, center + 0.9 * unit, min(y + 9 * unit, bottom)), fill=255)
+        y += 17 * unit
+    for hundreds, minutes in LINES.items():
+        level = down(minutes)
+        for side in (-1, 1):
+            if hundreds < 42:
+                dash(side * 44, level, 28)
+            if hundreds < 32 and hundreds != 24:
+                dash(side * 103, level, 30)
+            if hundreds == 4:
+                dash(side * 162, level, 28)
+        if hundreds in (8, 16, 24, 32, 42):
+            x = {8: 153, 16: 153, 24: 101, 32: 101, 42: 36}[hundreds]
+            for side in (-1, 1):
+                label(str(hundreds), side * x, level)
+    label("75 - M61", 0, center - 250 * unit)
+    image = image.resize((SIDE, SIDE), Image.Resampling.LANCZOS)
+    out = Image.new("RGBA", image.size, INK + (0,))
+    out.putalpha(image)
+    halo = Image.new("RGBA", image.size, (255, 244, 220, 0))
+    halo.putalpha(image.filter(ImageFilter.GaussianBlur(4)).point(lambda a: min(round(a * 1.1), 120)))
+    halo.alpha_composite(out)
+    halo.save(OUT / "sight_lines.png", optimize=True)
+
+
 def tube():
     side = 1024
     image = Image.new("RGBA", (side, side))
@@ -119,5 +178,6 @@ def pointer():
 
 plate()
 marks()
+lines()
 tube()
 pointer()

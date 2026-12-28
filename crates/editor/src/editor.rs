@@ -92,6 +92,8 @@ pub struct Editor {
     /// Con dos dedos sobre el pad se acerca y aleja, en vez de correr el mapa.
     pub fingers_zoom: bool,
     pub tool: Tool,
+    /// Qué tanque se agrega como enemigo.
+    pub enemy: Model,
     pub selected: Option<Who>,
     pub card: Option<(Card, Pos2, u64)>,
     cards: u64,
@@ -136,6 +138,7 @@ impl Editor {
             show_plants: true,
             fingers_zoom: false,
             tool: Tool::Select,
+            enemy: Model::Sherman,
             selected: None,
             card: None,
             cards: 0,
@@ -271,13 +274,15 @@ impl Editor {
         self.map.land.reseed((now.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as u32 % 1_000_000);
     }
 
-    /// Ubica el tanque del jugador, o agrega un enemigo que lo mira.
-    pub fn place(&mut self, model: Model, at: Vec2) -> Who {
+    /// Ubica el tanque del jugador.
+    pub fn bring(&mut self, at: Vec2) -> Who {
+        self.map.player.at = map_point(at);
+        Who::Player
+    }
+
+    /// Agrega un enemigo que mira al jugador.
+    pub fn add(&mut self, model: Model, at: Vec2) -> Who {
         let at = map_point(at);
-        if model == self.map.player.model {
-            self.map.player.at = at;
-            return Who::Player;
-        }
         let toward = bearing(at.into(), self.map.player.at.into());
         self.map.enemies.push(Unit::new(model, at.into(), toward.round()));
         Who::Enemy(self.map.enemies.len() - 1)

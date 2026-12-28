@@ -45,10 +45,7 @@ impl Damage {
 
     /// Con el daño y la munición que ese tanque trae en el mapa.
     pub fn of(unit: &Unit) -> Self {
-        let armor = match unit.model {
-            Model::PanzerII => Armor::panzer_ii(),
-            Model::Sherman => Armor::sherman(),
-        };
+        let armor = armor_of(unit.model);
         let armor = if unit.shells() == 0 { armor.without_ammunition() } else { armor };
         // Los que ya son una carcasa no pasan por acá.
         let damage = unit.damage.min(95.0) as f64 / 100.0;
@@ -59,6 +56,13 @@ impl Damage {
     pub fn engine_runs(&self) -> bool {
         let mut parts = self.armor.components.iter().zip(&self.condition.health);
         parts.all(|(part, &health)| part.kind != Kind::Engine || part.exposed || health > 0.0)
+    }
+}
+
+fn armor_of(model: Model) -> Armor {
+    match model {
+        Model::PanzerII => Armor::panzer_ii(),
+        Model::Sherman => Armor::sherman(),
     }
 }
 

@@ -204,7 +204,11 @@ fn animate_running_gear(
     }
 }
 
-fn animate_turret(time: Res<Time<Fixed>>, tanks: Query<(&Turret, &RunningGear)>, mut transforms: Query<&mut Transform>) {
+fn animate_turret(
+    time: Res<Time<Fixed>>,
+    tanks: Query<(&Turret, &RunningGear), With<Tank>>,
+    mut transforms: Query<&mut Transform>,
+) {
     for (turret, gear) in &tanks {
         let turret = turret.between_steps(time.overstep_fraction());
         if let Some(mut transform) = gear.turret.and_then(|entity| transforms.get_mut(entity).ok()) {

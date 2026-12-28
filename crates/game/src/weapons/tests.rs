@@ -28,6 +28,10 @@ struct Range {
 impl Range {
     /// Tanque sobre una losa inclinada `tilt` grados hacia un costado, con una pared de 1 cm a `distance` metros.
     fn new(distance: f32, tilt: f32) -> Self {
+        Self::with(Model::PanzerII, distance, tilt)
+    }
+
+    fn with(model: Model, distance: f32, tilt: f32) -> Self {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin))
             .add_plugins((PhysicsCorePlugin, VehiclePlugin, WeaponsPlugin, DamagePlugin))
@@ -49,10 +53,10 @@ impl Range {
         app.world_mut().spawn(solid(Collider::cuboid(200.0, 200.0, 0.01), Transform::from_xyz(0.0, 0.0, -distance)));
         app.update();
         let start = Transform::from_translation(tilt * Vec3::Y * 0.05).with_rotation(tilt);
-        let tank = spawn_body(&mut app.world_mut().commands(), Arc::new(TankSpec::panzer_ii()), start, 0.0);
+        let tank = spawn_body(&mut app.world_mut().commands(), Arc::new(TankSpec::of(model)), start, 0.0);
         app.world_mut().flush();
         // Sin dispersión, para medir la puntería y no la suerte.
-        let mut armament = Armament::panzer_ii();
+        let mut armament = Armament::usual(model);
         armament.cannon.weapon.dispersion = 0.0;
         armament.coaxial.weapon.dispersion = 0.0;
         app.world_mut().entity_mut(tank).insert(armament);
@@ -61,6 +65,15 @@ impl Range {
 
     fn run(&mut self, seconds: f64) {
         (0..(seconds * TICK_RATE) as usize).for_each(|_| self.app.update());
+    }
+
+    /// Dispara un tiro a donde esté apuntando y devuelve dónde pegó.
+    fn shoot(&mut self) -> Impact {
+        self.pull(true, false);
+        self.run(0.05);
+        self.pull(false, false);
+        self.run(4.0);
+        self.app.world().resource::<Log>().0[0].clone()
     }
 
     /// Apunta, dispara un tiro y devuelve dónde pegó.
@@ -208,7 +221,7 @@ fn the_gun_stays_on_target_while_turning() {
 /// Recorrer las opciones no toca el cargador hasta que el jugador se decide.
 #[test]
 fn passing_over_a_round_does_not_unload_the_gun() {
-    let mut armament = Armament::panzer_ii();
+    let mut armament = Armament::usual(Model::PanzerII);
     armament.cycle(1);
     armament.commit(0.1, false);
     armament.cycle(1);
@@ -298,7 +311,7 @@ fn a_sherman_is_worn_down_and_then_destroyed() {
 #[test]
 fn the_player_survives_everything() {
     let (mut range, _) = with_sherman(40.0);
-    let (tank, gun) = (range.tank, Armament::panzer_ii().cannon);
+    let (tank, gun) = (range.tank, Armament::usual(Model::PanzerII).cannon);
     for i in 0..60 {
         let from = DVec3::new(20.0, 1.0, -1.0 + 0.03 * i as f64);
         let shot = Shot::fire(&gun.weapon.rounds[1], from, DVec3::NEG_X, DVec3::ZERO);
@@ -328,7 +341,16 @@ fn model_parts_are_recognised_by_name() {
 
 /// Entra a la mira apuntando a un lugar, con una distancia puesta, y tira. Devuelve dónde pegó.
 fn through_the_sight(distance: f32, dial: f32, round: usize, tilt: f32) -> (Range, Impact) {
-    let mut range = Range::new(distance, tilt);
+    let (mut range, _) = at_the_sight(Model::PanzerII, distance, round, tilt);
+    range.app.world_mut().resource_mut::<Sight>().range = dial;
+    range.run(3.0);
+    let impact = range.shoot();
+    (range, impact)
+}
+
+/// Apunta desde afuera a un punto y entra a la mira. Devuelve el punto.
+fn at_the_sight(model: Model, distance: f32, round: usize, tilt: f32) -> (Range, Vec3) {
+    let mut range = Range::with(model, distance, tilt);
     range.app.world_mut().entity_mut(range.tank).insert(Player);
     range.app.world_mut().spawn((Orbit { yaw: 0.0, pitch: 0.2, distance: 10.0 }, Follow::default(), Transform::default()));
     let target = Vec3::new(3.0, 4.0, -distance);
@@ -339,17 +361,10 @@ fn through_the_sight(distance: f32, dial: f32, round: usize, tilt: f32) -> (Rang
     range.app.insert_resource(CameraInput { sight: true, ..default() });
     range.app.update();
     range.app.insert_resource(CameraInput::default());
-    let mut sight = range.app.world_mut().resource_mut::<Sight>();
+    let sight = range.app.world().resource::<Sight>();
     assert!(sight.active);
     assert!((sight.range - distance).abs() <= 25.0 || distance > 1200.0, "estimó {} m", sight.range);
-    sight.range = dial;
-    range.run(3.0);
-    range.pull(true, false);
-    range.run(0.05);
-    range.pull(false, false);
-    range.run(4.0);
-    let impact = range.app.world().resource::<Log>().0[0].clone();
-    (range, impact)
+    (range, target)
 }
 
 /// Lo que define la fase 5: con la distancia correcta se le pega a un Sherman a 800 m; con una equivocada, no.
@@ -411,13 +426,18 @@ fn the_sight_follows_the_stick_and_stops() {
 /// La dotación que muestra el editor es la de los datos de cada arma, y la del mapa llega al tanque.
 #[test]
 fn the_map_decides_the_ammunition() {
-    use map::{Map, Model};
+    use map::Map;
     let mut unit = Map::demo().player;
-    let usual = Armament::panzer_ii();
-    let same = Armament::of(&unit);
-    assert_eq!([0, 1, 2, 3].map(|slot| same.remaining(slot)), [0, 1, 2, 3].map(|slot| usual.remaining(slot)));
+    for model in Model::ALL {
+        unit.change_model(model);
+        let (usual, same) = (Armament::usual(model), Armament::of(&unit));
+        assert_eq!([0, 1, 2, 3].map(|slot| same.remaining(slot)), [0, 1, 2, 3].map(|slot| usual.remaining(slot)), "{model:?}");
+        let stowage = &model.sheet().stowage;
+        assert_eq!([stowage[0].step, stowage[1].step], [usual.cannon.weapon.magazine, usual.coaxial.weapon.magazine]);
+        assert_eq!(stowage[0].capacity, unit.shells());
+    }
+    unit.change_model(Model::PanzerII);
     let stowage = &Model::PanzerII.sheet().stowage;
-    assert_eq!([stowage[0].step, stowage[1].step], [usual.cannon.weapon.magazine, usual.coaxial.weapon.magazine]);
 
     unit.set_rounds(&stowage[0], "Pzgr. 39", 0);
     unit.set_rounds(&stowage[0], "Pzgr. 40", 120);
@@ -425,4 +445,89 @@ fn the_map_decides_the_ammunition() {
     let armament = Armament::of(&unit);
     assert_eq!([0, 1, 2, 3].map(|slot| armament.remaining(slot)), [0, 120, 60, 300]);
     assert_eq!(armament.slot(), 1);
+}
+
+/// Rayas de la mira del Sherman: cientos de yardas y minutos de arco por debajo de la cruz. Son las de `tools/textures/build_sight.py`.
+const LINES: [(f64, f64); 9] = [
+    (4.0, 16.7),
+    (8.0, 34.7),
+    (12.0, 54.1),
+    (16.0, 75.0),
+    (20.0, 97.7),
+    (24.0, 122.3),
+    (28.0, 149.0),
+    (32.0, 178.0),
+    (42.0, 261.5),
+];
+
+/// Cada raya queda sobre el blanco justo cuando el cañón tiene la elevación que pide esa distancia.
+#[test]
+fn the_lines_of_the_sherman_sight_match_its_shells() {
+    let gun = Armament::usual(Model::Sherman).cannon.weapon;
+    let table = FiringTable::new(gun.round("M61").unwrap(), &Environment::default(), 4000.0);
+    for (hundreds, minutes) in LINES {
+        let needed = table.at(hundreds * 91.44).unwrap().elevation.to_degrees() * 60.0;
+        assert!((needed - minutes).abs() < 0.4, "{hundreds}: {needed:.1}")
+    }
+    // La explosiva y la maciza caen distinto, pero de cerca sirven las mismas rayas: menos de medio metro a 800 yardas.
+    for name in ["M72", "M48"] {
+        let table = FiringTable::new(gun.round(name).unwrap(), &Environment::default(), 1000.0);
+        let off = (table.at(731.5).unwrap().elevation.to_degrees() * 60.0 - 34.7).to_radians() / 60.0 * 731.5;
+        println!("{name} a 800 yardas: {off:.2} m");
+        assert!(off.abs() < 0.6);
+    }
+}
+
+/// Al entrar, el Sherman sigue apuntando a lo mismo con el cañón ya levantado; el jugador lo maneja con la cruz.
+#[test]
+fn the_sherman_hits_what_its_sight_shows() {
+    for (round, name) in ["M61", "M72", "M48", "M1919A4"].into_iter().enumerate() {
+        for distance in [100.0, 400.0, 800.0] {
+            let (mut range, target) = at_the_sight(Model::Sherman, distance, round, 0.0);
+            range.run(3.0);
+            let miss = range.shoot().point - target;
+            println!("{name} a {distance} m: {:+.2} m de costado y {:+.2} m de alto", miss.x, miss.y);
+            assert!(miss.x.abs() < 0.9 && miss.y.abs() < 0.6, "{name} a {distance} m: {miss}");
+        }
+    }
+    // La cruz es el eje del cañón: mirando 34,7 minutos por encima del blanco, la raya del 8 queda sobre él.
+    let (range, target) = at_the_sight(Model::Sherman, 731.5, 0, 0.0);
+    let world = range.app.world();
+    let (turret, place) = (world.get::<Turret>(range.tank).unwrap(), world.get::<Transform>(range.tank).unwrap());
+    let spec = TankSpec::sherman();
+    let eye = gun_pose(&spec.turret, turret, *place) * Transform::from_xyz(0.23, 0.0, -0.42);
+    let toward = (target - eye.translation).normalize();
+    let above = (eye.forward().y.asin() - toward.y.asin()).to_degrees() * 60.0;
+    assert!((above - 34.7).abs() < 1.0, "{above:.1} minutos");
+}
+
+/// Al salir de la mira del Sherman la cámara queda en el mismo blanco, no en el cielo de arriba.
+#[test]
+fn leaving_the_sherman_sight_keeps_the_aim() {
+    let (mut range, target) = at_the_sight(Model::Sherman, 800.0, 0, 0.0);
+    range.run(1.0);
+    range.app.insert_resource(CameraInput { sight: true, ..default() });
+    range.app.update();
+    let world = range.app.world_mut();
+    let focus = world.get::<Transform>(range.tank).unwrap().translation + Vec3::Y * TankSpec::sherman().camera.0;
+    let orbit = *world.query::<&Orbit>().single(world).unwrap();
+    let rotation = Quat::from_euler(EulerRot::YXZ, orbit.yaw, -orbit.pitch, 0.0);
+    let view = Transform::from_translation(focus + rotation * Vec3::Z * orbit.distance).with_rotation(rotation);
+    let ahead = aim_direction(&view);
+    let seen = view.translation + ahead * (target.z - view.translation.z) / ahead.z;
+    assert!((seen - target).length() < 1.5, "{seen}");
+}
+
+/// Se carga de a un tiro: después de disparar hay que esperar.
+#[test]
+fn the_sherman_reloads_after_every_shot() {
+    let mut range = Range::with(Model::Sherman, 90.0, 0.0);
+    range.app.world_mut().get_mut::<Turret>(range.tank).unwrap().target = Some(Vec3::new(0.0, 3.0, -90.0));
+    range.run(3.0);
+    range.pull(true, false);
+    range.run(14.0);
+    // Uno enseguida y uno cada 4,5 s.
+    assert_eq!(range.app.world().resource::<Log>().0.len(), 4);
+    let armament = range.app.world().get::<Armament>(range.tank).unwrap();
+    assert_eq!([0, 1, 2, 3].map(|slot| armament.remaining(slot)), [23, 18, 45, 4750]);
 }

@@ -14,6 +14,8 @@ use bevy::{
     world_serialization::{WorldAsset, WorldAssetRoot},
 };
 
+use map::Model;
+
 use crate::{
     damage::marks::Mark,
     physics::ground_layers,
@@ -21,30 +23,50 @@ use crate::{
     vehicle::{spawn_body, spec::TankSpec},
 };
 
+/// Qué tanque se ve, y si es una carcasa.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TankModel {
-    PanzerII,
-    Sherman,
-    ShermanWreck,
+pub struct TankModel {
+    pub model: Model,
+    pub wreck: bool,
 }
 
 impl TankModel {
+    pub const fn new(model: Model) -> Self {
+        Self { model, wreck: false }
+    }
+
+    pub const fn wreck(model: Model) -> Self {
+        Self { model, wreck: true }
+    }
+
+    fn every() -> impl Iterator<Item = Self> {
+        Model::ALL.into_iter().flat_map(|model| [Self::new(model), Self::wreck(model)])
+    }
+
     fn file(self) -> &'static str {
-        match self {
-            Self::PanzerII => "panzer_ii",
-            Self::Sherman => "sherman",
-            Self::ShermanWreck => "sherman_wreck",
+        match (self.model, self.wreck) {
+            (Model::PanzerII, _) => "panzer_ii",
+            (Model::Sherman, false) => "sherman",
+            (Model::Sherman, true) => "sherman_wreck",
         }
     }
 
-    /// Cuánto se hunde en la arena, en metros. La carcasa perdió las orugas y descansa sobre lo que queda.
+    /// Si su carcasa es un modelo aparte. Si no, es el mismo tanque, ennegrecido y con la torreta salida de lugar.
+    pub fn has_own_wreck(self) -> bool {
+        Self::new(self.model).file() != Self::wreck(self.model).file()
+    }
+
+    /// Cuánto se hunde en la arena, en metros. La carcasa del Sherman perdió las orugas y descansa sobre lo que queda.
     pub fn sinkage(self) -> f32 {
-        if self == Self::ShermanWreck { 0.24 } else { 0.0 }
+        if self.wreck && self.has_own_wreck() { 0.24 } else { 0.0 }
     }
 
     /// Distancia, en metros, sobre la que se promedia la pendiente para apoyarlo.
     pub fn footprint(self) -> f32 {
-        if self == Self::PanzerII { 1.4 } else { 1.8 }
+        match self.model {
+            Model::PanzerII => 1.4,
+            Model::Sherman => 1.8,
+        }
     }
 }
 
@@ -53,13 +75,12 @@ pub struct TankPlugin;
 impl Plugin for TankPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TankMaterials>()
-            .insert_resource(TankSpecs { panzer: Arc::new(TankSpec::panzer_ii()), sherman: Arc::new(TankSpec::sherman()) })
+            .insert_resource(TankSpecs(Model::ALL.map(|model| (model, Arc::new(TankSpec::of(model)))).into()))
             .add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| {
-                let models = [TankModel::PanzerII, TankModel::Sherman, TankModel::ShermanWreck];
-                commands.insert_resource(Models(models.map(|model| scene(&assets, model)).to_vec()));
-                commands.insert_resource(Lods(
-                    models.map(|model| (model.file(), assets.load(format!("models/{}_lod.glb", model.file())))).to_vec(),
-                ));
+                commands.insert_resource(Models(TankModel::every().map(|model| scene(&assets, model)).collect()));
+                let lods =
+                    TankModel::every().map(|model| (model.file(), assets.load(format!("models/{}_lod.glb", model.file()))));
+                commands.insert_resource(Lods(lods.collect()));
             })
             .add_systems(Update, (apply_materials, add_lods, keep_marked_detail).chain());
     }
@@ -75,7 +96,7 @@ impl Models {
     }
 }
 
-fn scene(assets: &AssetServer, model: TankModel) -> Handle<WorldAsset> {
+pub fn scene(assets: &AssetServer, model: TankModel) -> Handle<WorldAsset> {
     assets.load(GltfAssetLabel::Scene(0).from_asset(format!("models/{}.glb", model.file())))
 }
 
@@ -146,9 +167,12 @@ fn keep_marked_detail(
 
 /// Fichas compartidas por todos los tanques del mismo modelo.
 #[derive(Resource)]
-pub struct TankSpecs {
-    panzer: Arc<TankSpec>,
-    sherman: Arc<TankSpec>,
+pub struct TankSpecs(HashMap<Model, Arc<TankSpec>>);
+
+impl TankSpecs {
+    pub fn of(&self, model: Model) -> &Arc<TankSpec> {
+        &self.0[&model]
+    }
 }
 
 #[derive(Resource, Default)]
@@ -175,25 +199,16 @@ pub fn spawn(
     turret: f32,
 ) -> Entity {
     let scene = WorldAssetRoot(scene(assets, model));
-    let entity = match model {
-        TankModel::PanzerII => spawn_body(commands, specs.panzer.clone(), place, turret),
-        TankModel::Sherman => spawn_body(commands, specs.sherman.clone(), place, turret),
-        // La carcasa ya no se mueve: es un obstáculo más, con la forma del Sherman sin orugas.
-        TankModel::ShermanWreck => {
-            let sherman = &specs.sherman;
-            let turret = Transform::from_translation(sherman.turret.pivot.into());
-            commands
-                .spawn((
-                    Name::new(model.file()),
-                    RigidBody::Static,
-                    sherman.hull_collider(),
-                    ground_layers(),
-                    Friction::new(0.5),
-                    place,
-                ))
-                .with_child((sherman.turret.shape.collider(), ground_layers(), turret))
-                .id()
-        }
+    let spec = specs.of(model.model);
+    let entity = if model.wreck {
+        // La carcasa ya no se mueve: es un obstáculo más, con la forma del casco sin orugas.
+        let turret = Transform::from_translation(spec.turret.pivot.into());
+        commands
+            .spawn((Name::new(model.file()), RigidBody::Static, spec.hull_collider(), ground_layers(), Friction::new(0.5), place))
+            .with_child((spec.turret.shape.collider(), ground_layers(), turret))
+            .id()
+    } else {
+        spawn_body(commands, spec.clone(), place, turret)
     };
     commands.entity(entity).insert((model, scene));
     entity

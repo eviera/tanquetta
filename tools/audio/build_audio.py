@@ -1,6 +1,6 @@
 """Arma los sonidos del juego a partir de grabaciones CC0.
 
-Uso: python tools/audio/build_audio.py DESCARGAS
+Uso: python tools/audio/build_audio.py DESCARGAS [PASOS]
 
 DESCARGAS tiene:
   arms/Prepared SFX Library/   The Free Firearm Sound Library
@@ -154,6 +154,53 @@ def machine_gun():
         save(f"mg34_{i + 1}", drive(band(layers, 90), 1.6))
 
 
+def tank_gun():
+    """75 mm M3: el mismo cañón de 37 mm, ahora más grave, con mucho más golpe abajo y un retumbo que dura."""
+    rumble = load("fs/675613.mp3", 3.32, 4.4)
+    for i, start in enumerate([3.55, 16.33, 29.12]):
+        body = pitch(onset(load("fs/438508.mp3", start, 2.4)), 0.80)
+        slam = onset(load("bangs/" + ["cannon_02", "cannon_04", "cannon_01"][i] + ".ogg"))
+        burst = onset(load("fs/854186.mp3", 0.27, 0.27))
+        for name, tone, bite, boom in [("gun75", 1.0, 0.55, 1.0), ("gun75he", 0.92, 0.40, 1.1)]:
+            layers = mix(
+                (fade(pitch(body, tone), 0.50), 0.95, 0),
+                (fade(pitch(slam, 0.62 * tone), 0.30), 0.6, 0),
+                (fade(pitch(burst, 0.60 * tone), 0.12), bite, 0),
+                (thump(110 * tone, 34, 1.0, 0.24), boom, 0),
+                (fade(pitch(onset(rumble), 0.8 * tone), 0.75), 0.32, 0.03),
+            )
+            save(f"{name}_{i + 1}", drive(band(layers, 28), 2.2))
+
+
+def browning():
+    """M1919A4: un fusil de calibre casi igual, más grave que la MG 34. Tira a la mitad de cadencia, así que cada tiro respira más."""
+    for i, start in enumerate([1.0, 4.98, 9.12, 14.1]):
+        near = pitch(onset(load(f"{ARMS}/Mosin Nagant/M_21P.wav", start, 0.9)), 0.84)
+        away = onset(load(f"{ARMS}/Mosin Nagant/M_26P.wav", [1.1, 6.06, 10.7, 1.1][i], 0.9))
+        layers = mix(
+            (fade(near, 0.075), 1.0, 0),
+            (fade(band(away, 140), 0.16), 0.40, 0.002),
+            (thump(170, 80, 0.2, 0.035), 0.35, 0),
+            (fade(modes([1300, 2100, 3300], 0.08, 0.012, 30 + i), 0.02), 0.10, 0.016),
+        )
+        save(f"m1919_{i + 1}", drive(band(layers, 75), 1.7))
+
+
+def breech():
+    """El cierre del 75: se abre solo con el retroceso y la vaina cae; después entra el proyectil y el bloque se cierra."""
+    local = np.random.default_rng(75)
+    hiss = lambda length, low, high: band(local.standard_normal(int(length * RATE)), low, high) * np.hanning(int(length * RATE))
+    knock = lambda seed, f, ring: mix(
+        (fade(modes([f, f * 1.6, f * 2.7, f * 4.2], 0.4, ring, seed), ring * 1.6), 0.7, 0),
+        (fade(band(local.standard_normal(int(0.08 * RATE)), 200, 2600), 0.014), 0.9, 0),
+    )
+    drop = pitch(band(load("fs/210102.mp3", 2.32, 0.9), 350), 0.42)
+    opening = mix((knock(1, 260, 0.05), 1.0, 0), (hiss(0.12, 600, 3000), 0.12, 0.05), (fade(drop, 0.5), 0.5, 0.42))
+    save("breech_open_1", opening)
+    close = mix((hiss(0.34, 500, 2600), 0.20, 0), (knock(2, 210, 0.04), 0.6, 0.30), (knock(3, 300, 0.05), 1.0, 0.48))
+    save("breech_close_1", close)
+
+
 def handling():
     casings = load("fs/210102.mp3")
     for i, start in enumerate([2.32, 4.10, 5.45, 9.95]):
@@ -293,6 +340,8 @@ def fires():
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-for step in (cannon, machine_gun, handling, impacts, track_break, explosions, engines, fires):
+steps = (cannon, machine_gun, handling, impacts, track_break, explosions, engines, fires, tank_gun, browning, breech)
+# Con nombres después de la carpeta, hace solo esos.
+for step in [step for step in steps if not sys.argv[2:] or step.__name__ in sys.argv[2:]]:
     step()
     print(step.__name__)

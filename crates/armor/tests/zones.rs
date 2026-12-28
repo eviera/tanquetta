@@ -15,7 +15,10 @@ impl Rng {
 }
 
 fn round(name: &str) -> ballistics::Round {
-    [Weapon::kwk_30(), Weapon::mg_34()].iter().find_map(|weapon| weapon.round(name).cloned()).expect("munición")
+    [Weapon::kwk_30(), Weapon::mg_34(), Weapon::m3_75mm(), Weapon::m1919a4()]
+        .iter()
+        .find_map(|weapon| weapon.round(name).cloned())
+        .expect("munición")
 }
 
 fn speed(name: &str, range: f64) -> f64 {
@@ -265,4 +268,66 @@ fn worn_and_empty_tanks() {
         }
         assert!(matches!(condition.fate, Some(Fate::Burn | Fate::KnockedOut)), "{:?}", condition.fate);
     }
+}
+
+/// Cuántos tiros de 75 mm aguanta cada tanque, y con qué resultado.
+fn duel(armor: &Armor, ammunition: &str, target: (Part, DVec3, DVec3), range: f64) -> (f64, usize) {
+    let penetrator = Penetrator::new(&round(ammunition));
+    let (part, point, normal) = target;
+    let (mut through, mut total, mut counts) = (0, 0, Vec::new());
+    for seed in 1..=200 {
+        let mut rng = Rng(seed * 7919);
+        let mut condition = Condition::new(armor);
+        let mut count = 0;
+        while condition.fate.is_none() && count < 60 {
+            // El tiro llega horizontal: contra una chapa inclinada, eso ya es un ángulo.
+            let ahead = normal.with_y(0.0).normalize();
+            let (sin, cos) = (20.0 * rng.roll()).to_radians().sin_cos();
+            let direction = -ahead * cos + ahead.cross(DVec3::Y) * sin;
+            let mut hit = Hit { direction, ..hit(part, point, normal, 0.0, speed(ammunition, range)) };
+            hit.point.z += 0.8 * (rng.roll() - 0.5);
+            hit.side = Some(Side::Right);
+            let report = strike(armor, &penetrator, &hit, &mut || rng.roll());
+            through += (report.verdict == Verdict::Penetrated && !report.running_gear) as usize;
+            total += 1;
+            condition.take(armor, &report, &mut || rng.roll());
+            condition.burn(4.5, &mut || rng.roll());
+            count += 1;
+        }
+        counts.push(count);
+    }
+    counts.sort_unstable();
+    (through as f64 / total as f64, counts[100])
+}
+
+/// El 75 del Sherman contra el Panzer II y contra otro Sherman.
+#[test]
+fn the_75_mm_gun_does_what_history_says() {
+    let (panzer, sherman) = (Armor::panzer_ii(), Armor::sherman());
+    let front = (Part::Hull, DVec3::new(0.2, 1.1, -1.3), DVec3::new(0.0, 0.3, -1.0));
+    let side = (Part::Hull, DVec3::new(0.9, 1.1, 0.0), DVec3::X);
+    let track = (Part::Track, DVec3::new(1.1, 0.6, 0.0), DVec3::X);
+    for name in ["M61", "M72", "M48"] {
+        for (zone, target) in [("frente", front), ("costado", side), ("oruga", track)] {
+            let (through, shots) = duel(&panzer, name, target, 800.0);
+            println!("{name} contra el Panzer II, {zone} a 800 m: perfora {:.0} %, {shots} tiros", 100.0 * through);
+            // Un tiro alcanza desde cualquier lado; la explosiva contra la oruga puede necesitar más.
+            assert!(shots <= if name == "M48" { 4 } else { 2 }, "{name}, {zone}: {shots}");
+        }
+    }
+    let slope = (Part::Hull, DVec3::new(0.3, 1.5, -2.3), DVec3::new(0.0, 0.7, -0.7));
+    let side = (Part::Hull, DVec3::new(1.3, 1.4, 0.2), DVec3::X);
+    let track = (Part::Track, DVec3::new(1.25, 0.6, 0.0), DVec3::X);
+    for name in ["M61", "M72", "M48"] {
+        for (zone, target) in [("frente inclinado", slope), ("costado", side), ("oruga", track)] {
+            for range in [300.0, 1000.0] {
+                let (through, shots) = duel(&sherman, name, target, range);
+                println!("{name} contra el Sherman, {zone} a {range} m: perfora {:.0} %, {shots} tiros", 100.0 * through);
+            }
+        }
+    }
+    // De costado entra siempre; de frente, por la inclinación, de lejos ya no.
+    assert!(duel(&sherman, "M61", side, 1000.0).0 > 0.95 && duel(&sherman, "M61", side, 1000.0).1 <= 4);
+    assert!(duel(&sherman, "M61", slope, 1000.0).0 < 0.2);
+    assert!(duel(&sherman, "M48", side, 300.0).0 == 0.0 && duel(&sherman, "M48", side, 300.0).1 > 4);
 }

@@ -13,7 +13,7 @@ use crate::{
     audio::{Clip, Sound},
     camera::{self, Orbit, Shake},
     particles::{Particle, Particles},
-    tank::TankModel,
+    tank::{TankModel, scene},
     vehicle::{Tank, Turret, spec::TankSpec, turret::gun_pose},
     weapons::{Dice, effects::flash},
 };
@@ -35,17 +35,12 @@ pub struct FatePlugin;
 
 impl Plugin for FatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| {
-            commands.insert_resource(WreckModel(assets.load(GltfAssetLabel::Scene(0).from_asset("models/sherman_wreck.glb"))));
-        })
-        .add_message::<Sound>()
-        .add_systems(Update, (smolder, perish, char, fade_lights).after(camera::CameraSet));
+        app.init_resource::<BurntPaint>().add_message::<Sound>().add_systems(
+            Update,
+            (smolder, perish, char, (burn_wrecks, topple).after(perish), fade_lights).after(camera::CameraSet),
+        );
     }
 }
-
-/// Carcasa que reemplaza al tanque que explota.
-#[derive(Resource)]
-struct WreckModel(Handle<bevy::world_serialization::WorldAsset>);
 
 /// Tanque fuera de combate.
 #[derive(Component)]
@@ -166,7 +161,7 @@ fn perish(
     mut particles: ResMut<Particles>,
     mut shake: ResMut<Shake>,
     mut sounds: MessageWriter<Sound>,
-    wreck: Res<WreckModel>,
+    assets: Res<AssetServer>,
     camera: Single<&Transform, (With<Orbit>, Without<Dying>)>,
     mut lights: Query<&mut PointLight>,
     mut tanks: Query<(Entity, &mut Dying, &Damage, Option<&Tank>, &Turret, &mut Transform, &TankModel, Option<&BlazeLight>)>,
@@ -191,22 +186,27 @@ fn perish(
             let distance = camera.translation.distance(place.translation);
             shake.0 = shake.0.max(0.45 * (1.0 - distance / 220.0).max(0.0));
         }
-        if *model == TankModel::Sherman && dying.blast.is_some_and(|moment| age > moment + COVER) {
-            place.translation.y -= TankModel::ShermanWreck.sinkage();
-            commands
-                .entity(tank)
-                .insert((WorldAssetRoot(wreck.0.clone()), TankModel::ShermanWreck, RigidBody::Static))
-                .remove::<(Tank, TransformInterpolation, Charring)>();
+        if !model.wreck && dying.blast.is_some_and(|moment| age > moment + COVER) {
+            let wreck = TankModel::wreck(model.model);
+            place.translation.y -= wreck.sinkage();
+            let mut tank = commands.entity(tank);
+            tank.insert((wreck, RigidBody::Static)).remove::<(Tank, TransformInterpolation, Charring)>();
+            if wreck.has_own_wreck() {
+                tank.insert(WorldAssetRoot(scene(&assets, wreck)));
+            }
         }
-        let blown = *model == TankModel::ShermanWreck;
+        let blown = model.wreck;
 
         // Por dónde sale el fuego: las escotillas y, cuando ya no quedan, el hueco de la torreta.
         let up = place.up().lerp(Vec3::Y, 0.5).normalize();
         let openings: Vec<Vec3> = match spec {
             Some(Tank(spec)) if !blown => damage.armor.hatches.iter().map(|hatch| vent(hatch, spec, turret, &place)).collect(),
-            _ => vec![place.transform_point(Vec3::new(0.0, 1.95, 0.0)), place.transform_point(Vec3::new(0.0, 1.6, 1.6))],
+            _ => {
+                let deck = Vec3::new(damage.armor.deck.at.0 as f32, damage.armor.deck.at.1 as f32, damage.armor.deck.at.2 as f32);
+                vec![place.transform_point(Vec3::Y * (deck.y + 0.15)), place.transform_point(deck - Vec3::Y * 0.2)]
+            }
         };
-        let deck = place.transform_point(Vec3::new(0.0, 1.75, 1.6));
+        let deck = place.transform_point(Vec3::new(0.0, damage.armor.deck.at.1 as f32 - 0.05, 1.6));
 
         if dying.fate == Fate::KnockedOut {
             let strength = (1.0 - age / 40.0).clamp(0.15, 1.0);
@@ -473,11 +473,85 @@ fn char(
         }
         for handle in &charring.0 {
             if let Some(mut material) = materials.get_mut(handle) {
-                let shade = 1.0 - 0.86 * burnt;
-                material.base_color = Color::linear_rgb(shade, shade * (1.0 - 0.06 * burnt), shade * (1.0 - 0.1 * burnt));
-                material.perceptual_roughness = 1.0;
-                material.metallic = 1.0 - burnt;
-                material.reflectance = 0.5 - 0.35 * burnt;
+                scorch(&mut material, burnt);
+            }
+        }
+    }
+}
+
+/// Pintura quemada: `burnt` va de 0, sana, a 1, hollín y chapa.
+fn scorch(material: &mut StandardMaterial, burnt: f32) {
+    let shade = 1.0 - 0.86 * burnt;
+    material.base_color = Color::linear_rgb(shade, shade * (1.0 - 0.06 * burnt), shade * (1.0 - 0.1 * burnt));
+    material.perceptual_roughness = 1.0;
+    material.metallic = 1.0 - burnt;
+    material.reflectance = 0.5 - 0.35 * burnt;
+}
+
+/// Versión quemada de cada material, para las carcasas que usan el modelo del tanque sano.
+#[derive(Resource, Default)]
+struct BurntPaint(HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>);
+
+/// Pieza que ya está quemada.
+#[derive(Component)]
+struct Scorched;
+
+/// Las carcasas sin modelo propio son el mismo tanque, negro. Vale para el que acaba de explotar y para el que ya estaba así en el mapa,
+/// cuyas piezas aparecen de a poco.
+fn burn_wrecks(
+    mut commands: Commands,
+    wrecks: Query<(Entity, &TankModel)>,
+    children: Query<&Children>,
+    mut parts: Query<&mut MeshMaterial3d<StandardMaterial>, (Without<Mark>, Without<Scorched>)>,
+    mut paint: ResMut<BurntPaint>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for (wreck, model) in &wrecks {
+        if !model.wreck || model.has_own_wreck() {
+            continue;
+        }
+        for entity in children.iter_descendants(wreck) {
+            let Ok(mut part) = parts.get_mut(entity) else { continue };
+            let id = part.0.id();
+            let burnt = match paint.0.entry(id) {
+                Entry::Occupied(burnt) => burnt.into_mut(),
+                Entry::Vacant(slot) => {
+                    let Some(mut material) = materials.get(id).cloned() else { continue };
+                    scorch(&mut material, 1.0);
+                    slot.insert(materials.add(material))
+                }
+            };
+            part.0 = burnt.clone();
+            commands.entity(entity).insert(Scorched);
+        }
+    }
+}
+
+/// La torreta de una carcasa ya está fuera de lugar.
+#[derive(Component)]
+struct Toppled;
+
+/// A las mismas carcasas, la explosión les saca la torreta de su anillo y les tumba el cañón. ESTIMADO, para que se note de lejos.
+fn topple(
+    mut commands: Commands,
+    wrecks: Query<(Entity, &TankModel), Without<Toppled>>,
+    children: Query<&Children>,
+    mut parts: Query<(&Name, &mut Transform)>,
+) {
+    for (wreck, model) in &wrecks {
+        if !model.wreck || model.has_own_wreck() {
+            continue;
+        }
+        for entity in children.iter_descendants(wreck) {
+            let Ok((name, mut place)) = parts.get_mut(entity) else { continue };
+            match name.as_str() {
+                "Turret" => {
+                    place.translation += Vec3::new(0.24, 0.10, 0.16);
+                    place.rotation *= Quat::from_euler(EulerRot::YXZ, 0.35, 0.10, -0.17);
+                    commands.entity(wreck).insert(Toppled);
+                }
+                "Gun" => place.rotation = Quat::from_rotation_x(-0.12),
+                _ => {}
             }
         }
     }

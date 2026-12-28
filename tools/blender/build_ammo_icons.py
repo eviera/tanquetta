@@ -1,11 +1,13 @@
-"""Dibuja las municiones del Panzer II para los recuadros de la pantalla.
+"""Dibuja las municiones de cada tanque para los recuadros de la pantalla.
 
     blender -b --factory-startup --python tools/blender/build_ammo_icons.py
 
 Genera `assets/textures/hud/*.png` con fondo transparente. Las medidas de vainas y proyectiles están en milímetros:
 20 × 138 mm B y 7,92 × 57 mm. Los colores: negro la perforante, negro con punta blanca la de tungsteno y amarillo la
 explosiva (https://forum.warthunder.com/t/german-ww2-spaag-flaks-20-50mm-and-their-ammunition/833); punta negra para la SmK con
-trazadora (https://en.wikipedia.org/wiki/K_bullet). La forma exacta de los proyectiles es ESTIMADA.
+trazadora (https://en.wikipedia.org/wiki/K_bullet). Las del Sherman: 75 × 350 mm R y 7,62 × 63 mm; negras las perforantes y verde
+oliva con ojiva de espoleta la explosiva, que eran los colores del ejército de Estados Unidos en 1943. La M61 lleva capuchón y ojiva
+postiza; la M72 es maciza. La forma exacta de los proyectiles es ESTIMADA.
 """
 
 import math
@@ -25,6 +27,8 @@ YELLOW = ((0.80, 0.47, 0.03), 0.0, 0.42)
 PALE = ((0.70, 0.70, 0.66), 0.0, 0.45)
 NICKEL = ((0.60, 0.50, 0.40), 1.0, 0.30)
 LINK = ((0.09, 0.09, 0.10), 1.0, 0.42)
+OLIVE = ((0.105, 0.125, 0.045), 0.0, 0.45)
+CLOTH = ((0.50, 0.44, 0.31), 0.0, 0.85)
 
 
 def material(look):
@@ -124,6 +128,58 @@ def belt():
                 bpy.context.object.data.materials.append(material(LINK))
 
 
+def gun_case():
+    """Vaina de 75 × 350 mm R."""
+    lathe([(0, 41), (1, 43.4), (4.2, 43.4), (5, 40.4), (8, 40.4), (290, 38.6), (318, 37.9), (350, 37.8), (350, 36.4)], BRASS)
+
+
+def gun_round(nose, paint):
+    gun_case()
+    lathe([(349, 37.0), (352, 37.0)], paint)
+    lathe([(352, 38.6), (366, 38.6)], COPPER)
+    lathe([(366, 37.2), (430, 37.2)], paint)
+    nose()
+
+
+def capped_round():
+    def nose():
+        # Capuchón apenas más ancho y, encima, la ojiva de chapa que corta el aire.
+        lathe([(430, 37.2), (452, 37.2), (453, 37.4), (470, 36.2)], BLACK)
+        lathe([(470, 36.2)] + ogive(472, 585, 35.4, 2.5), BLACK)
+
+    gun_round(nose, BLACK)
+
+
+def shot_round():
+    gun_round(lambda: lathe([(430, 37.2)] + ogive(440, 540, 37.2, 1.5), BLACK), BLACK)
+
+
+def shell_round():
+    def nose():
+        lathe([(430, 37.2), (500, 37.2)] + ogive(502, 622, 37.2, 21.0)[:-3], OLIVE)
+        lathe([(596, 24.5), (600, 25.5), (606, 25.0), (640, 14.5), (652, 11.0), (654, 9.0)], STEEL)
+
+    gun_round(nose, OLIVE)
+
+
+def cloth_belt():
+    """Cinta de tela de la Browning, con cartuchos de 7,62 × 63 mm."""
+    pitch = 15.2
+    for i in range(14):
+        z = (6.5 - i) * pitch
+        x = 1.0 * math.sin(i * 0.7)
+        lathe([(0, 5.2), (0.6, 6.0), (1.3, 6.0), (2.0, 5.2), (3.4, 5.2), (4.2, 5.97), (49.5, 5.6), (54, 4.35), (63.3, 4.3),
+               (63.3, 3.95)], BRASS, x, z)
+        nose = ogive(66, 84.8, 3.92, 0.5)
+        lathe([(62.8, 3.92)] + nose[:9], COPPER, x, z)
+        # Punta negra: perforante.
+        lathe(nose[8:], BLACK, x, z)
+        lathe([(15, 6.1), (15, 6.9), (45, 6.8), (45, 5.9)], CLOTH, x, z)
+        if i < 13:
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(x + 30, 0.5, z - pitch / 2), scale=(30, 2.4, pitch * 0.55))
+            bpy.context.object.data.materials.append(material(CLOTH))
+
+
 def light(location, size, power):
     data = bpy.data.lights.new("luz", "AREA")
     data.size, data.energy = size, power
@@ -187,3 +243,19 @@ render("pzgr_39.png", solid_round, 102.5, 222, 8)
 render("pzgr_40.png", tungsten_round, 102.5, 222, 8)
 render("sprgr_39.png", explosive_round, 102.5, 222, 8)
 render("mg_34.png", belt, 40.2, 236, 90)
+
+
+def scaled(build, factor):
+    """Las de 75 mm son mucho más grandes: se achican para que la luz y la cámara sirvan igual."""
+    def small():
+        build()
+        for item in bpy.context.collection.objects:
+            item.scale = (factor,) * 3
+    return small
+
+
+# Las tres a la misma escala, así se ve cuál es más larga.
+render("m61.png", scaled(capped_round, 0.33), 0.33 * 327, 222, 8)
+render("m72.png", scaled(shot_round, 0.33), 0.33 * 327, 222, 8)
+render("m48.png", scaled(shell_round, 0.33), 0.33 * 327, 222, 8)
+render("m1919a4.png", cloth_belt, 42.4, 236, 90)

@@ -46,8 +46,11 @@ impl Mission {
         let time = format!("{}:{:02}", seconds / 60, seconds % 60);
         let (total, shots) = (self.total, self.shots);
         let down = match total {
-            1 => lang.of(("The Sherman was knocked out", "El Sherman quedó fuera de combate")).into(),
-            _ => lang.of((format!("All {total} Shermans knocked out"), format!("Los {total} Sherman quedaron fuera de combate"))),
+            1 => lang.of(("The enemy tank was knocked out", "El tanque enemigo quedó fuera de combate")).into(),
+            _ => lang.of((
+                format!("All {total} enemy tanks knocked out"),
+                format!("Los {total} tanques enemigos quedaron fuera de combate"),
+            )),
         };
         lang.of((
             format!("{down} in {time}\nCannon shots: {shots}     Hits: {hits} ({share:.0}%)\n\nEnter or Menu: play again"),
@@ -191,7 +194,7 @@ fn update_signs(
         0 => lang.of(("No enemies: free roam", "Sin enemigos: recorrido libre")).into(),
         total => {
             let down = mission.destroyed;
-            lang.of((format!("Shermans knocked out: {down} of {total}"), format!("Sherman fuera de combate: {down} de {total}")))
+            lang.of((format!("Tanks knocked out: {down} of {total}"), format!("Tanques fuera de combate: {down} de {total}")))
         }
     };
     if dry && mission.since.is_none() {
@@ -223,7 +226,7 @@ mod tests {
         let tanks: Vec<Entity> = (0..4).map(|_| app.world_mut().spawn(Objective).id()).collect();
         // Uno que no cuenta.
         app.world_mut().spawn(Dying::new(Fate::Burn));
-        let shot = |caliber| Fired { muzzle: Vec3::ZERO, direction: Vec3::X, caliber, round: 0, carrier: Vec3::ZERO };
+        let shot = |caliber| Fired { muzzle: Vec3::ZERO, direction: Vec3::X, caliber, round: String::new(), carrier: Vec3::ZERO };
         app.world_mut().write_message(shot(0.02));
         app.world_mut().write_message(shot(0.00792));
         app.update();

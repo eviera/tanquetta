@@ -42,12 +42,8 @@ pub struct Follow {
     slope: f32,
 }
 
-/// Altura del punto que mira la cámara, sobre el suelo del tanque.
-const FOCUS_HEIGHT: f32 = 2.1;
-
-/// Posición original de la cámara: elevación en radianes y distancia en metros.
+/// Elevación de la cámara en su posición original, en radianes. La altura y la distancia están en la ficha de cada tanque.
 pub const REST_PITCH: f32 = 0.20;
-pub const REST_DISTANCE: f32 = 10.0;
 
 /// Cuánto más arriba del centro de la pantalla está la mira, en radianes. Así el tanque no la tapa y, con la cámara en
 /// su posición original, se apunta a lo lejos y no al suelo de adelante.
@@ -90,12 +86,12 @@ impl Plugin for CameraPlugin {
     }
 }
 
-/// Acomoda la cámara en tercera persona para que la mira quede sobre un punto.
-pub fn orbit_towards(orbit: &mut Orbit, tank: Vec3, point: Vec3) {
+/// Acomoda la cámara en tercera persona para que la mira quede sobre un punto. `focus` es a dónde mira, en el tanque.
+pub fn orbit_towards(orbit: &mut Orbit, focus: Vec3, point: Vec3) {
     // La cámara se corre al girar, así que se corrige unas veces.
     for _ in 0..4 {
         let backward = Quat::from_euler(EulerRot::YXZ, orbit.yaw, -orbit.pitch, 0.0) * Vec3::Z;
-        let (yaw, pitch) = angles(point - (tank + Vec3::Y * FOCUS_HEIGHT + backward * orbit.distance));
+        let (yaw, pitch) = angles(point - (focus + backward * orbit.distance));
         (orbit.yaw, orbit.pitch) = (yaw, AIM_LIFT - pitch);
     }
 }
@@ -157,7 +153,7 @@ pub fn follow(
     }
 
     // El punto de mira acompaña con un poco de retraso en altura, para que los baches se vean en el tanque y no en la cámara.
-    let goal = tank.translation + Vec3::Y * if fixed.is_some() { 1.15 } else { FOCUS_HEIGHT };
+    let goal = tank.translation + Vec3::Y * if fixed.is_some() { 1.15 } else { spec.camera.0 };
     let previous = follow.focus.filter(|focus| focus.distance(goal) < 5.0 && fixed.is_none()).unwrap_or(goal);
     let blend = |rate: f32| 1.0 - (-dt * rate).exp();
     let focus = Vec3::new(
@@ -170,7 +166,8 @@ pub fn follow(
     let backward = Quat::from_euler(EulerRot::YXZ, orbit.yaw, -orbit.pitch, 0.0) * Vec3::Z;
     let probe = Collider::sphere(0.3);
     let config = ShapeCastConfig::from_max_distance(orbit.distance);
-    let blocked = Dir3::new(backward).ok().and_then(|direction| {
+    // Una carcasa es parte del suelo: en las vistas fijas la cámara empezaría adentro y no podría salir.
+    let blocked = Dir3::new(backward).ok().filter(|_| fixed.is_none()).and_then(|direction| {
         spatial.cast_shape(&probe, focus, Quat::IDENTITY, direction, &config, &SpatialQueryFilter::from_mask(Layer::Ground))
     });
     let free = blocked.map_or(orbit.distance, |hit| hit.distance.max(1.5));
@@ -256,7 +253,7 @@ mod tests {
         let tank = spawn_body(&mut app.world_mut().commands(), Arc::new(TankSpec::panzer_ii()), place, 0.0);
         app.world_mut().flush();
         app.world_mut().entity_mut(tank).insert(Player);
-        let start = Orbit { yaw: 3.0, pitch: 0.9, distance: REST_DISTANCE };
+        let start = Orbit { yaw: 3.0, pitch: 0.9, distance: 10.0 };
         let camera = app.world_mut().spawn((start, Follow::default(), Transform::default())).id();
         app.update();
         for frame in 0..90 {

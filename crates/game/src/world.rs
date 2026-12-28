@@ -15,11 +15,11 @@ use bevy::{
     window::PrimaryWindow,
 };
 
-use map::{Map, Model, Motion, Who};
+use map::{Map, Motion, Who};
 
 use crate::{
     ai::Patrol,
-    camera::{Follow, Orbit, REST_DISTANCE, REST_PITCH, Shake, yaw_behind},
+    camera::{Follow, Orbit, REST_PITCH, Shake, yaw_behind},
     controls::Player,
     damage::Damage,
     mission::Objective,
@@ -124,8 +124,9 @@ pub fn window_title(map: &Map) -> String {
 }
 
 /// Vista con la que empieza la partida: detrás del jugador.
-fn first_view(map: &Map) -> Orbit {
-    Orbit { yaw: yaw_behind(Quat::from_rotation_y(-map.player.heading.to_radians())), pitch: REST_PITCH, distance: REST_DISTANCE }
+fn first_view(map: &Map, specs: &TankSpecs) -> Orbit {
+    let yaw = yaw_behind(Quat::from_rotation_y(-map.player.heading.to_radians()));
+    Orbit { yaw, pitch: REST_PITCH, distance: specs.of(map.player.model).camera.1 }
 }
 
 /// Saca los tanques y lo que quedó de la partida anterior, y devuelve la cámara a su lugar.
@@ -133,6 +134,7 @@ fn first_view(map: &Map) -> Orbit {
 fn clear_field(
     mut commands: Commands,
     scenario: Res<Scenario>,
+    specs: Res<TankSpecs>,
     mut cast: ResMut<Cast>,
     shots: Query<Entity, With<Projectile>>,
     trails: Query<Entity, With<Trail>>,
@@ -147,11 +149,16 @@ fn clear_field(
     particles.clear();
     *shake = Shake::default();
     let (mut orbit, mut follow, mut projection) = camera.into_inner();
-    (*orbit, *follow) = (first_view(&scenario.0), Follow::default());
+    (*orbit, *follow) = (first_view(&scenario.0, &specs), Follow::default());
     sight.leave(&mut projection);
 }
 
-fn spawn_sky_and_camera(mut commands: Commands, scenario: Res<Scenario>, mut mediums: ResMut<Assets<ScatteringMedium>>) {
+fn spawn_sky_and_camera(
+    mut commands: Commands,
+    scenario: Res<Scenario>,
+    specs: Res<TankSpecs>,
+    mut mediums: ResMut<Assets<ScatteringMedium>>,
+) {
     commands.spawn(Atmosphere::earth(mediums.add(ScatteringMedium::earth(256, 256))));
 
     // Dónde están y cuánto alumbran lo decide `sky`, según el mapa.
@@ -163,7 +170,7 @@ fn spawn_sky_and_camera(mut commands: Commands, scenario: Res<Scenario>, mut med
         Camera3d::default(),
         // El cielo se suma a este color: con otro, de noche se ve un resplandor marrón.
         Camera { clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
-        first_view(&scenario.0),
+        first_view(&scenario.0, &specs),
         Follow::default(),
         // Las sombras se eligen por la distancia a esta cámara. Sin esto Bevy toma una cualquiera, que puede ser la del menú, y lo que
         // está a más de 60 m del centro del mapa se queda sin sombra.
@@ -193,11 +200,7 @@ fn spawn_tanks(
     mut cast: ResMut<Cast>,
 ) {
     for (who, unit) in scenario.0.units() {
-        let model = match unit.model {
-            Model::PanzerII => TankModel::PanzerII,
-            Model::Sherman if unit.wrecked() => TankModel::ShermanWreck,
-            Model::Sherman => TankModel::Sherman,
-        };
+        let model = TankModel { model: unit.model, wreck: unit.wrecked() };
         // En Bevy los giros crecen hacia el oeste.
         let (yaw, turret) = (-unit.heading.to_radians(), -unit.turret.to_radians());
         let mut place = terrain.resting_transform(unit.at.0, unit.at.1, yaw, model.footprint());
@@ -205,15 +208,12 @@ fn spawn_tanks(
         let tank = tank::spawn(&mut commands, &assets, &specs, model, place, turret);
         let mut tank = commands.entity(tank);
         cast.0.push(tank.id());
-        if model == TankModel::ShermanWreck {
+        if model.wreck {
             continue;
         }
         tank.insert(Damage::of(unit));
-        if unit.model == Model::PanzerII {
-            tank.insert(Armament::of(unit));
-        }
         if who == Who::Player {
-            tank.insert(Player);
+            tank.insert((Player, Armament::of(unit)));
         } else if unit.counts() {
             tank.insert(Objective);
         }

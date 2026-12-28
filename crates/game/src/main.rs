@@ -61,6 +61,9 @@ fn main() {
     if let Some(sky) = capture.as_ref().and_then(|capture| capture.sky) {
         map.sky = sky;
     }
+    if let Some(model) = capture.as_ref().and_then(|capture| capture.player) {
+        map.player.change_model(model);
+    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins

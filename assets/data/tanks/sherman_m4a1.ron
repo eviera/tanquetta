@@ -1,6 +1,7 @@
 // Sherman M4A1. Mismas unidades y ejes que panzer_ii_c.ron.
 //
 // Fuente: [1] https://afvdatabase.com/usa/m4sherman.html (30,3 t; 350 CV netos; 34 km/h sostenidos; torreta 24°/s)
+//   [2] https://www.theshermantank.com/?p=4714 (telescopio M55: 3 aumentos y 12°19' de campo; el M70F que lo siguió tiene lo mismo)
 //   Medidas y posiciones de las ruedas: tomadas del modelo 3D.
 (
     name: "Sherman M4A1",
@@ -34,6 +35,7 @@
         efficiency: 0.80,
     ),
     brake_force: 140000, // ESTIMADO
+    camera: (2.75, 12.0),
     // Cómo maneja el conductor: en m/s², grados/s y grados/s². Todo ESTIMADO, elegido para que sea fluido.
     handling: (
         top_speed: 25,
@@ -48,10 +50,18 @@
         pivot: (0.0, 1.985, 0.040),
         traverse_speed: 24, // [1]
         elevation_speed: 10, // ESTIMADO
+        // La misma ayuda de juego que el Panzer II.
+        holds_aim: true,
         elevation: (-10.0, 25.0),
         shape: (x: (-0.98, 0.98), profile: [(-0.03, -0.98), (0.50, -0.92), (0.72, -0.40), (0.72, 0.90), (0.40, 1.20), (-0.03, 1.00)]),
         gun_pivot: (0.0, 0.313, -0.916),
         barrel: (0.0, 2.06, 0.07),
+        // La ametralladora va a la izquierda del cañón, del lado del cargador, y el telescopio a la derecha, del lado del artillero.
+        // Posición tomada del modelo: las dos canaletas del mantelete.
+        coaxial: Some((-0.23, 0.0, -0.42)),
+        // Telescopio directo M55 [2]. Va con el mantelete ancho (M34A1) que tiene nuestro modelo. Los primeros M4A1 traían solo el
+        // periscopio del artillero, casi sin aumento: es probable que varios de los que pelearon en Túnez apuntaran así.
+        sight: Some((position: (0.23, 0.0, -0.42), field: 12.317, max_range: 3840, reticle: Lines)),
     ),
     hull: [
         (x: (-0.82, 0.82), profile: [(0.42, -2.50), (0.62, -2.90), (0.95, -2.86), (1.10, -2.70), (1.10, 2.70), (0.62, 2.65), (0.42, 2.25)]),

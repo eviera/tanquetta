@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use common::Lang;
 use eframe::egui::{
-    Align, Align2, Area, Button, CentralPanel, Checkbox, Color32, Context, DragValue, Frame, Grid, Id, Layout, Margin, Modal,
-    Panel, Pos2, RichText, ScrollArea, Slider, TextEdit, Ui, Vec2, Window, vec2,
+    Align, Align2, Area, Button, CentralPanel, Checkbox, Color32, ComboBox, Context, DragValue, Frame, Grid, Id, Layout, Margin,
+    Modal, Panel, Pos2, RichText, ScrollArea, Slider, TextEdit, Ui, Vec2, Window, vec2,
 };
 use map::{Model, Motion, SIZE, Unit, Who};
 
@@ -347,9 +347,9 @@ pub fn side_panel(editor: &mut Editor, ui: &mut Ui) {
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 title(ui, lang.of(("NAME", "NOMBRE")));
                 ui.add(TextEdit::singleline(&mut editor.map.name).desired_width(f32::INFINITY).char_limit(60));
+                units_section(editor, ui);
                 sky::section(editor, ui);
                 terrain_section(editor, ui);
-                units_section(editor, ui);
                 problems_section(editor, ui);
             });
         });
@@ -404,9 +404,28 @@ fn terrain_section(editor: &mut Editor, ui: &mut Ui) {
     });
 }
 
+/// Lista para elegir un tanque.
+fn pick_model(ui: &mut Ui, id: &str, model: &mut Model) {
+    ComboBox::from_id_salt(id).width(150.0).selected_text(&model.sheet().name).show_ui(ui, |ui| {
+        for other in Model::ALL {
+            ui.selectable_value(model, other, &other.sheet().name);
+        }
+    });
+}
+
 fn units_section(editor: &mut Editor, ui: &mut Ui) {
     let lang = editor.lang;
     title(ui, lang.of(("TANKS", "TANQUES")));
+    Grid::new("modelos").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
+        ui.label(lang.of(("You drive", "Vos manejás")));
+        let mut own = editor.map.player.model;
+        pick_model(ui, "propio", &mut own);
+        editor.map.player.change_model(own);
+        ui.end_row();
+        ui.label(lang.of(("New enemies", "Enemigos nuevos")));
+        pick_model(ui, "nuevos", &mut editor.enemy);
+        ui.end_row();
+    });
     let rows: Vec<(Who, String, String, bool)> = editor
         .map
         .units()
@@ -527,13 +546,16 @@ fn spot_card(editor: &mut Editor, ui: &mut Ui, at: Vec2) {
     let up = lang.of(("m high", "m de altura"));
     ui.weak(format!("{east:04.0} E  {north:04.0} N · {height:.0} {up} · {slope:.0}°"));
     let wide = |text: &str| Button::new(text.to_string()).min_size(vec2(220.0, 24.0));
-    if ui.add(wide(lang.of(("Place a Sherman here", "Poner un Sherman acá")))).clicked() {
-        let who = editor.place(Model::Sherman, at);
-        editor.selected = Some(who);
-        editor.card = None;
+    for model in Model::ALL {
+        let name = &model.sheet().short;
+        if ui.add(wide(&lang.of((format!("Place an enemy {name} here"), format!("Poner un {name} enemigo acá"))))).clicked() {
+            let who = editor.add(model, at);
+            editor.selected = Some(who);
+            editor.card = None;
+        }
     }
     if ui.add(wide(lang.of(("Bring my tank here", "Traer mi tanque acá")))).clicked() {
-        let who = editor.place(editor.map.player.model, at);
+        let who = editor.bring(at);
         editor.selected = Some(who);
         editor.card = None;
     }
@@ -565,8 +587,12 @@ fn unit_card(editor: &mut Editor, ui: &mut Ui, who: Who) {
     let Some(unit) = editor.map.unit_mut(who) else { return editor.card = None };
     let own = who == Who::Player;
     ui.spacing_mut().slider_width = 130.0;
-    ui.weak(&unit.model.sheet().name);
     Grid::new("datos").num_columns(2).spacing(vec2(12.0, 7.0)).show(ui, |ui| {
+        ui.label(lang.of(("Tank", "Tanque")));
+        let mut model = unit.model;
+        pick_model(ui, "modelo", &mut model);
+        unit.change_model(model);
+        ui.end_row();
         ui.label(lang.of(("Position", "Posición")));
         ui.horizontal(|ui| {
             let edge = SIZE / 2.0 - map::EDGE;
