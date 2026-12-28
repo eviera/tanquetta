@@ -1,11 +1,11 @@
 //! El mapa: fondo, cuadrícula, tanques y mediciones, y todo lo que se hace sobre él con el mouse o el pad.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use common::Lang;
 use eframe::egui::{
-    Align2, Color32, CursorIcon, Event, FontId, Key, MouseWheelUnit, Painter, PointerButton, Pos2, Rect, Response, Sense, Shape,
-    Stroke, StrokeKind, TextureOptions, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CursorGrab, CursorIcon, Event, FontId, Key, MouseWheelUnit, Painter, PointerButton, Pos2, Rect, Response,
+    Sense, Shape, Stroke, StrokeKind, TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
 use map::{Growth, KINDS, SIZE, Unit, Who};
 
@@ -130,7 +130,8 @@ fn navigate(editor: &mut Editor, ui: &Ui, response: &Response) {
 
 /// Tres dedos sobre el pad: hacia arriba acerca y hacia abajo aleja, con cualquier herramienta y también sobre un tanque.
 ///
-/// Con «arrastrar con tres dedos» activado, macOS manda a la vez un arrastre de mouse: se ignora mientras dure el gesto.
+/// Con «arrastrar con tres dedos» activado, macOS manda a la vez un arrastre de mouse: se ignora mientras dure el gesto,
+/// y la flecha se deja quieta, como al correr el mapa con dos dedos.
 fn swipe(editor: &mut Editor, ui: &Ui, response: &Response) {
     let (climb, three) = (editor.trackpad.take(), editor.trackpad.three());
     let (pointer, down) = ui.input(|input| (input.pointer.interact_pos(), input.pointer.primary_down()));
@@ -144,6 +145,16 @@ fn swipe(editor: &mut Editor, ui: &Ui, response: &Response) {
         && climb != 0.0
     {
         editor.view.zoom((SWIPE * climb).exp(), around);
+    }
+    let freeze = editor.swipe.is_some() && editor.trackpad.resting();
+    if freeze != editor.frozen {
+        editor.frozen = freeze;
+        let grab = if freeze { CursorGrab::Locked } else { CursorGrab::None };
+        ui.ctx().send_viewport_cmd(ViewportCommand::CursorGrab(grab));
+    }
+    if editor.swipe.is_some() {
+        // Para enterarse de que terminó aunque no llegue ningún otro aviso.
+        ui.ctx().request_repaint_after(Duration::from_millis(100));
     }
 }
 

@@ -2,7 +2,8 @@
 
 use common::Lang;
 use eframe::egui::{
-    Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2, pos2, vec2,
+    Context, CursorGrab, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2,
+    ViewportCommand, pos2, vec2,
 };
 use map::{Map, Motion, SIZE, Who};
 
@@ -17,6 +18,8 @@ struct Bench {
     ctx: Context,
     editor: Editor,
     time: f64,
+    /// Las veces que se fijó y se soltó la flecha.
+    grabs: Vec<CursorGrab>,
 }
 
 impl Bench {
@@ -28,7 +31,7 @@ impl Bench {
         map.enemies.truncate(1);
         (map.player.at, map.enemies[0].at) = ((0.0, 0.0), (400.0, -400.0));
         let editor = Editor::new(&ctx, map, None);
-        let mut bench = Self { ctx, editor, time: 0.0 };
+        let mut bench = Self { ctx, editor, time: 0.0, grabs: Vec::new() };
         bench.frame(vec![]);
         bench.frame(vec![]);
         bench
@@ -40,7 +43,13 @@ impl Bench {
         let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0)));
         let input = RawInput { screen_rect, time: Some(self.time), max_texture_side: Some(4096), events, ..Default::default() };
         let editor = &mut self.editor;
-        self.ctx.run_ui(input, |ui| editor.ui(ui)).drop_without_applying_deltas();
+        let output = self.ctx.run_ui(input, |ui| editor.ui(ui));
+        for command in output.viewport_output.values().flat_map(|viewport| &viewport.commands) {
+            if let ViewportCommand::CursorGrab(grab) = command {
+                self.grabs.push(*grab);
+            }
+        }
+        output.drop_without_applying_deltas();
     }
 
     fn at(&self, x: f32, z: f32) -> Pos2 {
@@ -318,9 +327,11 @@ fn swipe(bench: &mut Bench, from: Pos2, climb: f32, dragging: bool) {
         }
         bench.frame(events);
     }
-    // Los dedos se levantan antes de que termine el arrastre.
+    // Los dedos se levantan antes de que termine el arrastre, y la flecha queda libre enseguida.
+    assert_eq!(std::mem::take(&mut bench.grabs), [CursorGrab::Locked]);
     bench.editor.trackpad.touch(&[]);
     bench.frame(vec![]);
+    assert_eq!(std::mem::take(&mut bench.grabs), [CursorGrab::None]);
     if dragging {
         bench.frame(vec![button(to, false)]);
     }

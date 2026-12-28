@@ -427,7 +427,8 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - `editor.rs` lleva el estado y la historia para deshacer; `canvas.rs`, el mapa y el mouse; `relief.rs`, el fondo; `panels.rs`, el resto.
   Las pruebas manejan el editor entero con un mouse simulado. No llamar a `ctx` dentro de `input(|…|)`: egui se traba.
 - **Tres dedos en el pad** (`trackpad.rs`, pedido de Emi; solo en la Mac): hacia arriba acerca y hacia abajo aleja, con cualquier herramienta y
-  también sobre un tanque. Emi tiene activado «arrastrar con tres dedos», que manda a la vez un arrastre de mouse: se ignora.
+  también sobre un tanque. Emi tiene activado «arrastrar con tres dedos», que manda a la vez un arrastre de mouse: se ignora,
+  y la flecha se deja quieta.
 
 ### Assets
 

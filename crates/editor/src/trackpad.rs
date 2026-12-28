@@ -44,6 +44,11 @@ impl Trackpad {
         self.0.borrow().last.is_some_and(|(_, at)| at.elapsed() < FRESH)
     }
 
+    /// Si los tres dedos siguen apoyados, aunque estén quietos.
+    pub fn resting(&self) -> bool {
+        self.0.borrow().last.is_some()
+    }
+
     /// Lo que subieron los dedos desde la última vez que se preguntó.
     pub fn take(&self) -> f32 {
         std::mem::take(&mut self.0.borrow_mut().climb)
@@ -72,8 +77,10 @@ impl Trackpad {
                         && !touch.isResting()
                         && NSTouchPhase::Touching.contains(touch.phase())
                 });
+                let before = pad.resting();
                 pad.touch(&down.map(|touch| touch.normalizedPosition().y as f32).collect::<Vec<_>>());
-                if pad.three() {
+                // También al levantarlos, para soltar la flecha.
+                if before || pad.resting() {
                     ctx.request_repaint();
                 }
             }

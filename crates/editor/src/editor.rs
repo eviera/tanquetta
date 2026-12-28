@@ -100,6 +100,8 @@ pub struct Editor {
     pub trackpad: Trackpad,
     /// Punto que queda quieto mientras se acerca o se aleja con tres dedos.
     pub swipe: Option<Pos2>,
+    /// La flecha está quieta, por ese gesto.
+    pub frozen: bool,
     pub hover: Option<Vec2>,
 
     pub notice: Option<Notice>,
@@ -141,6 +143,7 @@ impl Editor {
             gesture: Gesture::None,
             trackpad: Trackpad::default(),
             swipe: None,
+            frozen: false,
             hover: None,
             notice: None,
             asking: None,
