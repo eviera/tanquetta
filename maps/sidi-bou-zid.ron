@@ -1,0 +1,81 @@
+// Mapa de Tanquetta. Se edita con: cargo run -p editor --release
+// Posiciones en metros desde el centro: (este, sur). Rumbos en grados desde el norte, hacia el este.
+(
+    version: 1,
+    name: "Sidi Bou Zid",
+    land: (
+        seed: 0,
+        waves: 1.0,
+        wadis: 1.0,
+        mountains: 1.0,
+        rocks: 1.0,
+        plants: 1.0,
+        ranges: [
+            (
+                bearing: 0.0,
+                distance: 560.0,
+                height: 390.0,
+            ),
+        ],
+        djebels: [
+            (
+                at: (643.0, -661.0),
+                radius: 370.0,
+                height: 140.0,
+                turn: 0.0,
+            ),
+        ],
+        summits: [
+            (
+                at: (551.0, -647.0),
+                lift: -14.14579,
+            ),
+        ],
+    ),
+    player: (
+        model: PanzerII,
+        at: (-34.1, -78.2),
+        heading: 48.0,
+        turret: 22.0,
+    ),
+    enemies: [
+        (
+            model: Sherman,
+            at: (26.0, -62.0),
+            heading: 210.0,
+            turret: -18.0,
+        ),
+        (
+            model: Sherman,
+            at: (-122.7, -133.1),
+            heading: 290.0,
+            turret: -48.0,
+            motion: Patrol(48.0),
+        ),
+        (
+            model: Sherman,
+            at: (82.8, -166.4),
+            heading: 110.0,
+            turret: 35.0,
+            motion: Patrol(70.0),
+        ),
+        (
+            model: Sherman,
+            at: (-70.0, -230.0),
+            heading: 195.0,
+        ),
+        (
+            model: Sherman,
+            at: (134.5, -55.5),
+            heading: 145.0,
+            damage: 100.0,
+        ),
+        (
+            model: Sherman,
+            at: (486.0, -548.1),
+            heading: 290.0,
+            turret: -35.0,
+            objective: false,
+        ),
+    ],
+)
