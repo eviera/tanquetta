@@ -1,4 +1,5 @@
-// El mapa de la demo: llanura inspirada en Sidi Bou Zid, con un djebel al noreste. Es el que se juega si no se pide otro.
+// El mapa de la demo: llanura inspirada en Sidi Bou Zid, con un djebel al noreste. Sin pedir otro se juega
+// maps/sidi-bou-zid.ron; este queda fijo para las pruebas, y se usa si falta aquel.
 // Posiciones en metros desde el centro: (este, sur). Rumbos en grados desde el norte, hacia el este.
 (
     version: 1,

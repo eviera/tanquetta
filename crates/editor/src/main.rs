@@ -1,7 +1,7 @@
 //! Editor de mapas de Tanquetta: genera terrenos, ubica los tanques y mide distancias. Los mapas se juegan con `--map`.
 //!
-//! `cargo run -p editor --release [-- mapa]`. Con `--screenshot archivo.ppm` guarda una imagen de la ventana y cierra;
-//! ver `scripted`.
+//! `cargo run -p editor --release [-- mapa]`; sin mapa, abre el que se juega si no se pide otro.
+//! Con `--screenshot archivo.ppm` guarda una imagen de la ventana y cierra; ver `scripted`.
 
 mod canvas;
 mod editor;
@@ -118,18 +118,15 @@ fn main() -> eframe::Result {
     // Las capturas no dependen de lo que haya elegido quien usa el editor.
     let lang = forced.unwrap_or_else(|| if screenshot.is_some() { Lang::default() } else { Lang::saved() });
     let lang_file = if screenshot.is_some() { None } else { Lang::file() };
-    let (map, path) = match wanted {
-        None => (Map::demo(), None),
-        Some(name) => {
-            let map = Map::find(name).unwrap_or_else(|error| {
-                eprintln!("{}: {}", lang.of(("That map cannot be opened", "No se puede abrir ese mapa")), lang.read(&error));
-                std::process::exit(1);
-            });
-            // Así, al guardar vuelve al mismo archivo.
-            let inside = map::folder().join(format!("{}.ron", name.strip_suffix(".ron").unwrap_or(name)));
-            (map, [PathBuf::from(name), inside].into_iter().find(|path| path.is_file()))
-        }
-    };
+    let map = wanted.map_or_else(Map::usual, |name| Map::find(name)).unwrap_or_else(|error| {
+        eprintln!("{}: {}", lang.of(("That map cannot be opened", "No se puede abrir ese mapa")), lang.read(&error));
+        std::process::exit(1);
+    });
+    // Así, al guardar vuelve al mismo archivo.
+    let path = wanted.map_or_else(map::usual_file, |name| {
+        let inside = map::folder().join(format!("{}.ron", name.strip_suffix(".ron").unwrap_or(name)));
+        [PathBuf::from(name), inside].into_iter().find(|path| path.is_file())
+    });
     let capture = screenshot.map(|path| Capture { path, frame: 0 });
     let viewport = ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_min_inner_size([900.0, 560.0]);
     let options = eframe::NativeOptions {

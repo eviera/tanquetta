@@ -37,7 +37,7 @@ use bevy::{
 use common::{Lang, Message};
 use map::Map;
 
-/// Mapa pedido al abrir el juego: `--map nombre`, o el nombre solo. Sin nada, el de la demo.
+/// Mapa pedido al abrir el juego: `--map nombre`, o el nombre solo. Sin nada, `maps/sidi-bou-zid.ron`.
 fn chosen_map() -> Result<Map, Message> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flagged = args
@@ -47,7 +47,7 @@ fn chosen_map() -> Result<Map, Message> {
     let bare = args.first().filter(|arg| !arg.starts_with('-'));
     match flagged.transpose()?.or(bare) {
         Some(name) => Map::find(name),
-        None => Ok(Map::demo()),
+        None => Map::usual(),
     }
 }
 

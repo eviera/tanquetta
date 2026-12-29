@@ -49,7 +49,7 @@ Pedido explícitamente:
 editor. Hay tres: Panzer II, Sherman y Abrams M1A2 (pedido de Emi). `maps/sidi-bou-zid-sherman.ron` y `sidi-bou-zid-abrams.ron` son para
 probarlos. **Los enemigos disparan si descubren al jugador**, con cinco niveles de tripulación que se eligen en el editor (sección 9).
 
-Fuera de alcance: multijugador, progresión, infantería, aviación, menús elaborados.
+Fuera de alcance: multijugador, progresión, aviación, menús elaborados. La infantería quedó anotada para después (sección 10).
 
 **Ambientación:** Túnez, febrero de 1943, mapa ficticio inspirado en la zona de Sidi Bou Zid. Es donde la
 10.ª y la 21.ª División Panzer enfrentaron a los Sherman de la 1.ª División Blindada estadounidense, así
@@ -110,7 +110,7 @@ Comandos (válidos a partir de la fase 0):
 ```
 cargo run -p game --features dev        # desarrollo, compila más rápido
 cargo run -p game --release             # jugar
-cargo run -p game --release -- --map nombre   # jugar un mapa de maps/ (o la ruta de un archivo); sin nombre, el de la demo
+cargo run -p game --release -- --map nombre   # jugar un mapa de maps/ (o la ruta de un archivo); sin nombre, maps/sidi-bou-zid.ron
     # empieza en la presentación; --skip-menu va directo al mapa, y es lo que usa el editor
 cargo run -p editor --release           # editor de mapas; opciones para capturas en main.rs, `scripted`
 cargo run -p game --features dev -- --screenshot captura.png   # guarda una imagen de la escena y cierra
@@ -465,6 +465,8 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 - **Presentación:** aparece enseguida y el mapa se carga atrás; «Nuevo juego» espera si todavía falta. Opciones: nuevo juego,
   cargar mapa, configuración, ayuda y salir, que pregunta antes y viene con el «No» elegido. Todo anda con teclado, mouse y control.
+- **Mapa predeterminado** (`Map::usual`, pedido de Emi): `maps/sidi-bou-zid.ron`, que Emi cambia con el editor; se lee al abrir el juego o el editor.
+  `demo.ron` queda fijo: es el de las pruebas y el que se usa si falta aquel. Para capturas que haya que comparar, `--map demo`.
 - **Cargar mapa** (`menu/maps.rs`): el de la demo y los de `maps/`, que se leen al abrir la lista. Elegir uno empieza a jugarlo; queda puesto
   para «Nuevo juego» hasta cerrar el juego. Un archivo que no se entiende aparece apagado, con el motivo.
 - **Cambio de mapa con el juego abierto** (`ChangeMap`, en `world.rs`): lo que depende del mapa se arma en `LayOut` y se marca `Scenery`, que se
@@ -570,6 +572,23 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* un mapa hecho en el editor se juega con `--map`. Falta que Emi la pruebe.
 - [x] **Fase 10. Presentación.** Pantalla inicial, pausa, ayuda con el control y el teclado dibujados, y confirmación al salir.
       Falta que Emi la pruebe.
+
+### Para después (lista de Emi, 29/12/2026)
+
+Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
+
+- [ ] Minimapa, radar o ambos.
+- [ ] Escenario urbano de la Segunda Guerra.
+- [ ] Escenario urbano: pueblo en las afueras de Kandahar.
+- [ ] Tanque ruso moderno (T-80).
+- [ ] Artillería móvil.
+- [ ] Ampliar el terreno a un cuadrado más grande.
+- [ ] Agua en el terreno: ríos y lagos.
+- [ ] Lluvia.
+- [ ] Infantería estadounidense, rusa o alemana.
+- [ ] En el editor, poder limitar el mapa a la Segunda Guerra, a la guerra moderna, o dejarlo mixto.
+- [ ] Binoculares: con el control, mientras se mantiene apretado un botón; con el teclado, la B los pone y los saca. De la misma época
+      que el tanque que se maneja: en el Abrams, por ejemplo, quizás con telémetro láser.
 
 ## 11. Riesgos
 

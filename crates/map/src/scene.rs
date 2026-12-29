@@ -15,7 +15,9 @@ use crate::{Ground, Land, Model, SIZE, Skill, Sky, Stowage};
 pub const EDGE: f32 = SIZE / 2.0 - 25.0;
 /// Versión del formato de los archivos.
 const VERSION: u32 = 1;
-/// El mapa que se juega si no se pide otro.
+/// El mapa que se juega si no se pide otro, en la carpeta `maps` (pedido de Emi).
+const USUAL: &str = "sidi-bou-zid.ron";
+/// El original, que va dentro del programa: reemplaza al de siempre si falta el archivo, y es el de las pruebas.
 const DEMO: &str = include_str!("../../../assets/data/maps/demo.ron");
 const HEADER: &str = "// Mapa de Tanquetta. Se edita con: cargo run -p editor --release\n\
     // Posiciones en metros desde el centro: (este, sur). Rumbos en grados desde el norte, hacia el este.\n";
@@ -191,6 +193,11 @@ impl Map {
         Self::parse(DEMO).unwrap_or_else(|error| panic!("demo.ron: {}", error.0))
     }
 
+    /// El que se juega si no se pide otro. Se lee del archivo cada vez, así vale lo último que se guardó con el editor.
+    pub fn usual() -> Result<Self, Message> {
+        usual_file().map_or_else(|| Ok(Self::demo()), |path| Self::load(&path))
+    }
+
     /// Un mapa nuevo: solo el jugador, en el centro.
     pub fn new(seed: u32) -> Self {
         let mut land = Land::default();
@@ -292,8 +299,8 @@ impl Map {
         let list = |none: &str| if names.is_empty() { none.into() } else { names.join(", ") };
         let (folder, english, spanish) = (folder.display(), list("none"), list("ninguno"));
         Err((
-            format!("there is no map called “{wanted}” in {folder}. There is: demo (the usual one); saved: {english}"),
-            format!("no hay ningún mapa «{wanted}» en {folder}. Hay: demo (el de siempre); guardados: {spanish}"),
+            format!("there is no map called “{wanted}” in {folder}. There is: demo (the original one); saved: {english}"),
+            format!("no hay ningún mapa «{wanted}» en {folder}. Hay: demo (el original); guardados: {spanish}"),
         ))
     }
 
@@ -354,6 +361,11 @@ pub fn folder() -> PathBuf {
     let beside = std::env::current_exe().ok().into_iter().flat_map(|exe| exe.ancestors().map(PathBuf::from).collect::<Vec<_>>());
     let root = given.into_iter().chain(here.clone()).chain(beside).find(holds_assets);
     root.or(here).unwrap_or_default().join("maps")
+}
+
+/// Archivo del mapa que se juega si no se pide otro, si está.
+pub fn usual_file() -> Option<PathBuf> {
+    Some(folder().join(USUAL)).filter(|path| path.is_file())
 }
 
 /// Los mapas guardados, por orden alfabético.

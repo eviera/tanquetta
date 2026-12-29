@@ -153,6 +153,14 @@ fn problems_are_pointed_out() {
     assert!(problems.iter().any(|problem| problem.who == Some(Who::Player) && problem.text.1.contains("encima")));
 }
 
+/// Sin pedir otro se juega el archivo de `maps`, con lo último que se le haya guardado.
+#[test]
+fn the_usual_map_is_the_saved_one() {
+    let file = folder().join("sidi-bou-zid.ron");
+    assert_eq!(usual_file().as_ref(), Some(&file));
+    assert_eq!(Map::usual().unwrap(), Map::load(&file).unwrap());
+}
+
 /// Los mapas de antes de que hubiera cielo siguen siendo de tarde y despejados.
 #[test]
 fn old_maps_get_the_usual_sky() {
