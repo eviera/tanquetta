@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe a los enemigos que disparan.** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe a los enemigos que disparan, el minimapa y el radar.** Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -384,6 +384,7 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Enderezar el tanque | Retroceso | Vista |
 | Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
 | Ayuda / formas de choque / nivel gráfico | H / F3 / G | – |
+| Prender y apagar el minimapa / el radar | M / N | Mantener cruceta ↑ / ↓ (por la mira ponen la distancia) |
 | Pausa | Esc | Tocar Menú |
 
 La cámara en tercera persona **no tiene zoom**: el zoom es entrar a la mira, donde se ven solo los aparatos de puntería.
@@ -460,6 +461,18 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   También hace el espacio 3D, porque Bevy solo reparte entre izquierda y derecha (`hear`): de un lado llega antes y más nítido a
   un oído; de lejos llega más bajo, sin agudos y con más eco. Los golpes contra la chapa son secos y graves: nada de campanadas
   (pedido de Emi). Emi aprobó el sonido del motor: no tocarlo sin que lo pida.
+
+### Minimapa y radar (`instruments/`, pedido de Emi)
+
+- Los dos abarcan **800 m** (`RANGE`, fijo por ahora), vienen prendidos, se apagan por separado y se recuerda. Por la mira y en la pausa no se ven.
+- **Minimapa** (`minimap.rs`): abajo a la izquierda, norte arriba, el tanque propio en el centro. Muestra a todos los enemigos, aunque no se los
+  vea. El dibujo del relieve es el del editor (`map::chart`): cambiarlo ahí cambia los dos.
+- **Radar** (`radar.rs`, la antena; `scope.rs` y `radar.wesl`, la pantalla): abajo a la derecha, mira hacia adelante **del casco**, 90° para cada
+  lado, y va y vuelve en 4 s. La línea de rayas es la torreta. Es una ayuda de juego: ningún tanque de 1943 llevaba radar.
+- Los pulsos rebotan de verdad: el suelo devuelve más donde da de frente a la antena, y lo que está detrás de una loma o de una roca no aparece.
+  Atraviesa las plantas. Nada cambia en la pantalla hasta que el haz vuelve a pasar.
+- Marcas: **rojo enemigo, verde amigo**, sin nombres (pedido de Emi). Es enemigo el que tiene `Lookout`. Las carcasas son un eco más, sin marca.
+- Lo sólido que se agregue al mapa, como las casas, tiene que llevar `Reflector` para devolver eco.
 
 ### Presentación, pausa y ayuda (`menu/`, pedido de Emi)
 
@@ -577,7 +590,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 
 Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 
-- [ ] Minimapa, radar o ambos.
+- [x] Minimapa y radar. Falta que Emi los pruebe.
 - [ ] Escenario urbano de la Segunda Guerra.
 - [ ] Escenario urbano: pueblo en las afueras de Kandahar.
 - [ ] Tanque ruso moderno (T-80).

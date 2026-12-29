@@ -180,6 +180,8 @@ fn parse_key(text: &str) -> Option<(u32, KeyCode)> {
         KeyCode::KeyF,
         KeyCode::KeyH,
         KeyCode::KeyG,
+        KeyCode::KeyM,
+        KeyCode::KeyN,
         KeyCode::F5,
     ];
     Some((frame.trim().parse().ok()?, known.into_iter().find(|key| format!("{key:?}") == name.trim())?))

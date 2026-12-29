@@ -13,7 +13,7 @@ use bevy::prelude::*;
 
 pub use drive::Patrol;
 use gunner::Gunner;
-pub use watch::Lookout;
+pub use watch::{Lines, Lookout, eyes, landmarks};
 
 use crate::{
     terrain::Terrain,

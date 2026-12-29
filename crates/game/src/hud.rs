@@ -50,6 +50,7 @@ Gunsight: right click or Q / LT (on and off)     Range (Panzer II) or zoom (Abra
 White dot: where you want to aim. Circle: where the shot will land
 Camera back in place: C / press the right stick
 Set upright if you roll over: Backspace / View button     Restart: F5 / hold Menu
+Minimap: M / hold D-pad ↑     Radar: N / hold D-pad ↓     (on and off; not through the gunsight)
 Pause: Esc / tap Menu     Graphics level: G     Show collision shapes: F3",
     "CONTROLES (H para ocultar)
 Avanzar, retroceder, girar: W A S D / stick izquierdo
@@ -62,6 +63,7 @@ Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II) o aumento
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho
 Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
+Minimapa: M / mantener cruceta ↑     Radar: N / mantener cruceta ↓     (prender y apagar; no por la mira)
 Pausa: Esc / tocar Menú     Nivel gráfico: G     Ver las formas de choque: F3",
 );
 

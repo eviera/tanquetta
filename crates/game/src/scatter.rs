@@ -13,6 +13,7 @@ use bevy::{
 use map::{Growth, KINDS, sow};
 
 use crate::{
+    instruments::Reflector,
     physics::ground_layers,
     terrain::{Terrain, load_linear},
     vehicle::{Tank, VehicleState},
@@ -119,7 +120,7 @@ fn spawn_scatter(
                 entity.insert(NotShadowCaster);
             }
             if let Some(collider) = collider {
-                entity.insert((Rock, RigidBody::Static, collider, ground_layers(), Friction::new(0.5)));
+                entity.insert((Rock, Reflector, RigidBody::Static, collider, ground_layers(), Friction::new(0.5)));
             }
             if plant {
                 let reach = if foliage { 0.0 } else { 0.5 * size };

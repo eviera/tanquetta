@@ -9,6 +9,7 @@ mod damage;
 mod dust;
 mod graphics;
 mod hud;
+mod instruments;
 mod lang;
 mod menu;
 mod mission;
@@ -132,6 +133,7 @@ fn main() {
         app.add_plugins((
             hud::HudPlugin,
             threat::ThreatPlugin,
+            instruments::InstrumentsPlugin { remember: capture.is_none() },
             mission::MissionHudPlugin,
             sight::SightHudPlugin,
             damage::bar::BarPlugin,

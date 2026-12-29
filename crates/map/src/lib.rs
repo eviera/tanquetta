@@ -4,6 +4,7 @@
 //! Ejes del mundo: +X este, +Y arriba, −Z norte, con el origen en el centro del mapa. En los archivos y en el editor, los rumbos
 //! van en grados desde el norte y crecen hacia el este, como en una brújula.
 
+pub mod chart;
 mod crew;
 mod ground;
 mod land;

@@ -27,6 +27,7 @@ enum Topic {
     Ammo,
     Sight,
     Game,
+    Map,
 }
 
 impl Topic {
@@ -38,6 +39,7 @@ impl Topic {
             Self::Ammo => Color::srgb(0.52, 0.80, 0.46),
             Self::Sight => Color::srgb(0.71, 0.58, 0.97),
             Self::Game => Color::srgb(0.88, 0.86, 0.82),
+            Self::Map => Color::srgb(0.36, 0.82, 0.76),
         }
     }
 
@@ -49,6 +51,7 @@ impl Topic {
             Self::Ammo => ("AMMUNITION", "MUNICIÓN"),
             Self::Sight => ("GUNSIGHT", "MIRA"),
             Self::Game => ("GAME", "PARTIDA"),
+            Self::Map => ("MAP AND RADAR", "MAPA Y RADAR"),
         }
     }
 }
@@ -124,7 +127,8 @@ const ROWS: [&[Cap]; 6] = [
     ],
     &[
         off(2.25), key(1.0, "Z", KeyCode::KeyZ, Topic::Sight), key(1.0, "X", KeyCode::KeyX, Topic::Sight),
-        key(1.0, "C", KeyCode::KeyC, Topic::View), off(1.0), off(1.0), off(1.0), off(1.0), off(1.0), off(1.0), off(1.0), off(2.75),
+        key(1.0, "C", KeyCode::KeyC, Topic::View), off(1.0), off(1.0), key(1.0, "N", KeyCode::KeyN, Topic::Map),
+        key(1.0, "M", KeyCode::KeyM, Topic::Map), off(1.0), off(1.0), off(1.0), off(2.75),
         gap(1.4), key(1.0, "↑", KeyCode::ArrowUp, Topic::View),
     ],
     &[
@@ -149,7 +153,7 @@ const fn same(key: &'static str) -> Pair {
 }
 
 /// Qué hace cada tecla, por tema.
-const NOTES: [(Topic, &[(Pair, Pair)]); 6] = [
+const NOTES: [(Topic, &[(Pair, Pair)]); 7] = [
     (
         Topic::Drive,
         &[
@@ -198,6 +202,13 @@ const NOTES: [(Topic, &[(Pair, Pair)]); 6] = [
             (same("H"), ("show the controls while playing", "ver los controles al jugar")),
         ],
     ),
+    (
+        Topic::Map,
+        &[
+            (same("M"), ("minimap on and off", "prender y apagar el minimapa")),
+            (same("N"), ("radar on and off", "prender y apagar el radar")),
+        ],
+    ),
 ];
 
 /// Un cartel del control: la pieza que señala, de qué lado va, a qué altura del dibujo, y qué dice.
@@ -226,12 +237,18 @@ const fn callout(
 /// Hasta esta altura, el cartel va arriba del control y pegado a su línea.
 const ABOVE: f32 = 0.0;
 
+/// Lo demás que hace la cruceta.
+const CROSS: Pair = (
+    "← →  select ammunition\nhold ↑  minimap on and off\nhold ↓  radar on and off",
+    "← →  elegir munición\nmantener ↑  minimapa sí o no\nmantener ↓  radar sí o no",
+);
+
 #[rustfmt::skip]
 const CALLOUTS: [Callout; 10] = [
     callout("pad_lt", Trigger::Pad(GamepadButton::LeftTrigger2), Topic::Sight, false, 72.0, ("LT   Gunsight", "LT   Mira"), ("on and off", "entrar y salir")),
     callout("pad_lb", Trigger::Pad(GamepadButton::LeftTrigger), Topic::Ammo, false, 194.0, ("LB   Next ammunition", "LB   Munición siguiente"), same("")),
     callout("pad_left_stick", Trigger::LeftStick, Topic::Drive, false, 423.0, ("Drive", "Manejar"), ("forward, reverse and turn", "avanzar, retroceder y girar")),
-    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 616.0, ("↑ ↓  Gunsight range or zoom", "↑ ↓  Distancia o aumento"), ("← →  select ammunition", "← →  elegir munición")),
+    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 616.0, ("↑ ↓  Gunsight range or zoom", "↑ ↓  Distancia o aumento"), CROSS),
     callout("pad_view", Trigger::Pad(GamepadButton::Select), Topic::Drive, false, -52.0, ("Set the tank upright", "Enderezar el tanque"), same("")),
     callout("pad_menu", Trigger::Pad(GamepadButton::Start), Topic::Game, true, -52.0, ("Pause", "Pausa"), ("hold: restart", "mantener: empezar de nuevo")),
     callout("pad_rt", Trigger::Pad(GamepadButton::RightTrigger2), Topic::Fire, true, 72.0, ("RT   Fire", "RT   Disparar"), ("whatever is selected", "lo que esté elegido")),
@@ -357,9 +374,8 @@ fn gamepad(sheet: &mut ChildSpawnerCommands, assets: &AssetServer, lang: Lang) {
         }
         sheet.spawn(node).with_children(|sign| {
             sign.spawn(words(lang.of(callout.title), 21.0, color));
-            let detail = lang.of(callout.detail);
-            if !detail.is_empty() {
-                sign.spawn(words(detail, 17.0, CREAM.with_alpha(0.85)));
+            for line in lang.of(callout.detail).lines() {
+                sign.spawn(words(line, 17.0, CREAM.with_alpha(0.85)));
             }
         });
     }
@@ -421,12 +437,12 @@ fn keyboard(sheet: &mut ChildSpawnerCommands, assets: &AssetServer, lang: Lang) 
         piece(sheet, assets, (name, parts[name]), corner, SCALE, trigger, topic.color());
     }
 
-    // Tres columnas, con dos temas en cada una.
-    let columns = [[0, 5], [1, 3], [2, 4]];
+    // Tres columnas, con dos o tres temas en cada una.
+    let columns: [&[usize]; 3] = [&[0, 5], &[1, 3], &[2, 4, 6]];
     for (i, topics) in columns.into_iter().enumerate() {
         let node = Node { flex_direction: FlexDirection::Column, row_gap: u(18.0), ..at(LEFT + 418.0 * i as f32, 462.0) };
         sheet.spawn(node).with_children(|column| {
-            for (topic, notes) in topics.map(|topic| NOTES[topic]) {
+            for (topic, notes) in topics.iter().map(|&topic| NOTES[topic]) {
                 column.spawn(Node { flex_direction: FlexDirection::Column, row_gap: u(5.0), ..default() }).with_children(
                     |group| {
                         group.spawn(words(lang.of(topic.name()), 17.0, topic.color()));

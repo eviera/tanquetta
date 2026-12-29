@@ -1,0 +1,119 @@
+//! El minimapa y el radar. Los dos abarcan lo mismo, vienen prendidos y se pueden apagar: lo elegido se recuerda.
+//!
+//! Son ayudas de juego, pedidas por Emi: ningún tanque de 1943 llevaba radar.
+
+mod minimap;
+mod radar;
+mod scope;
+
+use std::path::PathBuf;
+
+pub use radar::Reflector;
+
+use bevy::prelude::*;
+use common::prefs;
+
+use crate::{controls::Switch, menu::Menu, sight::Sight};
+
+/// Metros que abarcan los dos, medidos desde el tanque.
+pub const RANGE: f32 = 800.0;
+
+/// Cuáles están prendidos.
+#[derive(Resource, Debug)]
+struct Instruments {
+    map: bool,
+    radar: bool,
+    /// Dónde se recuerda. Las capturas no lo leen ni lo guardan.
+    file: Option<PathBuf>,
+}
+
+impl Instruments {
+    fn new(file: Option<PathBuf>) -> Self {
+        let saved = prefs::read(file.as_deref());
+        let on = |name: &str| saved.as_ref().is_none_or(|text| text.split_whitespace().any(|word| word == name));
+        Self { map: on("mapa"), radar: on("radar"), file }
+    }
+
+    fn flip(&mut self, switch: Switch) {
+        let on = match switch {
+            Switch::Map => &mut self.map,
+            Switch::Radar => &mut self.radar,
+        };
+        *on = !*on;
+        let names: Vec<_> =
+            [("mapa", self.map), ("radar", self.radar)].iter().filter(|(_, on)| *on).map(|(name, _)| *name).collect();
+        let text = if names.is_empty() { "ninguno".into() } else { names.join(" ") };
+        if let Err(error) = prefs::write(self.file.as_deref(), &text) {
+            warn!("{error}");
+        }
+    }
+}
+
+/// Lo que ocupa cada uno en la pantalla.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+struct Panel(Switch);
+
+pub struct InstrumentsPlugin {
+    pub remember: bool,
+}
+
+impl Plugin for InstrumentsPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(Instruments::new(self.remember.then(|| prefs::file("instrumentos.txt")).flatten()))
+            .add_systems(Update, (flip, show).chain())
+            .add_plugins((minimap::MinimapPlugin, radar::RadarPlugin, scope::ScopePlugin));
+    }
+}
+
+fn flip(mut asked: MessageReader<Switch>, mut instruments: ResMut<Instruments>) {
+    for &switch in asked.read() {
+        instruments.flip(switch);
+    }
+}
+
+/// Por la mira solo se ven los aparatos de puntería, y en la pausa se van para no pisarse con el menú.
+fn show(instruments: Res<Instruments>, sight: Res<Sight>, menu: Option<Res<Menu>>, mut panels: Query<(&Panel, &mut Visibility)>) {
+    let away = sight.active || menu.is_some_and(|menu| menu.open());
+    for (panel, mut visibility) in &mut panels {
+        let on = match panel.0 {
+            Switch::Map => instruments.map,
+            Switch::Radar => instruments.radar,
+        };
+        visibility.set_if_neq(if on && !away { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// Rumbo de brújula de una dirección, en radianes: 0 es el norte y crece hacia el este.
+fn bearing(way: Vec3) -> f32 {
+    way.x.atan2(-way.z)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn they_start_on_and_the_choice_is_remembered() {
+        let file = std::env::temp_dir().join(format!("tanquetta-instrumentos-{}/instrumentos.txt", std::process::id()));
+        let state = || {
+            let saved = Instruments::new(Some(file.clone()));
+            (saved.map, saved.radar)
+        };
+        assert_eq!(state(), (true, true));
+        let mut instruments = Instruments::new(Some(file.clone()));
+        instruments.flip(Switch::Radar);
+        assert_eq!(state(), (true, false));
+        instruments.flip(Switch::Map);
+        assert_eq!(state(), (false, false));
+        instruments.flip(Switch::Radar);
+        assert_eq!(state(), (false, true));
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn bearings_are_those_of_a_compass() {
+        for (way, degrees) in [(Vec3::NEG_Z, 0.0), (Vec3::X, 90.0), (Vec3::NEG_X, -90.0)] {
+            assert!((bearing(way).to_degrees() - degrees).abs() < 1e-3);
+        }
+    }
+}

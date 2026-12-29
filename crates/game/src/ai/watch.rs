@@ -110,7 +110,7 @@ impl Lines<'_, '_> {
 }
 
 /// Puntos de un tanque que se buscan, en sus ejes. El primero es el mejor para apuntar.
-fn landmarks(spec: &TankSpec) -> [Vec3; 6] {
+pub fn landmarks(spec: &TankSpec) -> [Vec3; 6] {
     let (width, _, length) = spec.inertia_box;
     let roof = Vec3::from(spec.turret.pivot);
     let hull = 0.62 * roof.y;
@@ -125,7 +125,7 @@ fn landmarks(spec: &TankSpec) -> [Vec3; 6] {
 }
 
 /// Ojos del comandante: apenas arriba del techo de la torreta.
-fn eyes(spec: &TankSpec, place: Transform) -> Vec3 {
+pub fn eyes(spec: &TankSpec, place: Transform) -> Vec3 {
     let roof = spec.turret.shape.profile.iter().map(|point| point.0).fold(0.0, f32::max);
     place.transform_point(Vec3::from(spec.turret.pivot) + Vec3::Y * (roof + 0.25))
 }

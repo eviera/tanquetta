@@ -10,6 +10,7 @@ use crate::{
     damage::Dying,
     menu::playing,
     mission::Mission,
+    sight::Sight,
     vehicle::{Driver, Tank},
     weapons::Trigger,
     world::Restart,
@@ -37,14 +38,28 @@ pub struct CameraInput {
 #[derive(Message)]
 pub struct ResetTank;
 
+/// Prende o apaga una ayuda de la pantalla.
+#[derive(Message, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Switch {
+    Map,
+    Radar,
+}
+
 pub struct ControlsPlugin;
 
 impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CameraInput>().add_message::<ResetTank>().add_message::<Restart>().add_systems(
-            PreUpdate,
-            (drive, look, use_sight, shoot, grab_cursor, ask_restart).chain().after(bevy::input::InputSystems).run_if(playing),
-        );
+        app.init_resource::<CameraInput>()
+            .add_message::<ResetTank>()
+            .add_message::<Restart>()
+            .add_message::<Switch>()
+            .add_systems(
+                PreUpdate,
+                (drive, look, use_sight, shoot, grab_cursor, ask_restart, switch)
+                    .chain()
+                    .after(bevy::input::InputSystems)
+                    .run_if(playing),
+            );
     }
 }
 
@@ -201,6 +216,35 @@ fn use_sight(
     *wheel = wheel.fract();
 }
 
+/// Segundos que hay que mantener la cruceta para prender o apagar algo.
+const SWITCH_HOLD: f32 = 0.45;
+
+/// Minimapa y radar: M y N, o mantener la cruceta hacia arriba o hacia abajo. Por la mira esas dos ponen la distancia, y ahí ninguno
+/// de los dos se ve: si se la apretó mirando, no cuenta.
+fn switch(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    gamepads: Query<&Gamepad>,
+    sight: Option<Res<Sight>>,
+    mut held: Local<[f32; 2]>,
+    mut switches: MessageWriter<Switch>,
+) {
+    let looking = sight.is_some_and(|sight| sight.active);
+    let ways = [(KeyCode::KeyM, GamepadButton::DPadUp, Switch::Map), (KeyCode::KeyN, GamepadButton::DPadDown, Switch::Radar)];
+    for ((key, button, switch), held) in ways.into_iter().zip(held.iter_mut()) {
+        let before = *held;
+        *held = match gamepads.iter().any(|gamepad| gamepad.pressed(button)) {
+            false => 0.0,
+            // Ya no llega hasta que se suelte.
+            true if looking => f32::INFINITY,
+            true => before + time.delta_secs(),
+        };
+        if keys.just_pressed(key) || (before < SWITCH_HOLD && (SWITCH_HOLD..f32::INFINITY).contains(held)) {
+            switches.write(switch);
+        }
+    }
+}
+
 /// Segundos que hay que mantener el botón Menú para empezar de nuevo sin haber ganado.
 pub const RESTART_HOLD: f32 = 1.0;
 
@@ -268,9 +312,12 @@ fn grab_cursor(buttons: Res<ButtonInput<MouseButton>>, mut cursor: Query<&mut Cu
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{sync::Arc, time::Duration};
 
-    use bevy::input::{InputPlugin, gamepad::GamepadAxis};
+    use bevy::{
+        input::{InputPlugin, gamepad::GamepadAxis},
+        time::TimeUpdateStrategy,
+    };
 
     use super::*;
     use crate::vehicle::spec::TankSpec;
@@ -351,6 +398,35 @@ mod tests {
         app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().clear();
         app.world_mut().run_system_cached(use_sight).unwrap();
         assert!(!app.world().resource::<CameraInput>().sight);
+    }
+
+    /// Hay que mantener la cruceta, y cada vez cambia una sola vez. Con el teclado alcanza un toque.
+    #[test]
+    fn holding_the_cross_switches_the_map_and_the_radar() {
+        let (mut app, _) = setup();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)));
+        let gamepad = app.world_mut().spawn(Gamepad::default()).id();
+        let hold = |app: &mut App, button: GamepadButton, frames: usize| {
+            app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().press(button);
+            let mut asked = Vec::new();
+            for _ in 0..frames {
+                app.update();
+                asked.extend(app.world_mut().resource_mut::<Messages<Switch>>().drain());
+            }
+            app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().release(button);
+            app.update();
+            asked
+        };
+        assert_eq!(hold(&mut app, GamepadButton::DPadUp, 4), []);
+        assert_eq!(hold(&mut app, GamepadButton::DPadUp, 10), [Switch::Map]);
+        assert_eq!(hold(&mut app, GamepadButton::DPadDown, 10), [Switch::Radar]);
+        // Por la mira, la cruceta es del dial, aunque se salga con ella apretada.
+        app.init_resource::<Sight>();
+        app.world_mut().resource_mut::<Sight>().active = true;
+        assert_eq!(hold(&mut app, GamepadButton::DPadUp, 12), []);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyN);
+        app.world_mut().run_system_cached(switch).unwrap();
+        assert_eq!(app.world_mut().resource_mut::<Messages<Switch>>().drain().collect::<Vec<_>>(), [Switch::Radar]);
     }
 
     #[test]
