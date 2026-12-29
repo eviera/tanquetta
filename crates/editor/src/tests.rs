@@ -8,7 +8,7 @@ use eframe::egui::{
 use map::{Map, Model, Motion, SIZE, Skill, Who};
 
 use crate::{
-    canvas::handle,
+    canvas::{handle, label_place},
     editor::{Card, Editor, Measure, Request, Tool, file_name},
     theme,
     view::{View, bearing, coordinates, square},
@@ -431,4 +431,16 @@ fn the_sky_is_part_of_the_map() {
     assert_eq!(bench.editor.map.sky, before);
     bench.editor.redo();
     assert_eq!(bench.editor.map.sky.hour, 22.5);
+}
+
+/// El cartel del alcance va arriba; si ahí no entra, se corre por la circunferencia hasta donde se vea.
+#[test]
+fn the_sight_label_stays_on_screen() {
+    let visible = Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 800.0));
+    let center = pos2(500.0, 400.0);
+    assert!(label_place(center, 200.0, visible).unwrap().distance(pos2(500.0, 200.0)) < 0.1);
+    let moved = label_place(center, 390.0, visible).unwrap();
+    assert!(visible.contains(moved) && (moved.distance(center) - 390.0).abs() < 0.1);
+    // Con todo el mapa visible adentro del círculo, no hay dónde ponerlo.
+    assert_eq!(label_place(center, 2000.0, visible), None);
 }

@@ -544,11 +544,18 @@ fn units(editor: &Editor, painter: &Painter) {
         && !unit.wrecked()
         && unit.shells() > 0
     {
-        let radius = unit.skill.crew().spots(editor.map.player.model) * view.scale;
-        let center = view.to_screen(unit.at.into());
-        ring(painter, center, radius, Stroke::new(1.4, ACCENT.gamma_multiply(0.75)));
-        let text = editor.lang.of(("spots you when still", "te descubre quieto"));
-        tag(painter, center - vec2(0.0, radius), Align2::CENTER_BOTTOM, text, ACCENT);
+        let metres = unit.skill.crew().spots(editor.map.player.model);
+        let (center, radius) = (view.to_screen(unit.at.into()), metres * view.scale);
+        // El borde oscuro la despega del terreno, que es casi tan claro como la línea.
+        painter.circle_filled(center, radius, ACCENT.gamma_multiply(0.10));
+        painter.add(Shape::line(circle(center, radius), Stroke::new(5.5, Color32::from_black_alpha(150))));
+        ring(painter, center, radius, Stroke::new(2.6, ACCENT));
+        if let Some(at) = label_place(center, radius, view.rect) {
+            let metres = (metres / 10.0).round() * 10.0;
+            let text =
+                editor.lang.of((format!("spots you when still: {metres:.0} m"), format!("te descubre quieto: {metres:.0} m")));
+            tag(painter, at, Align2::CENTER_CENTER, &text, ACCENT);
+        }
     }
     for (who, unit) in editor.map.units() {
         let at = view.to_screen(unit.at.into());
@@ -601,12 +608,26 @@ fn units(editor: &Editor, painter: &Painter) {
     }
 }
 
-/// Circunferencia de rayas.
-fn ring(painter: &Painter, center: Pos2, radius: f32, stroke: Stroke) {
+/// Puntos de una circunferencia.
+fn circle(center: Pos2, radius: f32) -> Vec<Pos2> {
     let steps = (radius * 0.5).clamp(40.0, 220.0) as i32;
     let point = |i: i32| center + Vec2::angled(i as f32 / steps as f32 * std::f32::consts::TAU) * radius;
-    let points = (0..=steps).map(point).collect::<Vec<_>>();
-    painter.extend(Shape::dashed_line(&points, stroke, 7.0, 5.0));
+    (0..=steps).map(point).collect()
+}
+
+/// Circunferencia de rayas.
+fn ring(painter: &Painter, center: Pos2, radius: f32, stroke: Stroke) {
+    painter.extend(Shape::dashed_line(&circle(center, radius), stroke, 7.0, 5.0));
+}
+
+/// Dónde escribir el cartel de una circunferencia: arriba, o en el punto más cercano a ese que se vea entero.
+pub fn label_place(center: Pos2, radius: f32, visible: Rect) -> Option<Pos2> {
+    let room = Rect::from_min_max(visible.min + vec2(RULER + 100.0, RULER + 14.0), visible.max - vec2(100.0, 14.0));
+    (0..=720)
+        .map(|quarter| quarter as f32 / 4.0)
+        .flat_map(|degrees| [degrees, -degrees])
+        .map(|degrees| center + direction(degrees) * radius)
+        .find(|at| room.contains(*at))
 }
 
 /// Texto con fondo, para que se lea sobre cualquier terreno.
