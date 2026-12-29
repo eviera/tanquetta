@@ -589,6 +589,9 @@ Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 - [ ] En el editor, poder limitar el mapa a la Segunda Guerra, a la guerra moderna, o dejarlo mixto.
 - [ ] Binoculares: con el control, mientras se mantiene apretado un botón; con el teclado, la B los pone y los saca. De la misma época
       que el tanque que se maneja: en el Abrams, por ejemplo, quizás con telémetro láser.
+- [ ] Que las averías del tanque del jugador afecten su manejo: oruga cortada, motor o transmisión rotos, torreta trabada, etc.
+- [ ] Daño por choque.
+- [ ] Que la hora avance durante la partida, con un multiplicador de velocidad configurable en el editor.
 
 ## 11. Riesgos
 
