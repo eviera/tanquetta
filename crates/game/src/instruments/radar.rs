@@ -4,7 +4,9 @@
 //! que queda detrás de una loma no devuelve nada. Después busca lo sólido que haya dentro del haz: rocas, tanques y, cuando existan,
 //! casas (todo lo que lleve `Reflector`). A diferencia de la vista, atraviesa las plantas.
 //!
-//! Nada se actualiza hasta que el haz vuelve a pasar: un tanque que se mueve sigue dibujado donde estaba.
+//! La pantalla es de fósforo: lo dibujado queda fijo en el vidrio, no en el terreno, y se apaga solo. Hasta que el haz vuelve a pasar
+//! nada se corrige. Por eso, al doblar, cada contacto deja atrás su eco anterior, más débil. El radar no sabe de quién es un tanque,
+//! ni si es una carcasa.
 
 use std::f32::consts::{PI, TAU};
 
@@ -14,21 +16,21 @@ use map::noise;
 
 use super::{Instruments, RANGE, bearing};
 use crate::{
-    ai::{Lines, Lookout, eyes, landmarks},
+    ai::{Lines, eyes, landmarks},
     controls::Player,
-    damage::{Damage, Dying},
+    damage::Dying,
     tank::TankModel,
     terrain::Terrain,
     vehicle::Tank,
     world::Restart,
 };
 
-/// Lo que devuelve el eco además del suelo y de los tanques.
+/// Lo que devuelve el eco, además del suelo y de los tanques.
 #[derive(Component)]
 pub struct Reflector;
 
-/// Direcciones en las que se guarda el eco, en toda la vuelta, y casilleros de distancia en cada una.
-pub const BEAMS: usize = 360;
+/// Direcciones en las que se guarda el eco, una por grado de una punta a la otra del sector, y casilleros de distancia en cada una.
+pub const BEAMS: usize = 181;
 pub const CELLS: usize = 160;
 const CELL: f32 = RANGE / CELLS as f32;
 /// Cada cuántos metros se mide el suelo.
@@ -42,8 +44,10 @@ const PULSES: f32 = 180.0;
 const HALF_BEAM: f32 = 1.3 * PI / 180.0;
 /// Metros del mástil, por encima de la escotilla.
 const MAST: f32 = 1.0;
-/// Segundos que tarda en apagarse el eco en la pantalla. En las puntas el haz vuelve cada 4 s.
-pub const PERSISTENCE: f32 = 4.2;
+/// Segundos que tarda en apagarse el eco en la pantalla. El haz vuelve a pasar a los 2 s por el medio y a los 4 por las puntas. ESTIMADO.
+const PERSISTENCE: f32 = 3.0;
+/// Lo que tarda el haz, de sobra, en pasar por encima de un tanque.
+const PASS: f32 = 0.3;
 
 pub struct RadarPlugin;
 
@@ -60,15 +64,25 @@ impl Plugin for RadarPlugin {
     }
 }
 
-/// Un tanque identificado. Las carcasas no llevan marca: son un eco más, como las rocas.
+/// El eco de un tanque en una pasada del haz.
 #[derive(Clone, Copy, Debug)]
 pub struct Blip {
-    pub tank: Entity,
-    /// Dónde estaba cuando pasó el haz.
-    pub at: Vec3,
-    pub age: f32,
-    /// Enemigo o amigo.
-    pub hostile: bool,
+    pub id: u32,
+    tank: Entity,
+    /// Dónde quedó dibujado: derecha y arriba, en partes del alcance.
+    pub spot: Vec2,
+    age: f32,
+}
+
+impl Blip {
+    pub fn glow(&self) -> f32 {
+        glow(self.age)
+    }
+}
+
+/// Brillo de lo que se dibujó hace `age` segundos, de 0 a 1. Empieza a bajar apenas pasa el haz.
+fn glow(age: f32) -> f32 {
+    (1.0 - age / PERSISTENCE).clamp(0.0, 1.0).powf(1.6)
 }
 
 #[derive(Resource)]
@@ -79,14 +93,15 @@ pub struct Radar {
     pulses: i32,
     /// Rumbo del último pulso.
     last: Option<f32>,
-    /// Rumbo del casco y hacia dónde apunta la antena respecto de él, en radianes.
-    pub heading: f32,
+    /// Hacia dónde apunta la antena respecto del casco, en radianes.
     pub offset: f32,
     /// Lo que devolvió cada casillero, de 0 a 1, por dirección.
     echo: Vec<f32>,
     /// Segundos desde que el haz pasó por cada dirección.
     age: Vec<f32>,
     pub blips: Vec<Blip>,
+    /// Marcas hechas hasta ahora, para numerarlas.
+    marks: u32,
     /// Todavía hay quien la use.
     pub working: bool,
 }
@@ -97,11 +112,11 @@ impl Default for Radar {
             turns: 0.5,
             pulses: 0,
             last: None,
-            heading: 0.0,
             offset: 0.0,
             echo: vec![0.0; BEAMS * CELLS],
             age: vec![PERSISTENCE; BEAMS],
             blips: Vec::new(),
+            marks: 0,
             working: true,
         }
     }
@@ -116,7 +131,7 @@ impl Radar {
     /// Brillo de cada casillero en este momento, de 0 a 255: una fila por dirección.
     pub fn picture(&self) -> impl Iterator<Item = u8> {
         self.echo.chunks(CELLS).zip(&self.age).flat_map(|(beam, age)| {
-            let glow = (1.0 - age / PERSISTENCE).clamp(0.0, 1.0).powf(1.3);
+            let glow = glow(*age);
             beam.iter().map(move |echo| (echo * glow * 255.0) as u8)
         })
     }
@@ -127,24 +142,33 @@ impl Radar {
         self.blips.retain(|blip| blip.age < PERSISTENCE);
     }
 
-    /// Guarda lo que devolvió un pulso en todas las direcciones por las que pasó desde el anterior. Si el tanque dobla mientras la
-    /// antena gira, son varias.
-    fn paint(&mut self, from: f32, to: f32, cells: &[f32; CELLS]) {
-        let degrees = turn(from, to).to_degrees();
-        let steps = degrees.abs().ceil().clamp(1.0, 20.0);
-        for step in 1..=steps as usize {
-            let beam = (from.to_degrees() + degrees * step as f32 / steps).round().rem_euclid(BEAMS as f32) as usize % BEAMS;
-            self.echo[beam * CELLS..][..CELLS].copy_from_slice(cells);
-            self.age[beam] = 0.0;
+    /// Un contacto. Mientras el haz le pasa por encima es una sola marca; en la pasada siguiente deja otra, y la vieja se apaga donde
+    /// estaba.
+    fn mark(&mut self, tank: Entity, spot: Vec2) {
+        if let Some(blip) = self.blips.iter_mut().find(|blip| blip.tank == tank && blip.age < PASS) {
+            (blip.spot, blip.age) = (spot, 0.0);
+            return;
         }
+        self.marks += 1;
+        self.blips.push(Blip { id: self.marks, tank, spot, age: 0.0 });
     }
 
     #[cfg(test)]
-    fn strongest(&self, bearing: f32, distances: std::ops::Range<f32>) -> f32 {
-        let beam = bearing.to_degrees().round().rem_euclid(BEAMS as f32) as usize;
+    fn strongest(&self, offset: f32, distances: std::ops::Range<f32>) -> f32 {
         let cells = (distances.start / CELL) as usize..(distances.end / CELL) as usize;
-        self.echo[beam * CELLS..][cells].iter().copied().fold(0.0, f32::max)
+        self.echo[row(offset) * CELLS..][cells].iter().copied().fold(0.0, f32::max)
     }
+}
+
+/// Renglón en el que se guarda una dirección, medida desde el frente del casco.
+fn row(offset: f32) -> usize {
+    ((offset + SECTOR).to_degrees().round() as usize).min(BEAMS - 1)
+}
+
+/// Lugar en la pantalla de algo que está en esa dirección: derecha y arriba, en partes del alcance.
+fn spot(way: Vec3, heading: f32) -> Vec2 {
+    let (sin, cos) = (bearing(way) - heading).sin_cos();
+    Vec2::new(sin, cos.max(0.0)) * way.xz().length() / RANGE
 }
 
 /// Cuánto hay que girar para pasar de un rumbo a otro, por el lado más corto.
@@ -177,7 +201,7 @@ fn profile(ground: impl Fn(f32) -> f32, height: f32) -> ([f32; CELLS], [f32; CEL
     (echo, skyline)
 }
 
-type Target<'a> = (Entity, &'a Transform, Option<&'a Tank>, Option<&'a TankModel>, Has<Lookout>, Has<Damage>, Has<Dying>);
+type Target<'a> = (Entity, &'a Transform, Option<&'a Tank>);
 
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 fn scan(
@@ -194,7 +218,7 @@ fn scan(
     let own = player.single();
     radar.working = own.is_ok();
     let Ok((own, Tank(spec), place)) = own else { return };
-    radar.heading = bearing(*place.forward());
+    let heading = bearing(*place.forward());
     let antenna = eyes(spec, *place) + Vec3::Y * MAST;
 
     let after = radar.turns + time.delta_secs().min(0.25) / SWEEP;
@@ -204,7 +228,7 @@ fn scan(
         radar.pulses += 1;
         let part = 1.0 - (radar.turns.rem_euclid(2.0) - 1.0).abs();
         radar.offset = (2.0 * part - 1.0) * SECTOR;
-        let azimuth = radar.heading + radar.offset;
+        let azimuth = heading + radar.offset;
         let ahead = Vec2::new(azimuth.sin(), -azimuth.cos());
 
         let ground = |distance: f32| terrain.height(antenna.x + ahead.x * distance, antenna.z + ahead.y * distance);
@@ -235,7 +259,7 @@ fn scan(
                 }
             }
         }
-        for (tank, at, body, model, hostile, sound, dying) in &targets {
+        for (tank, at, body) in &targets {
             let way = (at.translation - antenna).xz();
             if !inside(way, 1.5) {
                 continue;
@@ -246,14 +270,12 @@ fn scan(
             };
             if points.iter().any(|&point| lines.free(antenna, at.transform_point(point), [own, tank])) {
                 echo[(way.length() / CELL) as usize] = 1.0;
-                let wreck = dying || !sound || model.is_some_and(|model| model.wreck);
-                radar.blips.retain(|blip| blip.tank != tank);
-                if !wreck {
-                    radar.blips.push(Blip { tank, at: at.translation, age: 0.0, hostile });
-                }
+                radar.mark(tank, spot(at.translation - antenna, heading));
             }
         }
-        radar.paint(from, azimuth, &echo);
+        let row = row(radar.offset);
+        radar.echo[row * CELLS..][..CELLS].copy_from_slice(&echo);
+        radar.age[row] = 0.0;
     }
     radar.turns = after;
 }
@@ -262,9 +284,8 @@ fn scan(
 mod tests {
     use std::{sync::Arc, time::Duration};
 
-    use armor::Armor;
     use bevy::time::TimeUpdateStrategy;
-    use map::{Land, Map, Model, Skill};
+    use map::{Land, Map, Model};
 
     use super::*;
     use crate::{
@@ -316,7 +337,6 @@ mod tests {
             let place = self.app.world().resource::<Terrain>().resting_transform(x, z, 0.0, 1.8);
             let tank = spawn_body(&mut self.app.world_mut().commands(), Arc::new(TankSpec::of(model)), place, 0.0);
             self.app.world_mut().flush();
-            self.app.world_mut().entity_mut(tank).insert(Damage::new(Arc::new(Armor::sherman())));
             tank
         }
 
@@ -324,30 +344,30 @@ mod tests {
             (0..(seconds * TICK_RATE) as u32).for_each(|_| self.app.update());
         }
 
+        fn marks(&self, tank: Entity) -> Vec<Blip> {
+            self.app.world().resource::<Radar>().blips.iter().filter(|blip| blip.tank == tank).copied().collect()
+        }
+
+        /// El eco más nuevo de un tanque.
         fn sees(&self, tank: Entity) -> Option<Blip> {
-            self.app.world().resource::<Radar>().blips.iter().find(|blip| blip.tank == tank).copied()
+            self.marks(tank).into_iter().min_by(|a, b| a.age.total_cmp(&b.age))
         }
     }
 
-    /// Encuentra lo que tiene adelante, no lo de atrás ni lo que está más lejos, y distingue a los enemigos.
+    /// Encuentra lo que tiene adelante, no lo de atrás ni lo que está más lejos. Arriba va lo que está adelante del casco.
     #[test]
-    fn it_finds_and_identifies_what_is_ahead() {
+    fn it_finds_what_is_ahead() {
         let mut bench = Bench::new();
         let ahead = bench.tank(Model::Sherman, 20.0, -90.0);
         let aside = bench.tank(Model::Abrams, -70.0, -30.0);
         let behind = bench.tank(Model::Sherman, 0.0, 90.0);
         let far = bench.tank(Model::Sherman, 0.0, -900.0);
-        bench.app.world_mut().entity_mut(ahead).insert(Lookout::new(Skill::Rookie.crew()));
-        bench.run(4.0);
-        assert!(bench.sees(ahead).unwrap().hostile);
-        assert!(!bench.sees(aside).unwrap().hostile);
+        bench.run(2.9);
+        for (tank, x, y) in [(ahead, 20.0, 90.0), (aside, -70.0, 30.0)] {
+            let spot = bench.sees(tank).unwrap().spot * RANGE;
+            assert!(spot.distance(Vec2::new(x, y)) < 3.0, "{spot}");
+        }
         assert!(bench.sees(behind).is_none() && bench.sees(far).is_none());
-        // Destruido, sigue devolviendo eco, pero ya no lleva marca.
-        bench.app.world_mut().entity_mut(ahead).remove::<Damage>();
-        bench.run(4.0);
-        assert!(bench.sees(ahead).is_none());
-        let bearing = bearing(Vec3::new(20.0, 0.0, -90.0));
-        assert_eq!(bench.app.world().resource::<Radar>().strongest(bearing, 80.0..105.0), 1.0);
     }
 
     /// Una pared devuelve el pulso y esconde lo que tiene atrás. El eco viejo se apaga solo.
@@ -362,7 +382,7 @@ mod tests {
         assert!(bench.sees(hidden).is_none());
         assert_eq!(bench.app.world().resource::<Radar>().strongest(0.0, 50.0..70.0), 1.0);
         bench.app.world_mut().despawn(wall);
-        bench.run(4.0);
+        bench.run(2.5);
         assert!(bench.sees(hidden).is_some());
         // Sin nadie que la use, la antena se detiene y todo se borra.
         let own = bench.app.world_mut().query_filtered::<Entity, With<Player>>().single(bench.app.world()).unwrap();
@@ -372,22 +392,40 @@ mod tests {
         assert!(!radar.working && radar.blips.is_empty() && radar.picture().all(|pixel| pixel == 0));
     }
 
-    /// Lo que se movió sigue dibujado donde estaba hasta que el haz vuelve a pasar.
+    /// Al doblar, el eco viejo queda donde estaba en la pantalla, y se ve más débil que el nuevo.
     #[test]
-    fn echoes_stay_where_the_beam_left_them() {
+    fn turning_leaves_a_fainter_echo_behind() {
         let mut bench = Bench::new();
         let tank = bench.tank(Model::Sherman, 0.0, -90.0);
-        bench.run(2.0);
-        let first = bench.sees(tank).unwrap();
-        // Con la antena yéndose para un costado, el tanque se corre.
-        while bench.sees(tank).unwrap().age < 0.3 {
+        while bench.sees(tank).is_none_or(|blip| blip.age < 0.4) {
             bench.run(0.02);
         }
-        bench.app.world_mut().get_mut::<Position>(tank).unwrap().0.x = 30.0;
+        let first = bench.sees(tank).unwrap();
+        // El casco gira 30° a la derecha: el contacto pasa a estar 30° a la izquierda.
+        let own = bench.app.world_mut().query_filtered::<Entity, With<Player>>().single(bench.app.world()).unwrap();
+        bench.app.world_mut().get_mut::<Rotation>(own).unwrap().0 = Quat::from_rotation_y(-PI / 6.0);
         bench.run(0.2);
-        assert!((bench.sees(tank).unwrap().at.x - first.at.x).abs() < 0.5);
-        bench.run(2.5);
-        assert!((bench.sees(tank).unwrap().at.x - 30.0).abs() < 2.0);
+        assert_eq!(bench.sees(tank).unwrap().spot, first.spot, "el haz todavía no volvió");
+        while bench.marks(tank).len() < 2 {
+            bench.run(0.02);
+            assert!(bench.sees(tank).is_some(), "se apagó antes de que volviera el haz");
+        }
+        let marks = bench.marks(tank);
+        assert_eq!((marks[0].id, marks[0].spot), (first.id, first.spot));
+        let turned = marks[1].spot.x.atan2(marks[1].spot.y).to_degrees();
+        assert!((turned + 30.0).abs() < 3.0, "{turned}°");
+        assert!(marks[0].glow() > 0.02 && marks[0].glow() < 0.5 * marks[1].glow());
+    }
+
+    /// Quieto, cada pasada dibuja encima de la anterior.
+    #[test]
+    fn a_still_contact_stays_in_one_place() {
+        let mut bench = Bench::new();
+        let tank = bench.tank(Model::Sherman, 0.0, -90.0);
+        bench.run(6.5);
+        let marks = bench.marks(tank);
+        assert!((1..=2).contains(&marks.len()), "{}", marks.len());
+        assert!(marks.iter().all(|mark| mark.spot.distance(marks[0].spot) * RANGE < 1.0));
     }
 
     /// La antena va y viene, sin salirse del sector ni saltear direcciones.
@@ -401,10 +439,14 @@ mod tests {
             (least, most) = (least.min(radar.offset), most.max(radar.offset));
         }
         assert!((least + SECTOR).abs() < 0.03 && (most - SECTOR).abs() < 0.03, "de {least} a {most}");
-        let radar = bench.app.world().resource::<Radar>();
-        let heading = radar.heading.to_degrees().round() as i32;
-        for degrees in -88..=88 {
-            assert!(radar.age[(heading + degrees).rem_euclid(360) as usize] < PERSISTENCE, "quedó sin barrer {degrees}°");
+        // Al terminar una ida, por todas las direcciones pasó hace 2 s o menos.
+        while bench.app.world().resource::<Radar>().way() < 0.0 {
+            bench.app.update();
         }
+        while bench.app.world().resource::<Radar>().way() > 0.0 {
+            bench.app.update();
+        }
+        let ages = &bench.app.world().resource::<Radar>().age;
+        assert!(ages.iter().all(|&age| age < SWEEP + 0.05), "quedaron direcciones sin barrer");
     }
 }

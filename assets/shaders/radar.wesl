@@ -6,8 +6,7 @@ struct Scope {
     // En partes del ancho del recuadro.
     center: vec2<f32>,
     radius: f32,
-    // Radianes, en el sentido de las agujas del reloj. La antena y la torreta, respecto del casco.
-    heading: f32,
+    // La antena y la torreta respecto del casco, en radianes y en el sentido de las agujas del reloj.
     antenna: f32,
     turret: f32,
     way: f32,
@@ -55,7 +54,7 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     var light = 0.15 * max(ring, 0.7 * spoke);
 
     // Lo que devolvió cada lugar.
-    let back = textureSampleLevel(echo, echo_sampler, vec2(part, (angle + scope.heading) / TAU + 0.5 / 360.0), 0.0).r;
+    let back = textureSampleLevel(echo, echo_sampler, vec2(part, (degrees(angle) + 90.5) / 181.0), 0.0).r;
     light += 0.85 * back * smoothstep(0.02, 0.06, part);
 
     // El haz, y el resplandor que deja atrás.

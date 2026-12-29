@@ -470,8 +470,10 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Radar** (`radar.rs`, la antena; `scope.rs` y `radar.wesl`, la pantalla): abajo a la derecha, mira hacia adelante **del casco**, 90° para cada
   lado, y va y vuelve en 4 s. La línea de rayas es la torreta. Es una ayuda de juego: ningún tanque de 1943 llevaba radar.
 - Los pulsos rebotan de verdad: el suelo devuelve más donde da de frente a la antena, y lo que está detrás de una loma o de una roca no aparece.
-  Atraviesa las plantas. Nada cambia en la pantalla hasta que el haz vuelve a pasar.
-- Marcas: **rojo enemigo, verde amigo**, sin nombres (pedido de Emi). Es enemigo el que tiene `Lookout`. Las carcasas son un eco más, sin marca.
+  Atraviesa las plantas.
+- **Todo verde** (pedido de Emi): un contacto es un tanque, sin distinguir amigos, enemigos ni carcasas. Para eso está el minimapa.
+- La pantalla es de fósforo: lo dibujado queda fijo en el vidrio y se apaga en 3 s (`PERSISTENCE`). Al doblar, cada contacto deja atrás su
+  eco anterior, más débil; es así a propósito, no hay que corregirlo.
 - Lo sólido que se agregue al mapa, como las casas, tiene que llevar `Reflector` para devolver eco.
 
 ### Presentación, pausa y ayuda (`menu/`, pedido de Emi)
