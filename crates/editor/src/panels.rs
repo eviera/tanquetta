@@ -432,6 +432,7 @@ fn pick_skill(ui: &mut Ui, id: &str, current: Option<Skill>, lang: Lang, hint: &
 /// Qué se puede esperar de cada nivel.
 fn about(skill: Skill) -> Pair {
     match skill {
+        Skill::NoThreat => ("Never fires or reacts: for trying things out", "Nunca tira ni reacciona: para probar con calma"),
         Skill::Rookie => ("Slow to notice, slow to aim, and misses a lot", "Tarda en ver, tarda en apuntar y yerra mucho"),
         Skill::Trained => ("Knows the basics; surprises confuse it", "Sabe lo básico; una sorpresa la confunde"),
         Skill::Regular => {
@@ -707,10 +708,14 @@ fn unit_card(editor: &mut Editor, ui: &mut Ui, who: Who) {
             )),
         );
     } else if !own {
-        let crew = unit.skill.crew();
-        let (sight, delay) = ((crew.spots(prey) / 10.0).round() * 10.0, crew.reaction + crew.aim);
         let name = &prey.sheet().short;
-        if unit.shells() > 0 {
+        if unit.skill.crew().is_none() {
+            ui.weak(lang.of((
+                "It never fires, even if you hit it. If it is moving, it keeps patrolling.",
+                "Nunca dispara, aunque le pegues. Si es móvil, sigue paseando.",
+            )));
+        } else if let Some(crew) = unit.skill.crew().filter(|_| unit.shells() > 0) {
+            let (sight, delay) = ((crew.spots(prey) / 10.0).round() * 10.0, crew.reaction + crew.aim);
             ui.weak(lang.of((
                 format!("Spots your {name} at {sight:.0} m if it stands still in the open, and fires about {delay:.0} s later."),
                 format!("Descubre a tu {name} a {sight:.0} m si está quieto y a la vista, y tira unos {delay:.0} s después."),

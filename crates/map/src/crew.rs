@@ -1,4 +1,4 @@
-//! Las tripulaciones enemigas: cinco niveles, de la más verde a la mejor.
+//! Las tripulaciones enemigas: cinco niveles, de la más verde a la mejor, y una que no pelea, para probar cosas con calma.
 
 use std::{collections::BTreeMap, sync::OnceLock};
 
@@ -10,6 +10,8 @@ use crate::Model;
 /// Qué tan buena es la tripulación de un enemigo.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Skill {
+    /// Nunca dispara ni reacciona. Si es móvil, pasea igual.
+    NoThreat,
     Rookie,
     Trained,
     #[default]
@@ -48,10 +50,11 @@ impl Crew {
 }
 
 impl Skill {
-    pub const ALL: [Self; 5] = [Self::Rookie, Self::Trained, Self::Regular, Self::Veteran, Self::Elite];
+    pub const ALL: [Self; 6] = [Self::NoThreat, Self::Rookie, Self::Trained, Self::Regular, Self::Veteran, Self::Elite];
 
     pub fn label(self) -> Pair {
         match self {
+            Self::NoThreat => ("No threat", "Inofensiva"),
             Self::Rookie => ("Rookie", "Novata"),
             Self::Trained => ("Trained", "Entrenada"),
             Self::Regular => ("Regular", "Regular"),
@@ -60,12 +63,13 @@ impl Skill {
         }
     }
 
-    pub fn crew(self) -> &'static Crew {
+    /// Lo que sabe hacer, si pelea.
+    pub fn crew(self) -> Option<&'static Crew> {
         static CREWS: OnceLock<BTreeMap<Skill, Crew>> = OnceLock::new();
         let crews = CREWS.get_or_init(|| {
             ron::from_str(include_str!("../../../assets/data/crews.ron")).unwrap_or_else(|error| panic!("crews.ron: {error}"))
         });
-        &crews[&self]
+        (self != Self::NoThreat).then(|| &crews[&self])
     }
 
     pub(crate) fn is_usual(&self) -> bool {
@@ -80,8 +84,9 @@ mod tests {
     /// Cada nivel es mejor que el anterior en todo lo que se mide.
     #[test]
     fn every_level_beats_the_one_below() {
-        for pair in Skill::ALL.windows(2) {
-            let (worse, better) = (pair[0].crew(), pair[1].crew());
+        assert!(Skill::NoThreat.crew().is_none());
+        for pair in Skill::ALL[1..].windows(2) {
+            let (worse, better) = (pair[0].crew().unwrap(), pair[1].crew().unwrap());
             let grows = |of: fn(&Crew) -> f32| of(better) > of(worse);
             assert!(
                 grows(|c| c.sight) && grows(|c| c.around) && grows(|c| c.memory) && grows(|c| c.lead) && grows(|c| c.correction)

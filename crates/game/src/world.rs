@@ -215,7 +215,7 @@ fn spawn_tanks(
         if who == Who::Player {
             tank.insert((Player, Armament::of(unit)));
         } else {
-            tank.insert((Armament::manned(unit, unit.skill.crew()), ai::crew(unit.skill)));
+            ai::man(&mut tank, unit);
             if unit.counts() {
                 tank.insert(Objective);
             }

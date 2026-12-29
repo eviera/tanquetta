@@ -1,5 +1,7 @@
 // Las tripulaciones enemigas, de la más verde a la mejor. El nivel de cada una se elige en el editor.
 //
+// La inofensiva (NoThreat) no está acá porque no ve, no apunta ni tira.
+//
 // Todo es ESTIMADO: son valores de juego, elegidos para que la diferencia entre un nivel y otro se note. La balística, el blindaje y la
 // velocidad de la torreta son los mismos para todas: una tripulación mejor no tiene un cañón mejor, lo usa mejor.
 //

@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe a los enemigos que disparan, el minimapa y el radar.** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que apruebe a los enemigos que disparan.** Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -47,7 +47,7 @@ Pedido explícitamente:
 
 **Después de la demo, pedido por Emi:** el jugador puede manejar cualquier tanque y los enemigos pueden ser cualquiera; se elige en el
 editor. Hay tres: Panzer II, Sherman y Abrams M1A2 (pedido de Emi). `maps/sidi-bou-zid-sherman.ron` y `sidi-bou-zid-abrams.ron` son para
-probarlos. **Los enemigos disparan si descubren al jugador**, con cinco niveles de tripulación que se eligen en el editor (sección 9).
+probarlos. **Los enemigos disparan si descubren al jugador**, con cinco niveles de tripulación, y uno que no pelea, que se eligen en el editor (sección 9).
 
 Fuera de alcance: multijugador, progresión, aviación, menús elaborados. La infantería quedó anotada para después (sección 10).
 
@@ -445,7 +445,8 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   distancia, el tamaño, el movimiento, el fogonazo, la noche y para dónde miran. Con 0 tiros de cañón no disparan: sirven de blanco.
 - **Niveles de tripulación** (`map::Skill`, `crews.ron`, todo `ESTIMADO`): novata, entrenada, regular (la normal), veterana y élite. Cambian
   a qué distancia descubren, cuánto tardan, cuánto yerran y corrigen, y qué saben hacer (avisar por radio, dar el frente, correrse, buscar).
-  Las pruebas `better_crews_*` comparan los cinco: a 600 m, contra un blanco quieto, aciertan entre un 15 y un 87 %, aproximadamente.
+  `NoThreat` (inofensiva, pedido de Emi) no tira ni reacciona, para probar cosas: `Skill::crew()` da `None` y no lleva `Lookout`.
+  Las pruebas `better_crews_*` comparan los otros cinco: a 600 m, contra un blanco quieto, aciertan entre un 15 y un 87 %, aproximadamente.
 - **Lo que ve el jugador** (`threat.rs`): su barra abajo a la izquierda, qué pasó con el último impacto, y una marca alrededor del centro
   hacia el lado del que vino, roja si perforó.
 - **Victoria y reinicio** (`mission.rs`): cuentan los cuatro con `Objective`; el del djebel es un extra. Al caer el último, a los
@@ -592,7 +593,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 
 Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 
-- [x] Minimapa y radar. Falta que Emi los pruebe.
+- [x] ~~Minimapa y radar.~~
 - [ ] Escenario urbano de la Segunda Guerra.
 - [ ] Escenario urbano: pueblo en las afueras de Kandahar.
 - [ ] Tanque ruso moderno (T-80).

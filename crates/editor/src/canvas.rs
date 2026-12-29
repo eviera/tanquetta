@@ -543,8 +543,9 @@ fn units(editor: &Editor, painter: &Painter) {
     if let Some((Who::Enemy(_), unit)) = editor.selected.and_then(|who| Some((who, editor.map.unit(who)?)))
         && !unit.wrecked()
         && unit.shells() > 0
+        && let Some(crew) = unit.skill.crew()
     {
-        let metres = unit.skill.crew().spots(editor.map.player.model);
+        let metres = crew.spots(editor.map.player.model);
         let (center, radius) = (view.to_screen(unit.at.into()), metres * view.scale);
         // El borde oscuro la despega del terreno, que es casi tan claro como la línea.
         painter.circle_filled(center, radius, ACCENT.gamma_multiply(0.10));

@@ -10,6 +10,7 @@ mod tests;
 mod watch;
 
 use bevy::prelude::*;
+use map::Unit;
 
 pub use drive::Patrol;
 use gunner::Gunner;
@@ -18,7 +19,7 @@ pub use watch::{Lines, Lookout, eyes, landmarks};
 use crate::{
     terrain::Terrain,
     vehicle::dynamics,
-    weapons::{Dice, Fired, Impact, Shooting},
+    weapons::{Armament, Dice, Fired, Impact, Shooting},
 };
 
 pub struct AiPlugin;
@@ -39,8 +40,10 @@ impl Plugin for AiPlugin {
     }
 }
 
-/// Lo que hace pelear a un tanque enemigo. Además le hacen falta sus armas.
-pub fn crew(skill: map::Skill) -> impl Bundle {
-    let crew = skill.crew();
-    (Lookout::new(crew), Gunner::new(crew))
+/// Le pone a un tanque enemigo sus armas y su tripulación. La inofensiva lleva la munición, que puede explotar, pero no hay quien tire.
+pub fn man(tank: &mut EntityCommands, unit: &Unit) {
+    match unit.skill.crew() {
+        Some(crew) => tank.insert((Armament::manned(unit, crew), Lookout::new(crew), Gunner::new(crew))),
+        None => tank.insert(Armament::of(unit)),
+    };
 }

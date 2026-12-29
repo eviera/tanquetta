@@ -17,9 +17,12 @@ use crate::{
     damage::{Damage, DamagePlugin, Dying},
     physics::{PhysicsCorePlugin, TICK_RATE, ground_layers},
     terrain::Terrain,
-    vehicle::{VehiclePlugin, spawn_body, spec::TankSpec},
-    weapons::{Armament, Fired, Impact, WeaponsPlugin},
+    vehicle::{Turret, VehiclePlugin, spawn_body, spec::TankSpec},
+    weapons::{Armament, Fired, Impact, Trigger, WeaponsPlugin},
 };
+
+/// Los niveles que pelean.
+const SKILLS: [Skill; 5] = [Skill::Rookie, Skill::Trained, Skill::Regular, Skill::Veteran, Skill::Elite];
 
 #[derive(Resource, Default)]
 struct Log {
@@ -103,8 +106,9 @@ impl Field {
     /// Un enemigo a `distance` metros al norte, corrido `x`, con ese rumbo.
     fn enemy(&mut self, model: Model, skill: Skill, x: f32, distance: f32, heading: f32) -> Entity {
         let tank = self.body(model, x, -distance, heading);
-        let unit = Unit::new(model, Vec2::ZERO, 0.0);
-        self.app.world_mut().entity_mut(tank).insert((Armament::manned(&unit, skill.crew()), crew(skill)));
+        let unit = Unit { skill, ..Unit::new(model, Vec2::ZERO, 0.0) };
+        man(&mut self.app.world_mut().commands().entity(tank), &unit);
+        self.app.world_mut().flush();
         tank
     }
 
@@ -146,7 +150,7 @@ fn better_crews_spot_sooner_and_farther() {
         field.spotted(tank, 40.0)
     };
     let mut last = f32::INFINITY;
-    for skill in Skill::ALL {
+    for skill in SKILLS {
         let [near, far, behind] = [(100.0, 180.0), (700.0, 180.0), (100.0, 0.0)].map(|(d, h)| time(skill, d, h));
         println!("{skill:?}: a 100 m {near:?} s, a 700 m {far:?} s, de espaldas a 100 m {behind:?} s");
         let near = near.expect("no lo vio a 100 m");
@@ -156,7 +160,7 @@ fn better_crews_spot_sooner_and_farther() {
         last = near;
     }
     // Moverse y disparar se nota desde más lejos; ser más grande, también.
-    let (crew, panzer) = (Skill::Regular.crew(), Model::PanzerII);
+    let (crew, panzer) = (Skill::Regular.crew().unwrap(), Model::PanzerII);
     let still = reach(crew, panzer, 0.0, 0.0, 1.0);
     assert!(reach(crew, panzer, 6.0, 0.0, 1.0) > 1.4 * still && reach(crew, panzer, 0.0, 1.0, 1.0) > 1.9 * still);
     assert!(reach(crew, Model::Abrams, 0.0, 0.0, 1.0) > 1.3 * still && reach(crew, panzer, 0.0, 0.0, 0.15) < 0.2 * still);
@@ -240,10 +244,10 @@ fn better_crews_shoot_sooner_and_hit_more_on_the_move() {
 
 fn compare(distance: f32, speed: f32) {
     let results = std::thread::scope(|scope| {
-        let drills = Skill::ALL.map(|skill| scope.spawn(move || drill(skill, distance, speed)));
+        let drills = SKILLS.map(|skill| scope.spawn(move || drill(skill, distance, speed)));
         drills.map(|drill| drill.join().unwrap())
     });
-    for (skill, (first, hit, share)) in Skill::ALL.iter().zip(&results) {
+    for (skill, (first, hit, share)) in SKILLS.iter().zip(&results) {
         println!(
             "{distance} m a {speed} m/s, {skill:?}: tira a los {first:.1} s, acierta a los {hit:.1} s, {:.0} %",
             share * 100.0
@@ -252,6 +256,23 @@ fn compare(distance: f32, speed: f32) {
     assert!(results.windows(2).all(|pair| pair[1].0 < pair[0].0), "un nivel mejor tarda más en tirar");
     assert!(results[4].1 < 0.6 * results[0].1 && results[4].2 >= results[0].2, "la élite no se nota");
     assert!(results[4].2 > 0.6, "la élite yerra mucho");
+}
+
+/// La inofensiva no tira ni aunque la tenga adelante y le peguen, y no gira la torreta para mirar.
+#[test]
+fn a_harmless_crew_never_fires() {
+    let mut field = Field::new(Model::PanzerII, 5);
+    field.immortal();
+    let tank = field.enemy(Model::Abrams, Skill::NoThreat, 0.0, 60.0, 180.0);
+    field.app.world_mut().get_mut::<Trigger>(field.player).unwrap().main = true;
+    field.app.world_mut().get_mut::<Turret>(field.player).unwrap().target = Some(Vec3::new(0.0, 1.2, -60.0));
+    field.run(20.0);
+    let world = field.app.world();
+    let log = world.resource::<Log>();
+    assert!(log.fired.iter().any(|(shooter, _)| *shooter == field.player), "la prueba tiene que tirarle");
+    assert!(log.fired.iter().all(|(shooter, _)| *shooter == field.player));
+    let turret = world.get::<Turret>(tank).unwrap();
+    assert!(turret.target.is_none() && turret.yaw.abs() < 0.01);
 }
 
 /// Sin artillero o sin cañón no tira, y no le tira a un compañero que está en el medio.
@@ -317,7 +338,7 @@ fn the_demo_gives_time_to_react() {
     let map = Map::demo();
     let player = &map.player;
     for unit in map.enemies.iter().filter(|unit| !unit.wrecked()) {
-        let crew = unit.skill.crew();
+        let crew = unit.skill.crew().unwrap();
         let way = player.position() - unit.position();
         let look = (unit.heading + unit.turret).to_radians();
         let angle = Vec2::new(look.sin(), -look.cos()).angle_to(way).abs();
