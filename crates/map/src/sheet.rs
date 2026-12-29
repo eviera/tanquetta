@@ -19,6 +19,7 @@ pub struct Sheet {
     pub short: String,
     /// Largo y ancho, en metros.
     pub size: (f32, f32),
+    pub height: f32,
     pub stowage: Vec<Stowage>,
 }
 
@@ -41,6 +42,14 @@ pub struct Load {
     pub about: Message,
     /// Dotación normal.
     pub count: u32,
+}
+
+impl Sheet {
+    /// Qué tan fácil es verlo de lejos, respecto de un Sherman.
+    pub fn conspicuous(&self) -> f32 {
+        let front = |sheet: &Self| sheet.size.1 * sheet.height;
+        (front(self) / front(Model::Sherman.sheet())).sqrt()
+    }
 }
 
 impl Model {

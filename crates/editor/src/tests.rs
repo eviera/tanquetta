@@ -5,7 +5,7 @@ use eframe::egui::{
     Context, CursorGrab, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2,
     ViewportCommand, pos2, vec2,
 };
-use map::{Map, Model, Motion, SIZE, Who};
+use map::{Map, Model, Motion, SIZE, Skill, Who};
 
 use crate::{
     canvas::handle,
@@ -125,6 +125,26 @@ fn the_player_and_the_enemies_can_be_any_tank() {
     bench.click(spot, PointerButton::Primary);
     assert_eq!(bench.editor.map.enemies.len(), 3);
     assert!((Vec2::from(bench.editor.map.player.at) - vec2(100.0, 100.0)).length() < 2.0);
+}
+
+/// El nivel elegido para todos vale también para los que se agregan después, y cada uno puede tener el suyo.
+#[test]
+fn crews_have_a_level() {
+    let mut bench = Bench::new();
+    bench.editor.skill = Skill::Elite;
+    bench.key(Key::E, Modifiers::NONE);
+    let spot = bench.at(-500.0, 0.0);
+    bench.click(spot, PointerButton::Primary);
+    let skills: Vec<Skill> = bench.editor.map.enemies.iter().map(|unit| unit.skill).collect();
+    assert_eq!(skills, [Skill::Rookie, Skill::Elite]);
+    // La ficha se dibuja con cualquier nivel, y el mapa muestra hasta dónde ve.
+    for skill in Skill::ALL {
+        bench.editor.map.enemies[1].skill = skill;
+        bench.editor.selected = Some(Who::Enemy(1));
+        let enemy = bench.at(-500.0, 0.0);
+        bench.click(enemy, PointerButton::Secondary);
+        assert!(matches!(bench.editor.card, Some((Card::Unit(Who::Enemy(1)), ..))));
+    }
 }
 
 #[test]

@@ -4,6 +4,7 @@
 //   [2] https://www.theshermantank.com/?p=4714 (telescopio M55: 3 aumentos y 12°19' de campo; el M70F que lo siguió tiene lo mismo)
 //   Medidas y posiciones de las ruedas: tomadas del modelo 3D.
 (
+    model: Sherman,
     name: "Sherman M4A1",
     mass: 30300, // [1]
     center_of_mass: (1.10, 0.0), // ESTIMADO

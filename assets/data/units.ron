@@ -5,6 +5,7 @@
 //   [1] https://en.wikipedia.org/wiki/2_cm_KwK_30 y https://en.wikipedia.org/wiki/Panzer_II (dotación total)
 //   [2] https://afvdatabase.com/usa/m4sherman.html (dotación total del M4A1, producción temprana)
 //   [3] https://afvdatabase.com/usa/m1abrams.html (medidas y dotación total del M1A2)
+//   La altura del Panzer II sale de [1], y las otras dos de [2] y [3], hasta el techo de la torreta.
 //   El reparto entre municiones es ESTIMADO, y es el mismo de assets/data/ammo.
 {
     PanzerII: (
@@ -12,6 +13,7 @@
         short: "Panzer II",
         // Largo y ancho, en metros: para dibujarlo a escala.
         size: (4.81, 2.22),
+        height: 1.99,
         stowage: [
             (weapon: ("2 cm KwK 30 cannon", "Cañón de 2 cm KwK 30"), capacity: 180, step: 10, loads: [ // [1]
                 (name: "Pzgr. 39", about: ("armor-piercing", "perforante"), count: 90),
@@ -27,6 +29,7 @@
         name: "Sherman M4A1",
         short: "Sherman",
         size: (5.84, 2.62), // [2]
+        height: 2.74, // [2]
         stowage: [
             (weapon: ("75 mm M3 gun", "Cañón de 75 mm M3"), capacity: 90, step: 1, loads: [ // [2]
                 (name: "M61", about: ("armor-piercing, capped", "perforante con capuchón"), count: 27),
@@ -42,6 +45,7 @@
         name: "Abrams M1A2",
         short: "Abrams",
         size: (7.92, 3.66), // [3]
+        height: 2.44, // [3]
         stowage: [
             (weapon: ("120 mm M256 gun", "Cañón de 120 mm M256"), capacity: 42, step: 1, loads: [ // [3]
                 (name: "M829A1", about: ("depleted uranium dart", "flecha de uranio empobrecido"), count: 22),

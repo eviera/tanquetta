@@ -19,6 +19,7 @@ mod sight;
 mod sky;
 mod tank;
 mod terrain;
+mod threat;
 mod trails;
 mod vehicle;
 mod weapons;
@@ -130,6 +131,7 @@ fn main() {
     if capture.as_ref().is_none_or(|capture| capture.shows_game()) {
         app.add_plugins((
             hud::HudPlugin,
+            threat::ThreatPlugin,
             mission::MissionHudPlugin,
             sight::SightHudPlugin,
             damage::bar::BarPlugin,

@@ -18,7 +18,7 @@ use bevy::{
 use map::{Map, Motion, Who};
 
 use crate::{
-    ai::Patrol,
+    ai::{self, Patrol},
     camera::{Follow, Orbit, REST_PITCH, Shake, yaw_behind},
     controls::Player,
     damage::Damage,
@@ -214,8 +214,11 @@ fn spawn_tanks(
         tank.insert(Damage::of(unit));
         if who == Who::Player {
             tank.insert((Player, Armament::of(unit)));
-        } else if unit.counts() {
-            tank.insert(Objective);
+        } else {
+            tank.insert((Armament::manned(unit, unit.skill.crew()), ai::crew(unit.skill)));
+            if unit.counts() {
+                tank.insert(Objective);
+            }
         }
         if let (Who::Enemy(_), Motion::Patrol(radius)) = (who, unit.motion) {
             tank.insert(Patrol::new(unit.position(), radius));

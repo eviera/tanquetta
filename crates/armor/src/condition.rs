@@ -1,4 +1,4 @@
-use crate::{Armor, Kind, Report, Verdict};
+use crate::{Armor, Kind, Mount, Report, Verdict};
 
 /// Energía de un impacto típico de 2 cm, en joules: la escala de `Wear`.
 const TYPICAL: f64 = 30_000.0;
@@ -6,6 +6,9 @@ const TYPICAL: f64 = 30_000.0;
 const FIRE: f64 = 5.0;
 /// Segundos que tarda en arder la munición que está detrás de paneles. ESTIMADO.
 const VENTING: f64 = 9.0;
+
+/// Nombre del artillero en los datos.
+const GUNNER: &str = "artillero";
 
 /// Cómo termina un tanque.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,11 +186,26 @@ impl Condition {
             })
     }
 
-    /// Lo salva en las últimas: apaga el fuego y le deja un resto de integridad.
-    pub fn spare(&mut self) {
-        self.fate = None;
-        self.fire = None;
-        self.integrity = self.integrity.max(5.0);
+    /// Si puede apuntar y tirar: le hacen falta el cañón, el anillo de la torreta y quien apunta, que en los tanques chicos es el
+    /// comandante.
+    pub fn can_shoot(&self, armor: &Armor) -> bool {
+        let has_gunner = armor.components.iter().any(|component| component.name == GUNNER);
+        let aims = if has_gunner { GUNNER } else { "comandante" };
+        self.fate.is_none()
+            && armor.components.iter().zip(&self.health).all(|(component, &health)| {
+                let vital = match component.kind {
+                    Kind::Gun | Kind::TurretRing => true,
+                    Kind::Crew => component.name == aims,
+                    _ => false,
+                };
+                !vital || health > 0.0
+            })
+    }
+
+    /// Le rompieron alguna mira de la torreta: ve y apunta peor.
+    pub fn half_blind(&self, armor: &Armor) -> bool {
+        let mut parts = armor.components.iter().zip(&self.health);
+        parts.any(|(part, &health)| part.kind == Kind::Optics && part.mount == Mount::Turret && health == 0.0)
     }
 
     /// Condena al tanque.

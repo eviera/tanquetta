@@ -13,8 +13,8 @@
         (model: Sherman, at: (26, -92), heading: 210, turret: -18),
         (model: PanzerII, at: (-54, -165), heading: 290, turret: -48, motion: Patrol(60)),
         (model: Sherman, at: (120, -330), heading: 110, turret: 35, motion: Patrol(90)),
-        (model: Abrams, at: (-70, -270), heading: 195),
-        (model: Abrams, at: (20, -480), heading: 250, turret: 60, motion: Patrol(120)),
+        (model: Abrams, at: (-70, -270), heading: 195, skill: Veteran),
+        (model: Abrams, at: (20, -480), heading: 250, turret: 60, motion: Patrol(120), skill: Veteran),
         (model: Sherman, at: (551, -647), heading: 220, objective: false),
     ],
 )

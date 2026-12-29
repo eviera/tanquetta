@@ -48,6 +48,11 @@ impl Gun {
         &self.tables[self.selected]
     }
 
+    /// Milímetros que perfora de frente una munición a una distancia; 0 si no llega.
+    pub fn capacity(&self, round: usize, range: f64) -> f64 {
+        self.tables[round].at(range).map_or(0.0, |solution| self.penetrators[round].capacity(solution.speed))
+    }
+
     /// Tiros en el cargador puesto.
     pub fn loaded(&self) -> u32 {
         self.loaded.unwrap_or(0)

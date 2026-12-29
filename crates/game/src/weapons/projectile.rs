@@ -31,7 +31,8 @@ const MAX_FLIGHT: f64 = 12.0;
 #[derive(Component)]
 pub struct Projectile {
     pub shot: Shot,
-    /// Tanque que disparó, que no cuenta como blanco. Después de rebotar, sí.
+    pub shooter: Entity,
+    /// Tanque que no cuenta como blanco: el que disparó, hasta que el tiro rebota.
     pub owner: Option<Entity>,
     pub trail: VecDeque<Vec3>,
     /// Hasta qué distancia brilla, en metros.
@@ -54,6 +55,7 @@ impl Projectile {
         Self {
             trail: VecDeque::from([shot.position.as_vec3()]),
             shot,
+            shooter: owner,
             owner: Some(owner),
             penetrator,
             tracer_range: round.tracer_range.filter(|_| tracer).map(|range| range as f32),
@@ -80,6 +82,7 @@ pub enum Surface {
 /// Un proyectil pegó en algo, o se autodestruyó.
 #[derive(Message, Clone, Debug)]
 pub struct Impact {
+    pub shooter: Entity,
     pub point: Vec3,
     /// Hacia afuera de la superficie.
     pub normal: Vec3,
@@ -257,6 +260,7 @@ pub fn fly(
         projectile.shot.advance(&weather.0, dt);
         let velocity = projectile.shot.velocity.as_vec3();
         let mut impact = Impact {
+            shooter: projectile.shooter,
             point: projectile.shot.position.as_vec3(),
             normal: Vec3::Y,
             velocity,

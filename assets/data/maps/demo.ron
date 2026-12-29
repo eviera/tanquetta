@@ -11,14 +11,15 @@
         summits: [(at: (551, -647), lift: -14.14579)],
     ),
     player: (model: PanzerII, at: (0, 0), heading: 346, turret: 22),
+    // Tripulaciones verdes y mirando para otro lado: al Panzer II lo destruyen de uno o dos tiros, y tiene que poder tomar la iniciativa.
     enemies: [
-        (model: Sherman, at: (26, -62), heading: 210, turret: -18),
-        (model: Sherman, at: (-34, -95), heading: 290, turret: -48, motion: Patrol(48)),
-        (model: Sherman, at: (78, -170), heading: 110, turret: 35, motion: Patrol(70)),
-        (model: Sherman, at: (-70, -230), heading: 195),
+        (model: Sherman, at: (26, -62), heading: 30, turret: -18, skill: Rookie),
+        (model: Sherman, at: (-34, -95), heading: 290, turret: -48, motion: Patrol(48), skill: Rookie),
+        (model: Sherman, at: (78, -170), heading: 110, turret: -35, motion: Patrol(70), skill: Rookie),
+        (model: Sherman, at: (-70, -230), heading: 260, skill: Trained),
         // Muestra cómo queda un Sherman destruido.
         (model: Sherman, at: (58, -40), heading: 145, damage: 100),
         // En la cima del djebel: un blanco para el tiro lejano (pedido de Emi). No hace falta destruirlo para ganar.
-        (model: Sherman, at: (551, -647), heading: 290, turret: -35, objective: false),
+        (model: Sherman, at: (551, -647), heading: 290, turret: -35, skill: Trained, objective: false),
     ],
 )

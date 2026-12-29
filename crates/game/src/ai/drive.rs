@@ -1,12 +1,14 @@
-//! Conductor de los tanques móviles: pasean por su zona sin reaccionar al jugador.
+//! Conductor de los enemigos. Los móviles pasean por su zona hasta que descubren al jugador; entonces frenan para tirar y, según la
+//! tripulación, le dan el frente, se corren si les tiran o salen a buscarlo cuando lo pierden de vista. Nunca dejan su zona.
 //!
-//! Eligen al azar un punto de su zona al que se llegue derecho, sin rocas, cuestas fuertes ni otros tanques en el medio, van
+//! Para pasear eligen al azar un punto de su zona al que se llegue derecho, sin rocas, cuestas fuertes ni otros tanques en el medio, van
 //! a una velocidad que cambia en cada tramo y a veces se detienen un rato. Manejan con los mismos pedidos que el jugador, así
 //! que se mueven con la misma física. Una oruga cortada, el motor roto o el conductor herido los dejan quietos.
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
+use super::{Lookout, watch::Contact};
 use crate::{
     damage::{Damage, Dying},
     physics::GRAVITY,
@@ -14,10 +16,11 @@ use crate::{
     tank::TankModel,
     terrain::Terrain,
     vehicle::{
-        Driver, Turret, VehicleState, dynamics,
+        Driver, Tank, Turret, VehicleState,
+        spec::Reticle,
         turret::{angle_difference, wrap_angle},
     },
-    weapons::Dice,
+    weapons::{Armament, Dice},
 };
 
 /// Distancia de cada tramo, en metros.
@@ -31,13 +34,10 @@ const BERTH: f32 = 9.0;
 /// Las piedras más bajas que esto pasan por debajo.
 const LOW: f32 = 0.35;
 
-pub struct AiPlugin;
-
-impl Plugin for AiPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<Dice>().add_systems(FixedUpdate, patrol.before(dynamics::drive_tanks));
-    }
-}
+/// Ángulo con el enemigo desde el que gira para darle el frente, y con el que se conforma, en radianes. Un frente algo cruzado es
+/// todavía más difícil de perforar.
+const EXPOSED: f32 = 0.65;
+const SQUARE: f32 = 0.30;
 
 /// Zona que recorre un tanque.
 #[derive(Component)]
@@ -57,9 +57,22 @@ enum Plan {
     Go {
         goal: Vec2,
         pace: f32,
+        why: Why,
     },
+    /// Quieto para pelear, por el tiempo que haga falta.
+    Fight,
     /// Marcha atrás para despegarse de algo, doblando hacia un lado.
     BackOff(f32),
+}
+
+/// Para qué va.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Why {
+    Stroll,
+    /// Le tiran: cambia de lugar.
+    Shift,
+    /// Va a donde vio al jugador por última vez.
+    Hunt,
 }
 
 impl Patrol {
@@ -96,6 +109,85 @@ fn clear_way(terrain: &Terrain, from: Vec2, to: Vec2, obstacles: &[Obstacle]) ->
         })
 }
 
+/// Lo que hace con el jugador descubierto. `None` si sigue con lo que estaba haciendo.
+fn respond(
+    patrol: &Patrol,
+    lookout: &mut Lookout,
+    contact: &Contact,
+    loading: bool,
+    here: Vec2,
+    way_to: impl Fn(Vec2) -> bool,
+    elsewhere: impl FnOnce() -> Option<Vec2>,
+) -> Option<Plan> {
+    let crew = lookout.crew;
+    if contact.unseen < 1.5 {
+        return match patrol.plan {
+            Plan::Go { why: Why::Shift, .. } | Plan::BackOff(_) => None,
+            // Se corre mientras recarga, que es cuando no pierde nada.
+            _ if crew.shifts && lookout.under_fire && loading => {
+                lookout.under_fire = false;
+                Some(elsewhere().map_or(Plan::Fight, |goal| Plan::Go { goal, pace: 1.0, why: Why::Shift }))
+            }
+            Plan::Fight => None,
+            _ => Some(Plan::Fight),
+        };
+    }
+    match patrol.plan {
+        Plan::Go { why: Why::Shift | Why::Hunt, .. } | Plan::BackOff(_) => None,
+        // Un rato quieto, por si vuelve a asomar.
+        Plan::Fight if contact.unseen < 5.0 || !crew.hunts => None,
+        Plan::Fight | Plan::Rest(_) if crew.hunts => {
+            // Hasta donde llega su zona, y de a tramos: si no se puede ir derecho, prueba más cerca.
+            let quarry = patrol.home + (contact.at.xz() - patrol.home).clamp_length_max(patrol.radius);
+            let goal = [1.0, 0.6, 0.35]
+                .map(|share| here.lerp(quarry, share))
+                .into_iter()
+                .find(|&goal| goal.distance(here) > 8.0 && way_to(goal));
+            Some(goal.map_or(Plan::Fight, |goal| Plan::Go { goal, pace: 0.8, why: Why::Hunt }))
+        }
+        Plan::Rest(_) | Plan::Fight => None,
+        Plan::Go { .. } => Some(Plan::Fight),
+    }
+}
+
+/// Gira el casco sin avanzar hasta darle el frente a `at`.
+fn face(at: Vec3, here: Vec2, ahead: Vec2, state: &VehicleState) -> Driver {
+    let error = angle_difference(heading(at.xz() - here), heading(ahead));
+    // Una vez que empezó a girar, sigue hasta quedar bien de frente.
+    let turning = state.motion.yaw_rate.abs() > 0.08;
+    let enough = if turning { SQUARE } else { EXPOSED };
+    let steer = if error.abs() > enough { (error * 1.5).clamp(-1.0, 1.0) } else { 0.0 };
+    Driver { throttle: halt(state), steer }
+}
+
+/// Lo que hay que pedir para frenar, en vez de dejarse llevar.
+fn halt(state: &VehicleState) -> f32 {
+    let speed = state.motion.speed;
+    if speed.abs() > 0.4 { -0.05 * speed.signum() } else { 0.0 }
+}
+
+fn heading(v: Vec2) -> f32 {
+    f32::atan2(v.x, -v.y)
+}
+
+/// Los fijos no se van de su lugar, pero una buena tripulación gira el casco para no mostrar el costado.
+#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
+pub fn face_the_enemy(
+    mut tanks: Query<
+        (&Lookout, &mut Driver, &VehicleState, &Position, &Rotation, Option<&Damage>),
+        (Without<Patrol>, Without<Dying>),
+    >,
+) {
+    for (lookout, mut driver, state, position, rotation, damage) in &mut tanks {
+        let able = damage.is_none_or(|damage| damage.condition.can_drive(&damage.armor));
+        let ahead = (rotation.0 * Vec3::NEG_Z).xz().normalize_or(Vec2::NEG_Y);
+        *driver = match lookout.engaged() {
+            Some(contact) if able && lookout.crew.faces => face(contact.at, position.0.xz(), ahead, state),
+            _ => Driver { throttle: halt(state), steer: 0.0 },
+        };
+    }
+}
+
 fn choose_goal(patrol: &Patrol, terrain: &Terrain, from: Vec2, obstacles: &[Obstacle], dice: &mut Dice) -> Option<Vec2> {
     (0..24).find_map(|_| {
         // La raíz reparte los puntos parejos en el círculo, en vez de amontonarlos en el centro.
@@ -107,7 +199,7 @@ fn choose_goal(patrol: &Patrol, terrain: &Terrain, from: Vec2, obstacles: &[Obst
 }
 
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
-fn patrol(
+pub fn patrol(
     time: Res<Time>,
     terrain: Res<Terrain>,
     mut dice: ResMut<Dice>,
@@ -123,16 +215,14 @@ fn patrol(
         &Rotation,
         Option<&Damage>,
         Has<Dying>,
+        (&Tank, Option<&mut Lookout>, Option<&Armament>),
     )>,
 ) {
     let dt = time.delta_secs();
-    for (tank, mut patrol, mut driver, mut turret, state, position, rotation, damage, dying) in &mut tanks {
+    for (tank, mut patrol, mut driver, mut turret, state, position, rotation, damage, dying, crew) in &mut tanks {
+        let (Tank(spec), mut lookout, armament) = crew;
         if dying || damage.is_some_and(|damage| !damage.condition.can_drive(&damage.armor)) {
-            // Frena, no se deja llevar.
-            let speed = state.motion.speed;
-            let throttle = if speed.abs() > 0.4 { -0.05 * speed.signum() } else { 0.0 };
-            *driver = Driver { throttle, steer: 0.0 };
-            turret.target = None;
+            *driver = Driver { throttle: halt(state), steer: 0.0 };
             continue;
         }
         patrol.clock += dt;
@@ -141,22 +231,53 @@ fn patrol(
         let tanks_around =
             || others.iter().filter(|(other, _)| *other != tank).map(|(_, place)| (place.0.xz(), BERTH)).collect::<Vec<_>>();
 
+        let (home, radius) = (patrol.home, patrol.radius);
+        let obstacles = || {
+            let mut obstacles = tanks_around();
+            obstacles.extend(rocks.iter().filter_map(|rock| {
+                let (center, half) = (rock.center().xz(), (rock.max - rock.min).xz() * 0.5);
+                let near = center.distance(home) < radius + LEG.1;
+                (near && rock.max.y - terrain.height(center.x, center.y) > LOW).then(|| (center, half.max_element() + MARGIN))
+            }));
+            obstacles
+        };
+
+        // Con el cañón estabilizado se puede pelear sin dejar de andar.
+        let stabilized = spec.turret.sight.as_ref().is_some_and(|sight| sight.reticle == Reticle::Laser);
+        let contact = lookout.as_ref().and_then(|lookout| lookout.engaged());
+        let rolls = stabilized && lookout.as_ref().is_some_and(|lookout| lookout.crew.shifts);
+        let response = match (&mut lookout, contact) {
+            (Some(lookout), Some(contact)) if !(rolls && contact.unseen < 1.5) => {
+                let loading = armament.is_none_or(|armament| armament.cannon.loaded() == 0);
+                let way_to = |goal| clear_way(&terrain, here, goal, &obstacles());
+                let elsewhere = || choose_goal(&patrol, &terrain, here, &obstacles(), &mut dice);
+                respond(&patrol, lookout, &contact, loading, here, way_to, elsewhere)
+            }
+            // Se terminó la pelea: vuelve a pasear.
+            _ if matches!(patrol.plan, Plan::Fight) => Some(Plan::Rest(3.0)),
+            _ => None,
+        };
+        if let Some(plan) = response {
+            patrol.change(plan);
+        }
+
         *driver = match patrol.plan {
+            Plan::Fight => match contact {
+                Some(contact) if lookout.as_ref().is_some_and(|lookout| lookout.crew.faces) => {
+                    face(contact.at, here, ahead, state)
+                }
+                _ => Driver { throttle: halt(state), steer: 0.0 },
+            },
             Plan::Rest(seconds) => {
                 if patrol.clock > seconds {
-                    let mut obstacles = tanks_around();
-                    obstacles.extend(rocks.iter().filter_map(|rock| {
-                        let (center, half) = (rock.center().xz(), (rock.max - rock.min).xz() * 0.5);
-                        let near = center.distance(patrol.home) < patrol.radius + LEG.1;
-                        (near && rock.max.y - terrain.height(center.x, center.y) > LOW)
-                            .then(|| (center, half.max_element() + MARGIN))
-                    }));
-                    match choose_goal(&patrol, &terrain, here, &obstacles, &mut dice) {
+                    match choose_goal(&patrol, &terrain, here, &obstacles(), &mut dice) {
                         Some(goal) => {
                             // Mira hacia donde va, más o menos.
                             let glance = Vec2::from_angle(dice.range(-0.6, 0.6)).rotate((goal - here).normalize());
-                            turret.target = Some(position.0 + Vec3::new(glance.x, 0.03, glance.y) * 2000.0);
-                            patrol.change(Plan::Go { goal, pace: dice.range(0.45, 0.95) });
+                            if lookout.as_ref().is_none_or(|lookout| lookout.contact.is_none() && lookout.cue().is_none()) {
+                                turret.target = Some(position.0 + Vec3::new(glance.x, 0.03, glance.y) * 2000.0);
+                            }
+                            patrol.change(Plan::Go { goal, pace: dice.range(0.45, 0.95), why: Why::Stroll });
                         }
                         // Encerrado: retrocede un poco y prueba de nuevo.
                         None => patrol.change(Plan::BackOff(dice.range(-1.0, 1.0).signum())),
@@ -164,7 +285,7 @@ fn patrol(
                 }
                 Driver::default()
             }
-            Plan::Go { goal, pace } => {
+            Plan::Go { goal, pace, .. } => {
                 let way = goal - here;
                 // Si alguien se cruzó, frena y busca otro camino.
                 let blocked = tanks_around()
@@ -179,7 +300,6 @@ fn patrol(
                     patrol.change(Plan::BackOff(dice.range(-1.0, 1.0).signum()));
                     Driver::default()
                 } else {
-                    let heading = |v: Vec2| f32::atan2(v.x, -v.y);
                     let error = angle_difference(heading(way), heading(ahead));
                     // Primero apunta el casco, después acelera; al llegar afloja.
                     let aligned = (1.0 - wrap_angle(error).abs() / 0.8).clamp(0.0, 1.0);
@@ -209,6 +329,7 @@ mod tests {
 
     use super::*;
     use crate::{
+        ai::AiPlugin,
         physics::{GroundPlugin, PhysicsCorePlugin, TICK_RATE},
         vehicle::{VehiclePlugin, spawn_body, spec::TankSpec},
     };

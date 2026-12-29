@@ -15,6 +15,8 @@ pub struct Turret {
     pub target: Option<Vec3>,
     /// Cuánto hay que tirar por encima del blanco para compensar la caída del proyectil, en radianes.
     pub superelevation: f32,
+    /// Lo que le falta al cañón para llegar a donde se le pidió, en radianes.
+    pub lag: f32,
     /// `yaw` y `pitch` en el paso anterior de la simulación.
     previous: (f32, f32),
     /// Orientación del casco en el paso anterior.
@@ -101,9 +103,11 @@ pub fn aim_turrets(time: Res<Time>, mut tanks: Query<(&Tank, &Position, &Rotatio
         turret.yaw = wrap_angle(turret.yaw + turn);
 
         let step = ficha.elevation_speed.to_radians() * dt;
-        let pitch = pitch.clamp(ficha.elevation.0.to_radians(), ficha.elevation.1.to_radians());
-        let lift = (pitch - turret.pitch).clamp(-step, step);
+        let within = pitch.clamp(ficha.elevation.0.to_radians(), ficha.elevation.1.to_radians());
+        let lift = (within - turret.pitch).clamp(-step, step);
         turret.pitch += lift;
+        // Contra el ángulo pedido y no contra el posible: si el cañón no llega, el blanco no está en la mira.
+        turret.lag = angle_difference(yaw, turret.yaw).hypot(pitch - turret.pitch);
     }
 }
 

@@ -7,6 +7,7 @@ use bevy::{
 };
 
 use crate::{
+    damage::Dying,
     menu::playing,
     mission::Mission,
     vehicle::{Driver, Tank},
@@ -104,12 +105,13 @@ pub fn drive_stick(stick: Vec2) -> Vec2 {
     Vec2::new(x * x.abs().powf(0.2), y)
 }
 
+#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 pub fn drive(
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
     mut thumb: Local<Thumb>,
     mut reset: MessageWriter<ResetTank>,
-    mut player: Query<&mut Driver, (With<Player>, With<Tank>)>,
+    mut player: Query<&mut Driver, (With<Player>, With<Tank>, Without<Dying>)>,
 ) {
     let mut throttle = axis(&keys, KeyCode::KeyW, KeyCode::KeyS);
     let mut steer = axis(&keys, KeyCode::KeyD, KeyCode::KeyA);
@@ -210,13 +212,13 @@ fn ask_restart(
     mut held: Local<f32>,
     mut restart: MessageWriter<Restart>,
 ) {
-    let won = mission.is_some_and(|mission| mission.won());
+    let over = mission.is_some_and(|mission| mission.over());
     let pressed = gamepads.iter().any(|gamepad| gamepad.pressed(GamepadButton::Start));
     let before = *held;
     *held = if pressed { *held + time.delta_secs() } else { 0.0 };
     let tapped = gamepads.iter().any(|gamepad| gamepad.just_pressed(GamepadButton::Start)) || keys.just_pressed(KeyCode::Enter);
     let insisted = before < RESTART_HOLD && *held >= RESTART_HOLD;
-    if keys.just_pressed(KeyCode::F5) || (won && tapped) || insisted {
+    if keys.just_pressed(KeyCode::F5) || (over && tapped) || insisted {
         restart.write(Restart);
     }
 }
@@ -227,7 +229,7 @@ pub fn shoot(
     gamepads: Query<&Gamepad>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
     mut armed: Local<bool>,
-    mut player: Query<&mut Trigger, With<Player>>,
+    mut player: Query<&mut Trigger, (With<Player>, Without<Dying>)>,
 ) {
     // El clic que captura el mouse no dispara.
     if buttons.just_pressed(MouseButton::Left) {

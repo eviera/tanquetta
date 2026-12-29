@@ -9,12 +9,15 @@ mod tests;
 use avian3d::prelude::*;
 use ballistics::{Environment, Shot, Weapon, scatter};
 use bevy::prelude::*;
-use map::{Model, Unit};
+use map::{Crew, Model, Unit};
 
-use crate::vehicle::{
-    Tank, Turret,
-    spec::TankSpec,
-    turret::{aim_turrets, gun_pose},
+use crate::{
+    damage::Dying,
+    vehicle::{
+        Tank, Turret,
+        spec::TankSpec,
+        turret::{aim_turrets, gun_pose},
+    },
 };
 use gun::Gun;
 pub use projectile::{Impact, Projectile, Surface};
@@ -33,10 +36,14 @@ impl Plugin for WeaponsPlugin {
             .init_resource::<Dice>()
             .add_message::<Fired>()
             .add_message::<Impact>()
-            .add_systems(FixedUpdate, (operate_guns, projectile::fly).chain())
+            .add_systems(FixedUpdate, (operate_guns.in_set(Shooting), projectile::fly).chain())
             .add_systems(FixedPostUpdate, lay_guns.after(PhysicsSystems::Last).before(aim_turrets));
     }
 }
+
+/// Cuando salen los tiros. Los artilleros enemigos deciden antes.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Shooting;
 
 /// Aire y viento del mapa.
 #[derive(Resource, Default)]
@@ -112,6 +119,15 @@ impl Armament {
             Model::Sherman => [Weapon::m3_75mm(), Weapon::m1919a4()],
             Model::Abrams => [Weapon::m256_120mm(), Weapon::m240()],
         }
+    }
+
+    /// Las de un enemigo: cuánto tarda en recargar depende de su tripulación.
+    pub fn manned(unit: &Unit, crew: &Crew) -> Self {
+        let mut armament = Self::of(unit);
+        for gun in [&mut armament.cannon, &mut armament.coaxial] {
+            gun.weapon.reload *= crew.loading as f64;
+        }
+        armament
     }
 
     /// Con los tiros que lleva ese tanque en el mapa.
@@ -199,6 +215,7 @@ pub struct Trigger {
 /// Salió un tiro.
 #[derive(Message)]
 pub struct Fired {
+    pub shooter: Entity,
     pub muzzle: Vec3,
     pub direction: Vec3,
     /// El del cañón, aunque el proyectil sea más angosto.
@@ -228,12 +245,13 @@ fn lay_guns(mut tanks: Query<(&Armament, &Position, &mut Turret)>) {
     }
 }
 
+#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 fn operate_guns(
     mut commands: Commands,
     time: Res<Time>,
     mut dice: ResMut<Dice>,
     mut fired: MessageWriter<Fired>,
-    mut tanks: Query<(Entity, &Tank, &Turret, &mut Armament, &mut Trigger, Forces)>,
+    mut tanks: Query<(Entity, &Tank, &Turret, &mut Armament, &mut Trigger, Forces), Without<Dying>>,
 ) {
     for (owner, Tank(spec), turret, mut armament, mut trigger, mut forces) in &mut tanks {
         if let Some(slot) = trigger.select.take() {
@@ -265,6 +283,7 @@ fn operate_guns(
             // El retroceso: el mismo impulso que se lleva el proyectil, al revés.
             forces.apply_linear_impulse_at_point(-axis * (round.mass * round.muzzle_velocity) as f32, muzzle);
             fired.write(Fired {
+                shooter: owner,
                 muzzle,
                 direction: direction.as_vec3(),
                 caliber: round.gun_caliber() as f32,

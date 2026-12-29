@@ -22,6 +22,7 @@ use map::noise::fbm;
 use crate::{
     camera::{self, FixedView, Follow, Orbit, Shake, hull_slope, orbit_towards},
     controls::{CameraInput, Player},
+    damage::Dying,
     lang::Lang,
     vehicle::{
         Tank, Turret,
@@ -136,16 +137,19 @@ fn lens<'a>(tank: &'a Tank, turret: &Turret, place: Transform) -> Option<(Transf
 }
 
 /// Entra y sale de la mira.
+#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 pub fn toggle(
     time: Res<Time<Fixed>>,
     input: Res<CameraInput>,
     fixed: Option<Res<FixedView>>,
     mut sight: ResMut<Sight>,
-    mut player: Query<(&Tank, &Turret, &Transform, &mut Armament), With<Player>>,
+    mut player: Query<(&Tank, &Turret, &Transform, &mut Armament, Has<Dying>), With<Player>>,
     camera: Single<(&mut Orbit, &mut Follow, Option<&mut Projection>)>,
 ) {
-    let Ok((tank, turret, place, mut armament)) = player.single_mut() else { return };
-    if !input.sight || fixed.is_some() {
+    let Ok((tank, turret, place, mut armament, dying)) = player.single_mut() else { return };
+    // Con el tanque destruido se sale solo, y no se vuelve a entrar.
+    let wanted = if dying { sight.active } else { input.sight };
+    if !wanted || fixed.is_some() {
         return;
     }
     let Some((eye, spec)) = lens(tank, &turret.between_steps(time.overstep_fraction()), *place) else { return };

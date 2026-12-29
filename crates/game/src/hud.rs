@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use crate::{
     camera::{CameraSet, Orbit, aim_direction},
     controls::Player,
+    damage::Dying,
     lang::{Lang, Pair},
     menu::{Menu, playing},
     mission::Mission,
@@ -204,7 +205,7 @@ fn make_room(
             };
             wanted.row_gap = px(6);
         } else {
-            let hidden = paused || (help && (sight.active || mission.won()));
+            let hidden = paused || (help && (sight.active || mission.over()));
             wanted.display = if hidden { Display::None } else { Display::Flex };
         }
         node.set_if_neq(wanted);
@@ -218,17 +219,16 @@ fn place_markers(
     sight: Res<Sight>,
     mut scene: Scene,
     weather: Res<Weather>,
-    player: Query<(Entity, &Tank, &Turret, &Armament, &Transform, &LinearVelocity), With<Player>>,
+    player: Query<(Entity, &Tank, &Turret, &Armament, &Transform, &LinearVelocity), (With<Player>, Without<Dying>)>,
     camera: Single<(&Camera, &Transform), With<Orbit>>,
     mut markers: Query<(&mut Node, &mut Visibility, Has<GunMarker>), Or<(With<GunMarker>, With<Crosshair>)>>,
 ) {
-    if sight.active {
+    let Some((tank, Tank(spec), turret, armament, transform, velocity)) = player.single().ok().filter(|_| !sight.active) else {
         markers.iter_mut().for_each(|(_, mut visibility, _)| *visibility = Visibility::Hidden);
         return;
-    }
+    };
     let (camera, view) = *camera;
     let lens = GlobalTransform::from(*view);
-    let Ok((tank, Tank(spec), turret, armament, transform, velocity)) = player.single() else { return };
     let muzzles = muzzles(spec, &turret.between_steps(fixed.overstep_fraction()), *transform);
     let (muzzle, axis) = muzzles[armament.on_coaxial() as usize];
     let round = &armament.active().weapon.rounds[armament.active().selected()];

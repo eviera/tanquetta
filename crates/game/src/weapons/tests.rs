@@ -307,9 +307,9 @@ fn a_sherman_is_worn_down_and_then_destroyed() {
     assert_eq!(range.integrity(range.tank), 100.0);
 }
 
-/// En esta versión el jugador recibe marcas y daño, pero no pierde.
+/// El tanque del jugador se destruye igual que los otros.
 #[test]
-fn the_player_survives_everything() {
+fn the_player_can_be_destroyed() {
     let (mut range, _) = with_sherman(40.0);
     let (tank, gun) = (range.tank, Armament::usual(Model::PanzerII).cannon);
     for i in 0..60 {
@@ -327,8 +327,8 @@ fn the_player_survives_everything() {
     }
     range.run(30.0);
     assert!(range.reports(tank).contains(&Verdict::Penetrated));
-    assert!((1.0..60.0).contains(&range.integrity(tank)), "queda {}", range.integrity(tank));
-    assert!(range.app.world().get::<Dying>(tank).is_none());
+    assert_eq!(range.integrity(tank), 0.0);
+    assert!(range.app.world().get::<Dying>(tank).is_some());
 }
 
 #[test]

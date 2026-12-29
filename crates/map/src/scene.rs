@@ -9,7 +9,7 @@ use glam::Vec2;
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
 
-use crate::{Ground, Land, Model, SIZE, Sky, Stowage};
+use crate::{Ground, Land, Model, SIZE, Skill, Sky, Stowage};
 
 /// Hasta dónde se pueden poner tanques, desde el centro: un poco antes de los bordes invisibles.
 pub const EDGE: f32 = SIZE / 2.0 - 25.0;
@@ -47,6 +47,9 @@ pub struct Unit {
     pub turret: f32,
     #[serde(default, skip_serializing_if = "Motion::is_fixed")]
     pub motion: Motion,
+    /// Qué tan buena es su tripulación. En el del jugador no cuenta.
+    #[serde(default, skip_serializing_if = "Skill::is_usual")]
+    pub skill: Skill,
     /// Daño con el que empieza, de 0 a 100. Con 100 es una carcasa quemada.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub damage: f32,
@@ -104,6 +107,7 @@ impl Unit {
             heading,
             turret: 0.0,
             motion: Motion::Fixed,
+            skill: Skill::default(),
             damage: 0.0,
             objective: true,
             ammo: BTreeMap::new(),
@@ -235,7 +239,7 @@ impl Map {
         std::iter::once(&mut map.player).chain(&mut map.enemies).for_each(Unit::tidy);
         // El jugador siempre empieza en condiciones de jugar.
         map.player.damage = map.player.damage.min(90.0);
-        map.player.motion = Motion::Fixed;
+        (map.player.motion, map.player.skill) = (Motion::Fixed, Skill::default());
         map.sky.tidy();
         let land = &mut map.land;
         for value in [&mut land.waves, &mut land.wadis, &mut land.mountains, &mut land.rocks, &mut land.plants] {

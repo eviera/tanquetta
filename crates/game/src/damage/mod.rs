@@ -141,6 +141,7 @@ pub fn resolve(
 }
 
 /// Aplica los impactos al tanque que los recibió.
+#[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
 fn apply(
     mut commands: Commands,
     mut impacts: MessageReader<Impact>,
@@ -148,11 +149,12 @@ fn apply(
     mut pierced: MessageWriter<Pierced>,
     mut dice: ResMut<Dice>,
     lang: Res<Lang>,
-    mut tanks: Query<(&mut Damage, &GlobalTransform, Has<Player>)>,
+    mut tanks: Query<(&mut Damage, &GlobalTransform)>,
+    players: Query<(), With<Player>>,
 ) {
     for impact in impacts.read() {
         let (Some(tank), Some(report)) = (impact.target, &impact.report) else { continue };
-        let Ok((mut damage, place, player)) = tanks.get_mut(tank) else { continue };
+        let Ok((mut damage, place)) = tanks.get_mut(tank) else { continue };
         if damage.condition.fate.is_some() {
             continue;
         }
@@ -177,8 +179,6 @@ fn apply(
                     text = label.into();
                     ending = Some(label);
                 }
-                // En esta versión el jugador no pierde: queda en las últimas.
-                Event::Doomed(_) if player => damage.condition.spare(),
                 Event::Doomed(fate) => {
                     let label = lang.of(fate_label(fate));
                     text = label.into();
@@ -191,7 +191,11 @@ fn apply(
         }
         hits.write(TankHit { tank, text, broken_track });
         // Atravesar una oruga no es entrar al tanque.
-        if !player && report.verdict == Verdict::Penetrated && !report.running_gear {
+        if players.contains(impact.shooter)
+            && !players.contains(tank)
+            && report.verdict == Verdict::Penetrated
+            && !report.running_gear
+        {
             let inverse = place.affine().inverse();
             pierced.write(Pierced {
                 tank,
@@ -214,18 +218,14 @@ fn burn(
     lang: Res<Lang>,
     mut dice: ResMut<Dice>,
     mut hits: MessageWriter<TankHit>,
-    mut tanks: Query<(Entity, &mut Damage, Has<Player>)>,
+    mut tanks: Query<(Entity, &mut Damage)>,
 ) {
-    for (tank, mut damage, player) in &mut tanks {
+    for (tank, mut damage) in &mut tanks {
         if !damage.condition.on_fire() && damage.condition.venting() == 0.0 {
             continue;
         }
         let event = damage.condition.burn(time.delta_secs_f64(), &mut || dice.roll());
         let text = match event {
-            Some(Event::Doomed(_)) if player => {
-                damage.condition.spare();
-                continue;
-            }
             Some(Event::Doomed(fate)) => {
                 commands.entity(tank).insert(Dying::new(fate));
                 lang.of(fate_label(fate))

@@ -539,6 +539,17 @@ fn units(editor: &Editor, painter: &Painter) {
         painter.circle_filled(center, radius * view.scale, ENEMY.gamma_multiply(0.10));
         ring(painter, center, radius * view.scale, Stroke::new(1.4, color));
     }
+    // Hasta dónde ve el elegido.
+    if let Some((Who::Enemy(_), unit)) = editor.selected.and_then(|who| Some((who, editor.map.unit(who)?)))
+        && !unit.wrecked()
+        && unit.shells() > 0
+    {
+        let radius = unit.skill.crew().spots(editor.map.player.model) * view.scale;
+        let center = view.to_screen(unit.at.into());
+        ring(painter, center, radius, Stroke::new(1.4, ACCENT.gamma_multiply(0.75)));
+        let text = editor.lang.of(("spots you when still", "te descubre quieto"));
+        tag(painter, center - vec2(0.0, radius), Align2::CENTER_BOTTOM, text, ACCENT);
+    }
     for (who, unit) in editor.map.units() {
         let at = view.to_screen(unit.at.into());
         if !view.rect.expand(60.0).contains(at) {

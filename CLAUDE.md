@@ -4,8 +4,8 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe el Abrams.** Se juega de principio a fin: dos Sherman pasean y dos
-están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se puede empezar de nuevo. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
+**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que pruebe a los enemigos que disparan.** Se juega de principio a fin: dos Sherman
+pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
 
@@ -29,8 +29,8 @@ están quietos, todo suena, al dejar fuera de combate a los cuatro se gana y se 
 El jugador maneja un **Panzer II Ausf. C** del Afrika Korps contra **4 Sherman M4A1** estadounidenses
 (2 fijos y 2 en movimiento) en un desierto del norte de África.
 
-**En esta demo solo dispara el Panzer II.** Los Sherman son blancos: 2 quietos y 2 que se mueven por el terreno
-de manera más o menos aleatoria. La idea es encararlos, pegarles en distintos lugares y ver cómo se van dañando.
+En la primera demo solo disparaba el Panzer II y los Sherman eran blancos: 2 quietos y 2 que se mueven por el terreno
+de manera más o menos aleatoria. Desde el pedido siguiente, los enemigos también disparan.
 
 Pedido explícitamente:
 
@@ -47,10 +47,9 @@ Pedido explícitamente:
 
 **Después de la demo, pedido por Emi:** el jugador puede manejar cualquier tanque y los enemigos pueden ser cualquiera; se elige en el
 editor. Hay tres: Panzer II, Sherman y Abrams M1A2 (pedido de Emi). `maps/sidi-bou-zid-sherman.ron` y `sidi-bou-zid-abrams.ron` son para
-probarlos. Los enemigos siguen sin disparar.
+probarlos. **Los enemigos disparan si descubren al jugador**, con cinco niveles de tripulación que se eligen en el editor (sección 9).
 
-Fuera de alcance: que los Sherman disparen o reaccionen, derrota del jugador, multijugador, otros tanques o mapas,
-progresión, infantería, aviación, menús elaborados.
+Fuera de alcance: multijugador, progresión, infantería, aviación, menús elaborados.
 
 **Ambientación:** Túnez, febrero de 1943, mapa ficticio inspirado en la zona de Sidi Bou Zid. Es donde la
 10.ª y la 21.ª División Panzer enfrentaron a los Sherman de la 1.ª División Blindada estadounidense, así
@@ -97,7 +96,7 @@ crates/common/       Idioma y preferencias que se recuerdan. Sin Bevy; lo usan e
 crates/map/          Mapas: terreno, plantas, tanques y su archivo. Sin Bevy; lo usan el juego y el editor.
 crates/editor/       Editor de mapas, un programa aparte.
 crates/game/         Bevy: vehículos, cámara, entrada, IA, terreno, efectos, HUD, audio.
-assets/data/         terrain.ron, tanks/*.ron, ammo/*.ron, armor/*.ron, maps/demo.ron, units.ron, graphics.ron
+assets/data/         terrain.ron, tanks/*.ron, ammo/*.ron, armor/*.ron, maps/demo.ron, units.ron, crews.ron, graphics.ron
 maps/                Mapas hechos con el editor
 assets/              models/, textures/, audio/, shaders/, CREDITS.md
 tools/               Scripts que generan modelos (blender/), texturas (textures/) y sonidos (audio/)
@@ -122,6 +121,7 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación; objetivo 9 = los cuatro)
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
     # --menu empieza en la presentación (sin esto, directo al mapa) y --keys 300:ArrowDown,330:Enter aprieta teclas en esos cuadros
+    # --truce deja a los enemigos sin ver al jugador
     # --lang en o es elige el idioma; --player Sherman (PanzerII o Abrams) cambia el tanque del jugador
     # --sky hora,nubes,luna cambia el cielo del mapa (--sky 21.5,30,Full); --sun rumbo,altura,exposición mueve solo el sol
     # --record archivo guarda lo que saldría por los parlantes (f32 estéreo), para buscar chasquidos sin escuchar
@@ -234,10 +234,10 @@ No se falsean los números: ese es el juego. Se gana con movimiento, terreno y p
 - Flanquear a menos de 250 m y usar la Pzgr. 40 contra motor, munición o tripulación.
 
 **Un Sherman queda fuera de combate** cuando se agota su integridad (sección 7) o si se incendia la munición.
-**Victoria:** los 4 fuera de combate. En la demo no hay derrota.
+**Victoria:** los 4 fuera de combate. **Derrota:** que destruyan al jugador.
 
-El combate es histórico por decisión de Emi: no se emparejan los números. Cuando los enemigos disparen, en una
-versión posterior, la dificultad se ajusta en la **IA** (detección, reacción, dispersión), nunca en la física.
+El combate es histórico por decisión de Emi: no se emparejan los números. La dificultad se ajusta en la **IA**
+(detección, reacción, puntería), nunca en la física.
 
 ## 6. Balística
 
@@ -310,7 +310,7 @@ Cuántos tiros aguanta un Sherman de costado: unos 59 de Pzgr. 39 y 49 de Sprgr.
 
 **Finales** (`Fate`): explosión; **cook-off** (humo, chorros de fuego por las escotillas y a veces por el cañón, y la mitad de las
 veces explota al final); incendio; o sin tripulación. Un incendio puede apagarse solo. Las probabilidades son `ESTIMADAS`. El
-jugador recibe marcas y daño, pero nunca baja del mínimo: en la demo no hay derrota.
+jugador se destruye igual que los demás, pero sus averías (oruga cortada, motor roto) todavía no afectan su manejo: lo decide Emi.
 
 **Marcas** (`marks.rs`): raspón si rebotó, abolladura si no pasó, agujero negro si perforó y hollín en estrella si explotó. Son
 recortes de la malla golpeada, así que siguen la curva de la chapa. El negro es solo para lo que perforó.
@@ -435,11 +435,20 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   porque en la Mac Bevy no puede proyectar texturas desde el sol. `cloud_steps` es la calidad. La luna se dibuja al doble de su tamaño
   real y la Vía Láctea está ubicada bien, pero sus manchas son inventadas.
 - **Montañas de alrededor:** son sólidas hasta 2.400 m (`horizon_collider`), así los tiros largos pegan. No se llega manejando.
-- **Sherman móviles (2)** (`ai.rs`): recorren puntos elegidos al azar dentro de una zona (`motion: Patrol(radio)` en el mapa), esquivando pendientes, rocas
+- **Sherman móviles (2)** (`ai/drive.rs`): recorren puntos elegidos al azar dentro de una zona (`motion: Patrol(radio)` en el mapa), esquivando pendientes, rocas
   y tanques, con pausas y cambios de velocidad. Manejan con los mismos pedidos que el jugador. Los detiene una oruga cortada, el
-  motor o la transmisión rotos o el conductor herido. No disparan ni reaccionan.
+  motor o la transmisión rotos o el conductor herido.
+- **Enemigos que disparan** (`ai/`, pedido de Emi; IA propia, sin bibliotecas): `watch.rs` mira, `gunner.rs` apunta y tira, `drive.rs` maneja.
+  Usan los mismos pedidos que el jugador (`Driver`, `Trigger`, `Turret`), con la misma balística: **sin trampas**. Lo que saben sale de
+  `Lookout::contact`, nunca de la posición real. Ven con rayos contra el terreno, las rocas y los tanques; las chumberas tapan. Influyen la
+  distancia, el tamaño, el movimiento, el fogonazo, la noche y para dónde miran. Con 0 tiros de cañón no disparan: sirven de blanco.
+- **Niveles de tripulación** (`map::Skill`, `crews.ron`, todo `ESTIMADO`): novata, entrenada, regular (la normal), veterana y élite. Cambian
+  a qué distancia descubren, cuánto tardan, cuánto yerran y corrigen, y qué saben hacer (avisar por radio, dar el frente, correrse, buscar).
+  Las pruebas `better_crews_*` comparan los cinco: a 600 m, contra un blanco quieto, aciertan entre un 15 y un 87 %, aproximadamente.
+- **Lo que ve el jugador** (`threat.rs`): su barra abajo a la izquierda, qué pasó con el último impacto, y una marca alrededor del centro
+  hacia el lado del que vino, roja si perforó.
 - **Victoria y reinicio** (`mission.rs`): cuentan los cuatro con `Objective`; el del djebel es un extra. Al caer el último, a los
-  4 s sale el cartel con tiempo, tiros y aciertos. `Restart` repone tanques, munición y cámara sin volver a cargar nada.
+  4 s sale el cartel con tiempo, tiros y aciertos; el de derrota, igual. `Restart` repone tanques, munición y cámara sin volver a cargar nada.
 - **Proyectil:** trazadora luminosa, estela tenue, impacto distinto en arena, roca y acero, rebotes visibles.
 - **Sonido** (`audio/`, prioridad alta): cada tanque es una fuente espacial con motor según régimen y chirrido de orugas según
   velocidad; Panzer y Sherman suenan distinto. Disparos propios para cada munición de 2 cm y para la MG 34, vainas,
@@ -475,7 +484,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 ### Mapas y editor (pedido de Emi, inspirado en el Mission Editor de DCS)
 
 - **Archivo de mapa** (`map::Map`, RON): recetas del terreno (`Land`: número, cerros, cordilleras y cantidades), el cielo (`Sky`), el jugador y los
-  enemigos, cada uno con posición, rumbo, torreta, fijo o móvil, daño inicial, munición y si cuenta para ganar. El relieve no se
+  enemigos, cada uno con posición, rumbo, torreta, fijo o móvil, tripulación, daño inicial, munición y si cuenta para ganar. El relieve no se
   guarda: se calcula de nuevo, igual en el juego y en el editor. **Cambiar `land.rs`, `sowing.rs` o `noise.rs` cambia todos los mapas.**
 - En los archivos y en el editor los rumbos son de brújula, en grados: 0 es el norte y 90 el este.
 - Cuadros de 100 m: letras A–T de oeste a este y números 1–20 de norte a sur. Las coordenadas E y N se cuentan en metros desde la

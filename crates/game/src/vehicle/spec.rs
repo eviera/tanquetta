@@ -8,6 +8,7 @@ use serde::Deserialize;
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct TankSpec {
+    pub model: Model,
     pub name: String,
     pub mass: f32,
     /// (y, z)

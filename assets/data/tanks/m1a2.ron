@@ -9,6 +9,7 @@
 //       no un manual)
 //   Medidas y posiciones de las ruedas: tomadas del modelo 3D, que coincide con las reales a 1 %.
 (
+    model: Abrams,
     name: "Abrams M1A2",
     mass: 63100, // [1]
     center_of_mass: (1.10, 0.0), // ESTIMADO

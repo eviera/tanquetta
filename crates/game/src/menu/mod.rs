@@ -449,9 +449,9 @@ fn steer(
     if !menu.open() {
         *held = Held::default();
         // Un toque de Menú abre la pausa al soltarlo: mantenerlo empieza de nuevo, y tras ganar también lo hace un toque.
-        let won = mission.is_some_and(|mission| mission.won());
+        let over = mission.is_some_and(|mission| mission.over());
         if tapped(GamepadButton::Start) {
-            *tapping = (!won).then(|| time.elapsed_secs());
+            *tapping = (!over).then(|| time.elapsed_secs());
         }
         let released = if pressed(GamepadButton::Start) { None } else { tapping.take() };
         let tap = released.is_some_and(|since| time.elapsed_secs() - since < RESTART_HOLD);

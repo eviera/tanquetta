@@ -8,7 +8,7 @@ use std::{
 
 use common::{Lang, Message, Pair, prefs};
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers, Pos2, TextureHandle, Ui, Vec2, ViewportCommand};
-use map::{EDGE, Land, Map, Model, Motion, Unit, Who};
+use map::{EDGE, Land, Map, Model, Motion, Skill, Unit, Who};
 
 use crate::{
     canvas::{Gesture, Painted},
@@ -94,6 +94,8 @@ pub struct Editor {
     pub tool: Tool,
     /// Qué tanque se agrega como enemigo.
     pub enemy: Model,
+    /// Tripulación de los enemigos nuevos.
+    pub skill: Skill,
     pub selected: Option<Who>,
     pub card: Option<(Card, Pos2, u64)>,
     cards: u64,
@@ -139,6 +141,7 @@ impl Editor {
             fingers_zoom: false,
             tool: Tool::Select,
             enemy: Model::Sherman,
+            skill: Skill::default(),
             selected: None,
             card: None,
             cards: 0,
@@ -284,7 +287,7 @@ impl Editor {
     pub fn add(&mut self, model: Model, at: Vec2) -> Who {
         let at = map_point(at);
         let toward = bearing(at.into(), self.map.player.at.into());
-        self.map.enemies.push(Unit::new(model, at.into(), toward.round()));
+        self.map.enemies.push(Unit { skill: self.skill, ..Unit::new(model, at.into(), toward.round()) });
         Who::Enemy(self.map.enemies.len() - 1)
     }
 

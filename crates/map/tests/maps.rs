@@ -75,6 +75,7 @@ fn a_map_survives_being_saved() {
     let mut sherman = Unit::new(Model::Sherman, Vec2::new(120.5, -340.0), 75.0);
     sherman.motion = Motion::Patrol(80.0);
     sherman.damage = 40.0;
+    sherman.skill = Skill::Elite;
     sherman.objective = false;
     sherman.set_rounds(&Model::Sherman.sheet().stowage[0], "M61", 12);
     map.sky = Sky { hour: 5.5, clouds: 35.0, moon: Moon::LastQuarter };
@@ -158,4 +159,10 @@ fn old_maps_get_the_usual_sky() {
     let map =
         Map::parse(r#"(version: 1, name: "x", land: (seed: 3), player: (model: PanzerII, at: (0, 0), heading: 0), enemies: [])"#);
     assert_eq!(map.unwrap().sky, Sky::default());
+    // Ni nivel de tripulación: son regulares.
+    let demo = Map::parse(
+        r#"(version: 1, name: "x", land: (seed: 3), player: (model: PanzerII, at: (0, 0), heading: 0), enemies: [
+        (model: Sherman, at: (50, 0), heading: 0), (model: Sherman, at: (90, 0), heading: 0, skill: Rookie)])"#,
+    );
+    assert_eq!(demo.unwrap().enemies.iter().map(|unit| unit.skill).collect::<Vec<_>>(), [Skill::Regular, Skill::Rookie]);
 }

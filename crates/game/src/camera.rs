@@ -7,6 +7,7 @@ use map::noise::fbm;
 
 use crate::{
     controls::{CameraInput, Player},
+    damage::Dying,
     physics::Layer,
     sight::{self, Sight, angles},
     terrain::Terrain,
@@ -110,7 +111,7 @@ pub fn follow(
     sight: Res<Sight>,
     terrain: Res<Terrain>,
     spatial: SpatialQuery,
-    player: Query<(Entity, &VehicleState, &Tank), With<Player>>,
+    player: Query<(Entity, &VehicleState, Option<&Tank>), With<Player>>,
     transforms: Query<&Transform, Without<Orbit>>,
     mut shake: ResMut<Shake>,
     camera: Single<(&mut Orbit, &mut Follow, &mut Transform)>,
@@ -120,7 +121,9 @@ pub fn follow(
     }
     let dt = time.delta_secs();
     let (mut orbit, mut follow, mut transform) = camera.into_inner();
-    let Ok((player, state, Tank(spec))) = player.single() else { return };
+    let Ok((player, state, tank)) = player.single() else { return };
+    // Destruido ya no tiene ficha, pero se puede seguir mirando alrededor.
+    let (height, elevation) = tank.map_or((2.2, (-10.0, 20.0)), |Tank(spec)| (spec.camera.0, spec.turret.elevation));
     let target = fixed.as_ref().map_or(player, |fixed| fixed.0);
     let Ok(tank) = transforms.get(target) else { return };
 
@@ -128,7 +131,7 @@ pub fn follow(
         // La mira no pasa de donde llega el cañón. La inclinación del casco se suaviza para que los baches no la muevan.
         let slope = hull_slope(tank.rotation, orbit.yaw);
         follow.slope += (slope - follow.slope) * (1.0 - (-dt * 3.0).exp());
-        let limits = pitch_limits(spec.turret.elevation, follow.slope);
+        let limits = pitch_limits(elevation, follow.slope);
         follow.recentering |= input.recenter;
         // Mientras vuelve no se atiende al stick: al apretarlo siempre se mueve un poco y cancelaba el regreso.
         let look = if follow.recentering { Vec2::ZERO } else { input.look };
@@ -153,7 +156,7 @@ pub fn follow(
     }
 
     // El punto de mira acompaña con un poco de retraso en altura, para que los baches se vean en el tanque y no en la cámara.
-    let goal = tank.translation + Vec3::Y * if fixed.is_some() { 1.15 } else { spec.camera.0 };
+    let goal = tank.translation + Vec3::Y * if fixed.is_some() { 1.15 } else { height };
     let previous = follow.focus.filter(|focus| focus.distance(goal) < 5.0 && fixed.is_none()).unwrap_or(goal);
     let blend = |rate: f32| 1.0 - (-dt * rate).exp();
     let focus = Vec3::new(
@@ -185,13 +188,14 @@ pub fn follow(
 }
 
 /// La torreta del jugador busca el punto que está debajo de la mira.
+#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 pub fn aim(
     fixed: Option<Res<FixedView>>,
     sight: Res<Sight>,
     spatial: SpatialQuery,
     camera: Single<(&Transform, &Follow), With<Orbit>>,
     bodies: Query<&ColliderOf>,
-    mut player: Query<(Entity, &mut Turret), With<Player>>,
+    mut player: Query<(Entity, &mut Turret), (With<Player>, Without<Dying>)>,
 ) {
     if fixed.is_some() || sight.active {
         return;

@@ -1,0 +1,52 @@
+// Las tripulaciones enemigas, de la más verde a la mejor. El nivel de cada una se elige en el editor.
+//
+// Todo es ESTIMADO: son valores de juego, elegidos para que la diferencia entre un nivel y otro se note. La balística, el blindaje y la
+// velocidad de la torreta son los mismos para todas: una tripulación mejor no tiene un cañón mejor, lo usa mejor.
+//
+// Ver:
+//   sight     metros a los que descubre, de día, a un tanque del tamaño de un Sherman, quieto y a la vista. Moverse y disparar se nota
+//             desde más lejos; esconder parte del tanque, ser chico o la noche, al revés.
+//   notice    segundos que tarda en darse cuenta de algo cercano y adelante
+//   around    atención a los costados y atrás, comparada con la de adelante, de 0 a 1
+//   memory    segundos que sigue buscando a un tanque que perdió de vista
+//   radio     avisa a los demás y escucha sus avisos
+// Tirar:
+//   reaction  segundos entre que lo descubre y que empieza a apuntarle
+//   aim       segundos que se toma para afinar la puntería del primer tiro
+//   lay       error de puntería que le queda, en milésimas (1 m a 1.000 m)
+//   ranging   error típico al calcular la distancia a ojo; con láser no hay
+//   lead      cuánto de la anticipación a un blanco en movimiento sabe calcular, de 0 a 1
+//   correction  parte del error que corrige después de ver dónde cayó cada tiro
+//   loading   tiempo de recarga, respecto del normal
+// Pelear:
+//   picks_ammo  elige la munición que más perfora a esa distancia
+//   faces       gira el casco para ofrecer el frente, que es lo más grueso
+//   hunts       los que se mueven van a buscar al que perdieron de vista, sin salir de su zona
+//   shifts      los que se mueven cambian de lugar cuando les tiran
+{
+    Rookie: (
+        sight: 550, notice: 4.0, around: 0.05, memory: 8, radio: false,
+        reaction: 5.0, aim: 6.0, lay: 3.0, ranging: 0.30, lead: 0.0, correction: 0.30, loading: 1.6,
+        picks_ammo: false, faces: false, hunts: false, shifts: false,
+    ),
+    Trained: (
+        sight: 750, notice: 3.0, around: 0.10, memory: 15, radio: false,
+        reaction: 3.5, aim: 4.5, lay: 2.0, ranging: 0.22, lead: 0.4, correction: 0.45, loading: 1.3,
+        picks_ammo: true, faces: false, hunts: false, shifts: false,
+    ),
+    Regular: (
+        sight: 1000, notice: 2.2, around: 0.16, memory: 25, radio: true,
+        reaction: 2.5, aim: 3.5, lay: 1.2, ranging: 0.16, lead: 0.7, correction: 0.60, loading: 1.1,
+        picks_ammo: true, faces: true, hunts: false, shifts: false,
+    ),
+    Veteran: (
+        sight: 1300, notice: 1.5, around: 0.25, memory: 45, radio: true,
+        reaction: 1.7, aim: 2.5, lay: 0.7, ranging: 0.10, lead: 0.9, correction: 0.75, loading: 1.0,
+        picks_ammo: true, faces: true, hunts: true, shifts: true,
+    ),
+    Elite: (
+        sight: 1700, notice: 1.0, around: 0.35, memory: 90, radio: true,
+        reaction: 1.0, aim: 1.7, lay: 0.35, ranging: 0.06, lead: 1.0, correction: 0.90, loading: 0.9,
+        picks_ammo: true, faces: true, hunts: true, shifts: true,
+    ),
+}

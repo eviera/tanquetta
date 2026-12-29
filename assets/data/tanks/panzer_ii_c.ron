@@ -9,6 +9,7 @@
 //   [5] https://panzerworld.com/german-armor-optics, que cita los manuales alemanes de la época
 //   Medidas y posiciones de las ruedas: tomadas del modelo 3D, que coincide con las reales a menos del 1 %.
 (
+    model: PanzerII,
     name: "Panzer II Ausf. C",
     mass: 8900, // [1]
     center_of_mass: (0.82, 0.0), // (y, z) ESTIMADO

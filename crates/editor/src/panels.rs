@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use common::Lang;
+use common::{Lang, Pair};
 use eframe::egui::{
     Align, Align2, Area, Button, CentralPanel, Checkbox, Color32, ComboBox, Context, DragValue, Frame, Grid, Id, Layout, Margin,
     Modal, Panel, Pos2, RichText, ScrollArea, Slider, TextEdit, Ui, Vec2, Window, vec2,
 };
-use map::{Model, Motion, SIZE, Unit, Who};
+use map::{Model, Motion, SIZE, Skill, Unit, Who};
 
 use crate::{
     canvas::describe,
@@ -413,6 +413,38 @@ fn pick_model(ui: &mut Ui, id: &str, model: &mut Model) {
     });
 }
 
+/// Lista para elegir qué tan buena es una tripulación. Sin nivel, es que hay de varios. Devuelve el elegido.
+fn pick_skill(ui: &mut Ui, id: &str, current: Option<Skill>, lang: Lang, hint: &str) -> Option<Skill> {
+    let mut chosen = None;
+    let text = lang.of(current.map_or(("Mixed", "Variadas"), Skill::label));
+    let list = ComboBox::from_id_salt(id).width(150.0).selected_text(text).show_ui(ui, |ui| {
+        for skill in Skill::ALL {
+            if ui.selectable_label(current == Some(skill), lang.of(skill.label())).on_hover_text(lang.of(about(skill))).clicked()
+            {
+                chosen = Some(skill);
+            }
+        }
+    });
+    list.response.on_hover_text(hint);
+    chosen
+}
+
+/// Qué se puede esperar de cada nivel.
+fn about(skill: Skill) -> Pair {
+    match skill {
+        Skill::Rookie => ("Slow to notice, slow to aim, and misses a lot", "Tarda en ver, tarda en apuntar y yerra mucho"),
+        Skill::Trained => ("Knows the basics; surprises confuse it", "Sabe lo básico; una sorpresa la confunde"),
+        Skill::Regular => {
+            ("Turns its front to you and warns the others by radio", "Te da el frente y avisa a las demás por radio")
+        }
+        Skill::Veteran => (
+            "Corrects quickly, moves when shot at and comes looking for you",
+            "Corrige rápido, se corre si le tirás y sale a buscarte",
+        ),
+        Skill::Elite => ("Sees you from afar and seldom misses", "Te ve de lejos y casi no yerra"),
+    }
+}
+
 fn units_section(editor: &mut Editor, ui: &mut Ui) {
     let lang = editor.lang;
     title(ui, lang.of(("TANKS", "TANQUES")));
@@ -425,6 +457,19 @@ fn units_section(editor: &mut Editor, ui: &mut Ui) {
         ui.label(lang.of(("New enemies", "Enemigos nuevos")));
         pick_model(ui, "nuevos", &mut editor.enemy);
         ui.end_row();
+        ui.label(lang.of(("Enemy crews", "Tripulaciones")));
+        let mut levels = editor.map.enemies.iter().filter(|unit| !unit.wrecked()).map(|unit| unit.skill);
+        let first = levels.next().unwrap_or(editor.skill);
+        let shared = levels.all(|level| level == first).then_some(first);
+        let hint = lang.of((
+            "How good they all are. Each one can be changed on its card",
+            "Qué tan buenas son todas. En la ficha de cada tanque se cambia una sola",
+        ));
+        if let Some(skill) = pick_skill(ui, "tripulaciones", shared, lang, hint) {
+            editor.skill = skill;
+            editor.map.enemies.iter_mut().for_each(|unit| unit.skill = skill);
+        }
+        ui.end_row();
     });
     let rows: Vec<(Who, String, String, bool)> = editor
         .map
@@ -436,6 +481,8 @@ fn units_section(editor: &mut Editor, ui: &mut Ui) {
                 Motion::Fixed if who == Who::Player => "",
                 Motion::Fixed => lang.of(("fixed", "fijo")),
             };
+            let level = if who == Who::Player || unit.wrecked() { "" } else { lang.of(unit.skill.label()) };
+            let state = [level, state].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(", ");
             (who, editor.name_of(who), format!("{state}  {}", square(unit.at.into())), unit.wrecked())
         })
         .collect();
@@ -584,6 +631,7 @@ fn measure_card(editor: &mut Editor, ui: &mut Ui, index: usize) {
 
 fn unit_card(editor: &mut Editor, ui: &mut Ui, who: Who) {
     let lang = editor.lang;
+    let prey = editor.map.player.model;
     let Some(unit) = editor.map.unit_mut(who) else { return editor.card = None };
     let own = who == Who::Player;
     ui.spacing_mut().slider_width = 130.0;
@@ -638,6 +686,14 @@ fn unit_card(editor: &mut Editor, ui: &mut Ui, who: Who) {
                 ui.end_row();
             }
         }
+        if !own && !unit.wrecked() {
+            ui.label(lang.of(("Crew", "Tripulación")));
+            let hint = lang.of(about(unit.skill));
+            if let Some(skill) = pick_skill(ui, "tripulación", Some(unit.skill), lang, hint) {
+                unit.skill = skill;
+            }
+            ui.end_row();
+        }
         ui.label(lang.of(("Initial damage", "Daño inicial")));
         let most = if own { 90.0 } else { 100.0 };
         ui.add(Slider::new(&mut unit.damage, 0.0..=most).step_by(5.0).fixed_decimals(0).suffix(lang.of(("%", " %"))));
@@ -651,6 +707,15 @@ fn unit_card(editor: &mut Editor, ui: &mut Ui, who: Who) {
             )),
         );
     } else if !own {
+        let crew = unit.skill.crew();
+        let (sight, delay) = ((crew.spots(prey) / 10.0).round() * 10.0, crew.reaction + crew.aim);
+        let name = &prey.sheet().short;
+        if unit.shells() > 0 {
+            ui.weak(lang.of((
+                format!("Spots your {name} at {sight:.0} m if it stands still in the open, and fires about {delay:.0} s later."),
+                format!("Descubre a tu {name} a {sight:.0} m si está quieto y a la vista, y tira unos {delay:.0} s después."),
+            )));
+        }
         ui.add(Checkbox::new(&mut unit.objective, lang.of(("Must be destroyed to win", "Hay que destruirlo para ganar"))));
     }
     if !unit.wrecked() {
@@ -721,10 +786,7 @@ fn ammunition(ui: &mut Ui, unit: &mut Unit, own: bool, lang: Lang) {
         }
     });
     if !own {
-        ui.weak(lang.of((
-            "They do not shoot yet. Without cannon rounds, it will not explode.",
-            "Todavía no disparan. Sin tiros de cañón, no explota.",
-        )));
+        ui.weak(lang.of(("Without cannon rounds it does not shoot, nor explode.", "Sin tiros de cañón no dispara ni explota.")));
     }
 }
 
@@ -800,7 +862,7 @@ fn help(editor: &mut Editor, ctx: &Context) {
                 ),
                 (lang.of(("Move a tank", "Mover un tanque")), lang.of(("Drag it", "Arrastrarlo"))),
                 (lang.of(("Turn a tank", "Girar un tanque")), lang.of(("Select it and drag the light blue dot in front of it", "Elegirlo y arrastrar el punto celeste que tiene adelante"))),
-                (lang.of(("A tank's card", "Ficha de un tanque")), lang.of(("Right click: state, damage, ammunition", "Clic derecho: estado, daño, munición"))),
+                (lang.of(("A tank's card", "Ficha de un tanque")), lang.of(("Right click: crew, state, damage, ammunition", "Clic derecho: tripulación, estado, daño, munición"))),
                 (lang.of(("Add something at a spot", "Agregar algo en un lugar")), lang.of(("Right click on the terrain", "Clic derecho sobre el terreno"))),
                 (
                     lang.of(("Measure", "Medir")),

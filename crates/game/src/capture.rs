@@ -20,6 +20,7 @@
 //! `--sun rumbo,altura,exposición` pone el sol en otro lado, en grados: así se sacó la imagen de la presentación.
 //! `--menu` empieza en la presentación y `--keys cuadro:tecla,cuadro:tecla` aprieta teclas, con los nombres de Bevy.
 //! `--player modelo` le da otro tanque al jugador: `PanzerII`, `Sherman` o `Abrams`.
+//! `--truce` deja a los enemigos sin ver al jugador, para mirar algo con calma.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
 use std::path::PathBuf;
@@ -38,6 +39,7 @@ use bevy::{
 use map::{Model, Sky};
 
 use crate::{
+    ai::Lookout,
     audio::{Recorder, Speakers},
     camera::{self, FixedView, Orbit},
     controls::{self, CameraInput, Player},
@@ -95,6 +97,7 @@ pub struct CapturePlugin {
     /// Entra a la mira con esta distancia; 0 deja la estimada.
     sight: Option<f32>,
     pub colliders: bool,
+    truce: bool,
     pub menu: bool,
     /// Teclas que se aprietan, y en qué cuadro.
     keys: Vec<(u32, KeyCode)>,
@@ -143,6 +146,7 @@ impl CapturePlugin {
             switch: values("--switch").find_map(|text| text.parse().ok()).unwrap_or_default(),
             menu: args.iter().any(|arg| arg == "--menu"),
             keys: values("--keys").flat_map(|text| text.split(',').filter_map(parse_key)).collect(),
+            truce: args.iter().any(|arg| arg == "--truce"),
             colliders: args.iter().any(|arg| arg == "--colliders"),
         })
     }
@@ -214,6 +218,9 @@ impl Plugin for CapturePlugin {
             .add_systems(PreUpdate, scripted_switch.after(InputSystems).before(ApplyGraphics))
             .add_systems(PostStartup, place_player)
             .add_systems(PreUpdate, place_sun.after(LightUp).run_if(resource_changed::<Scenario>));
+        if self.truce {
+            app.add_systems(PreUpdate, |mut crews: Query<&mut Lookout>| crews.iter_mut().for_each(|mut crew| crew.forget()));
+        }
         if let Some(seed) = self.seed {
             app.insert_resource(Dice(seed));
         }

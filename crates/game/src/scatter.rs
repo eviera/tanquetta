@@ -143,7 +143,38 @@ pub struct Rock;
 
 /// Arbustos y chumberas en pie, con lo que sobresalen, agrupados en celdas para encontrarlos rápido.
 #[derive(Resource, Default)]
-struct Shrubs(HashMap<IVec2, Vec<(Entity, Vec3, f32)>>);
+pub struct Shrubs(HashMap<IVec2, Vec<(Entity, Vec3, f32)>>);
+
+impl Shrubs {
+    /// Si una chumbera en pie tapa la vista entre dos puntos. Los arbustos son bajos y ralos: no tapan.
+    pub fn hide(&self, from: Vec3, to: Vec3) -> bool {
+        let way = to - from;
+        let level = way.xz().length();
+        let Some(ahead) = way.xz().try_normalize() else { return false };
+        let steps = (level / STRIDE).ceil() as usize;
+        (0..=steps).any(|step| {
+            let along = (step as f32 * STRIDE).min(level);
+            let at = from + way * (along / level);
+            // Una planta de la celda de al lado también puede asomar.
+            [-1.2, 0.0, 1.2].into_iter().any(|side| {
+                let cell = shrub_cell(at + (ahead.perp() * side).extend(0.0).xzy());
+                self.0.get(&cell).into_iter().flatten().any(|&(_, plant, reach)| {
+                    let offset = (plant - from).xz();
+                    let passing = offset.dot(ahead);
+                    let height = from.y + way.y * (passing / level) - plant.y;
+                    // La planta tiene más o menos 1,5 m de alto y 1 m de radio por cada unidad de tamaño, y `reach` es la mitad.
+                    reach > 0.0
+                        && (0.0..level).contains(&passing)
+                        && offset.perp_dot(ahead).abs() < 1.8 * reach
+                        && height < 2.9 * reach
+                })
+            })
+        })
+    }
+}
+
+/// Separación de los puntos en los que se busca, en metros.
+const STRIDE: f32 = 3.0;
 
 const SHRUB_CELL: f32 = 4.0;
 

@@ -14,8 +14,8 @@ use crate::{
     camera::{self, Orbit, Shake},
     particles::{Particle, Particles},
     tank::{TankModel, scene},
-    vehicle::{Tank, Turret, spec::TankSpec, turret::gun_pose},
-    weapons::{Dice, effects::flash},
+    vehicle::{Driver, Tank, Turret, spec::TankSpec, turret::gun_pose},
+    weapons::{Dice, Trigger, effects::flash},
 };
 
 /// Segundos de humo antes de que la munición arda, y cuánto duran los chorros de fuego.
@@ -37,7 +37,7 @@ impl Plugin for FatePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BurntPaint>().add_message::<Sound>().add_systems(
             Update,
-            (smolder, perish, char, (burn_wrecks, topple).after(perish), fade_lights).after(camera::CameraSet),
+            (fall_silent, smolder, perish, char, (burn_wrecks, topple).after(perish), fade_lights).after(camera::CameraSet),
         );
     }
 }
@@ -76,6 +76,16 @@ impl Dying {
         }
         let grow = if self.fate == Fate::Burn { (0.25 + since / 6.0).min(1.0) } else { 1.0 };
         grow * (1.0 - since / BURN_OUT).max(0.0)
+    }
+}
+
+/// Ya no hay quien maneje, apunte ni tire.
+fn fall_silent(mut fallen: Query<(&mut Driver, &mut Turret, Option<&mut Trigger>), Added<Dying>>) {
+    for (mut driver, mut turret, trigger) in &mut fallen {
+        (*driver, turret.target) = (Driver::default(), None);
+        if let Some(mut trigger) = trigger {
+            *trigger = Trigger::default();
+        }
     }
 }
 

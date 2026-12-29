@@ -1,5 +1,5 @@
-//! Objetivo de la partida: dejar fuera de combate a los tanques que el mapa marca. Lleva la cuenta, anuncia la victoria y permite
-//! empezar de nuevo.
+//! Objetivo de la partida: dejar fuera de combate a los tanques que el mapa marca antes de que ellos lo hagan con el jugador. Lleva la
+//! cuenta, anuncia la victoria o la derrota y permite empezar de nuevo.
 
 use bevy::prelude::*;
 
@@ -20,22 +20,32 @@ const CANNON: f32 = 0.015;
 #[derive(Component)]
 pub struct Objective;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    Victory,
+    Defeat,
+}
+
 #[derive(Resource, Default, Debug)]
 pub struct Mission {
     pub total: usize,
     pub destroyed: usize,
-    /// Segundos de partida hasta ahora, o hasta la victoria.
+    /// Segundos de partida hasta ahora, o hasta el final.
     pub time: f32,
-    /// Segundos desde que cayó el último.
-    since: Option<f32>,
+    /// Cómo terminó y hace cuántos segundos.
+    end: Option<(Outcome, f32)>,
     shots: u32,
     hits: u32,
 }
 
 impl Mission {
-    /// Si ya se muestra el cartel de victoria.
-    pub fn won(&self) -> bool {
-        self.since.is_some_and(|since| since > SAVOUR)
+    /// Si ya se muestra el cartel del final.
+    pub fn over(&self) -> bool {
+        self.end.is_some_and(|(_, since)| since > SAVOUR)
+    }
+
+    fn lost(&self) -> bool {
+        self.end.is_some_and(|(outcome, _)| outcome == Outcome::Defeat)
     }
 
     fn summary(&self, lang: Lang) -> String {
@@ -44,7 +54,19 @@ impl Mission {
         let hits = self.hits.min(self.shots);
         let share = 100.0 * hits as f32 / self.shots.max(1) as f32;
         let time = format!("{}:{:02}", seconds / 60, seconds % 60);
-        let (total, shots) = (self.total, self.shots);
+        let (total, shots, destroyed) = (self.total, self.shots, self.destroyed);
+        if self.lost() {
+            return lang.of((
+                format!(
+                    "Your tank was knocked out in {time}\nEnemy tanks knocked out: {destroyed} of {total}\n\
+                     Cannon shots: {shots}     Hits: {hits} ({share:.0}%)\n\nEnter or Menu: try again"
+                ),
+                format!(
+                    "Tu tanque quedó fuera de combate en {time}\nTanques enemigos destruidos: {destroyed} de {total}\n\
+                     Tiros de cañón: {shots}     Aciertos: {hits} ({share:.0} %)\n\nEnter o Menú: probar de nuevo"
+                ),
+            ));
+        }
         let down = match total {
             1 => lang.of(("The enemy tank was knocked out", "El tanque enemigo quedó fuera de combate")).into(),
             _ => lang.of((
@@ -74,8 +96,7 @@ pub struct MissionHudPlugin;
 
 impl Plugin for MissionHudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_signs)
-            .add_systems(Update, (update_signs.after(keep_score), name_victory.run_if(resource_changed::<Lang>)));
+        app.add_systems(Startup, spawn_signs).add_systems(Update, update_signs.after(keep_score));
     }
 }
 
@@ -86,7 +107,7 @@ fn keep_score(
     mut impacts: MessageReader<Impact>,
     mut mission: ResMut<Mission>,
     targets: Query<Has<Dying>, With<Objective>>,
-    players: Query<(), With<Player>>,
+    players: Query<(Entity, Has<Dying>), With<Player>>,
 ) {
     if restarts.read().count() > 0 {
         *mission = Mission::default();
@@ -94,17 +115,25 @@ fn keep_score(
         impacts.clear();
         return;
     }
-    let shots = fired.read().filter(|shot| shot.caliber > CANNON).count() as u32;
+    let own = |shooter: Entity| players.contains(shooter);
+    let shots = fired.read().filter(|shot| shot.caliber > CANNON && own(shot.shooter)).count() as u32;
     let hits = impacts
         .read()
-        .filter(|impact| impact.caliber > CANNON && impact.target.is_some_and(|tank| !players.contains(tank)))
+        .filter(|impact| impact.caliber > CANNON && own(impact.shooter) && impact.target.is_some_and(|tank| !own(tank)))
         .count() as u32;
     mission.total = targets.iter().len();
     mission.destroyed = targets.iter().filter(|&dying| dying).count();
-    if mission.destroyed < mission.total {
-        mission.since = None;
+    // Una partida nueva puede empezar un cuadro antes de que se vayan los tanques de la anterior.
+    let dead = players.iter().any(|(_, dying)| dying);
+    let stale = match mission.end {
+        Some((Outcome::Victory, _)) => mission.destroyed < mission.total,
+        Some((Outcome::Defeat, _)) => !dead,
+        None => false,
+    };
+    if stale {
+        mission.end = None;
     }
-    if let Some(since) = &mut mission.since {
+    if let Some((_, since)) = &mut mission.end {
         *since += time.delta_secs();
         return;
     }
@@ -112,7 +141,9 @@ fn keep_score(
     mission.hits += hits;
     mission.time += time.delta_secs();
     if mission.total > 0 && mission.destroyed == mission.total {
-        mission.since = Some(0.0);
+        mission.end = Some((Outcome::Victory, 0.0));
+    } else if dead {
+        mission.end = Some((Outcome::Defeat, 0.0));
     }
 }
 
@@ -120,8 +151,9 @@ fn keep_score(
 struct Tally;
 #[derive(Component)]
 struct Banner;
+/// El título del cartel.
 #[derive(Component)]
-struct Victory;
+struct Heading;
 #[derive(Component)]
 struct Summary;
 
@@ -170,21 +202,19 @@ fn spawn_signs(mut commands: Commands) {
                     },
                 ))
                 .with_children(|panel| {
-                    panel.spawn((Victory, text(46.0, Color::srgb(1.0, 0.82, 0.38))));
+                    panel.spawn((Heading, text(46.0, white)));
                     panel.spawn((Summary, text(18.0, white), TextLayout::justify(Justify::Center)));
                 });
         });
 }
 
-fn name_victory(lang: Res<Lang>, mut title: Single<&mut Text, With<Victory>>) {
-    title.0 = lang.of(("VICTORY", "VICTORIA")).into();
-}
-
+#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 fn update_signs(
     mission: Res<Mission>,
     lang: Res<Lang>,
     player: Query<&Armament, With<Player>>,
-    mut tally: Single<&mut Text, (With<Tally>, Without<Summary>)>,
+    mut tally: Single<&mut Text, (With<Tally>, Without<Summary>, Without<Heading>)>,
+    mut heading: Single<(&mut Text, &mut TextColor), (With<Heading>, Without<Summary>)>,
     mut banner: Single<&mut Visibility, With<Banner>>,
     mut summary: Single<&mut Text, (With<Summary>, Without<Tally>)>,
 ) {
@@ -197,13 +227,19 @@ fn update_signs(
             lang.of((format!("Tanks knocked out: {down} of {total}"), format!("Tanques fuera de combate: {down} de {total}")))
         }
     };
-    if dry && mission.since.is_none() {
+    if dry && mission.end.is_none() {
         line += lang.of(("\nOut of cannon ammunition. F5: restart", "\nCañón sin munición. F5: empezar de nuevo"));
     }
     tally.set_if_neq(Text(line));
-    let shown = if mission.won() { Visibility::Inherited } else { Visibility::Hidden };
-    if banner.set_if_neq(shown) && mission.won() {
+    let shown = if mission.over() { Visibility::Inherited } else { Visibility::Hidden };
+    if banner.set_if_neq(shown) && mission.over() {
         summary.0 = mission.summary(*lang);
+        let (title, color) = match mission.lost() {
+            true => (("DEFEAT", "DERROTA"), Color::srgb(0.93, 0.33, 0.24)),
+            false => (("VICTORY", "VICTORIA"), Color::srgb(1.0, 0.82, 0.38)),
+        };
+        heading.0.0 = lang.of(title).into();
+        heading.1.0 = color;
     }
 }
 
@@ -226,9 +262,19 @@ mod tests {
         let tanks: Vec<Entity> = (0..4).map(|_| app.world_mut().spawn(Objective).id()).collect();
         // Uno que no cuenta.
         app.world_mut().spawn(Dying::new(Fate::Burn));
-        let shot = |caliber| Fired { muzzle: Vec3::ZERO, direction: Vec3::X, caliber, round: String::new(), carrier: Vec3::ZERO };
-        app.world_mut().write_message(shot(0.02));
-        app.world_mut().write_message(shot(0.00792));
+        let player = app.world_mut().spawn(Player).id();
+        let enemy = tanks[0];
+        let shot = |shooter, caliber| Fired {
+            shooter,
+            muzzle: Vec3::ZERO,
+            direction: Vec3::X,
+            caliber,
+            round: String::new(),
+            carrier: Vec3::ZERO,
+        };
+        app.world_mut().write_message(shot(player, 0.02));
+        app.world_mut().write_message(shot(player, 0.00792));
+        app.world_mut().write_message(shot(enemy, 0.075));
         app.update();
         for (i, &tank) in tanks.iter().enumerate() {
             assert_eq!(app.world().resource::<Mission>().destroyed, i);
@@ -236,10 +282,10 @@ mod tests {
             app.update();
         }
         let mission = app.world().resource::<Mission>();
-        assert!(mission.destroyed == 4 && !mission.won() && mission.shots == 1);
+        assert!(mission.destroyed == 4 && !mission.over() && mission.shots == 1);
         (0..45).for_each(|_| app.update());
         let mission = app.world().resource::<Mission>();
-        assert!(mission.won() && mission.time < 1.0);
+        assert!(mission.over() && !mission.lost() && mission.time < 1.0);
 
         // Aunque los tanques viejos tarden un cuadro en irse, la victoria no vuelve.
         app.world_mut().write_message(Restart);
@@ -249,6 +295,30 @@ mod tests {
         (0..4).for_each(|_| _ = app.world_mut().spawn(Objective));
         (0..60).for_each(|_| app.update());
         let mission = app.world().resource::<Mission>();
-        assert!(!mission.won() && mission.destroyed == 0 && mission.time > 5.0);
+        assert!(!mission.over() && mission.destroyed == 0 && mission.time > 5.0);
+    }
+
+    /// Si cae el jugador se pierde, y ya no se puede ganar aunque después caiga el último enemigo.
+    #[test]
+    fn losing_the_tank_is_a_defeat() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, MissionPlugin))
+            .add_message::<Fired>()
+            .add_message::<Impact>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
+        let enemy = app.world_mut().spawn(Objective).id();
+        let player = app.world_mut().spawn(Player).id();
+        (0..20).for_each(|_| app.update());
+        app.world_mut().entity_mut(player).insert(Dying::new(Fate::Explosion));
+        (0..10).for_each(|_| app.update());
+        app.world_mut().entity_mut(enemy).insert(Dying::new(Fate::Burn));
+        (0..50).for_each(|_| app.update());
+        let mission = app.world().resource::<Mission>();
+        assert!(mission.over() && mission.lost() && mission.time < 2.5);
+        app.world_mut().write_message(Restart);
+        app.world_mut().entity_mut(player).remove::<Dying>();
+        app.world_mut().entity_mut(enemy).remove::<Dying>();
+        (0..60).for_each(|_| app.update());
+        assert!(!app.world().resource::<Mission>().over());
     }
 }
