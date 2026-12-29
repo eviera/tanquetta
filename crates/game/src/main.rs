@@ -21,6 +21,7 @@ mod sky;
 mod tank;
 mod terrain;
 mod threat;
+mod town;
 mod trails;
 mod vehicle;
 mod weapons;
@@ -62,6 +63,7 @@ fn main() {
     let capture = capture::CapturePlugin::from_args();
     if let Some(sky) = capture.as_ref().and_then(|capture| capture.sky) {
         map.sky = sky;
+        map.settle();
     }
     if let Some(model) = capture.as_ref().and_then(|capture| capture.player) {
         map.player.change_model(model);
@@ -105,7 +107,7 @@ fn main() {
         (particles::ParticlesPlugin, weapons::effects::EffectsPlugin, dust::DustPlugin),
         (damage::DamagePlugin, damage::fate::FatePlugin, damage::marks::MarksPlugin),
         vehicle::visuals::VehicleVisualsPlugin,
-        (tank::TankPlugin, trails::TrailsPlugin),
+        (tank::TankPlugin, trails::TrailsPlugin, town::TownPlugin),
         (world::WorldPlugin, sky::SkyPlugin, ai::AiPlugin, mission::MissionPlugin, audio::AudioPlugin),
         controls::ControlsPlugin,
         camera::CameraPlugin,

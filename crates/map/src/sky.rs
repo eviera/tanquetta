@@ -1,19 +1,33 @@
 //! El cielo de un mapa: hora, nubes y luna, y dónde está cada astro.
 //!
-//! Lugar y fecha reales: Sidi Bou Zid, el día en que empezó la batalla. Las fórmulas del sol son las de baja precisión del
+//! Lugar y fecha reales, según el paisaje: Sidi Bou Zid, el día en que empezó la batalla, o Normandía, a los pocos días del
+//! desembarco. Las fórmulas del sol son las de baja precisión del
 //! Astronomical Almanac, con un error de centésimas de grado: el disco del sol mide medio.
 
 use common::Pair;
 use glam::{Mat3, Vec3};
 use serde::{Deserialize, Serialize};
 
-/// Sidi Bou Zid, en grados. <https://en.wikipedia.org/wiki/Battle_of_Sidi_Bou_Zid>
-const LATITUDE: f64 = 34.87;
-const LONGITUDE: f64 = 9.48;
-/// Día juliano del 14 de febrero de 1943 a las 0 h de Greenwich.
-const DAY: f64 = 2_430_769.5;
-/// Hora que marcaba el reloj en Túnez en esa fecha, respecto de Greenwich (base de datos `tz`, `Africa/Tunis`).
-const CLOCK: f64 = 1.0;
+use crate::Climate;
+
+/// Dónde y cuándo es la batalla.
+struct Place {
+    /// En grados.
+    latitude: f64,
+    longitude: f64,
+    /// Día juliano, a las 0 h de Greenwich.
+    day: f64,
+    /// Lo que marcaba el reloj respecto de Greenwich, en horas.
+    clock: f64,
+}
+
+/// Sidi Bou Zid, 14 de febrero de 1943. <https://en.wikipedia.org/wiki/Battle_of_Sidi_Bou_Zid>. La hora, de la base de datos `tz`
+/// (`Africa/Tunis`).
+const TUNISIA: Place = Place { latitude: 34.87, longitude: 9.48, day: 2_430_769.5, clock: 1.0 };
+/// Sainte-Mère-Église, 10 de junio de 1944. <https://en.wikipedia.org/wiki/Sainte-M%C3%A8re-%C3%89glise>. Tanto la hora alemana de
+/// verano (`Europe/Paris` en `tz`) como la doble hora de verano británica, que usaban los aliados, iban dos horas adelante.
+const NORMANDY: Place = Place { latitude: 49.41, longitude: -1.32, day: 2_431_251.5, clock: 2.0 };
+
 /// Alrededor de esta época está calculada la posición de las estrellas (`assets/data/stars.csv`).
 const J2000: f64 = 2_451_545.0;
 
@@ -25,11 +39,14 @@ pub struct Sky {
     /// Parte del cielo tapada por las nubes, de 0 a 100.
     pub clouds: f32,
     pub moon: Moon,
+    /// Decide el lugar y la fecha. No se guarda acá: es el paisaje del terreno (`Map::settle`).
+    #[serde(skip)]
+    pub climate: Climate,
 }
 
 impl Default for Sky {
     fn default() -> Self {
-        Self { hour: 14.75, clouds: 0.0, moon: Moon::Random }
+        Self { hour: 14.75, clouds: 0.0, moon: Moon::Random, climate: Climate::default() }
     }
 }
 
@@ -103,15 +120,24 @@ impl Sky {
         self.clouds = if self.clouds.is_finite() { self.clouds.clamp(0.0, 100.0) } else { 0.0 };
     }
 
+    fn place(&self) -> Place {
+        match self.climate {
+            Climate::Desert => TUNISIA,
+            Climate::Countryside => NORMANDY,
+        }
+    }
+
     /// Días desde el año 2000.
     fn day(&self) -> f64 {
-        DAY + (self.hour as f64 - CLOCK) / 24.0 - J2000
+        let Place { day, clock, .. } = self.place();
+        day + (self.hour as f64 - clock) / 24.0 - J2000
     }
 
     /// Lleva las direcciones del catálogo de estrellas (X hacia el punto vernal, Z hacia el polo norte celeste) a las del mundo.
     pub fn celestial(&self) -> Mat3 {
-        let turn = (280.460_618_37 + 360.985_647_366_29 * self.day() + LONGITUDE).rem_euclid(360.0).to_radians();
-        let ((ts, tc), (ls, lc)) = (turn.sin_cos(), LATITUDE.to_radians().sin_cos());
+        let Place { latitude, longitude, .. } = self.place();
+        let turn = (280.460_618_37 + 360.985_647_366_29 * self.day() + longitude).rem_euclid(360.0).to_radians();
+        let ((ts, tc), (ls, lc)) = (turn.sin_cos(), latitude.to_radians().sin_cos());
         // Este, arriba y sur de cada uno de los tres ejes.
         let axis = |east: f64, up: f64, south: f64| Vec3::new(east as f32, up as f32, south as f32);
         Mat3::from_cols(axis(-ts, lc * tc, ls * tc), axis(tc, lc * ts, ls * ts), axis(0.0, ls, -lc))
@@ -135,8 +161,8 @@ impl Sky {
     }
 
     /// Horas a las que sale y se pone el sol, contando la refracción y el tamaño del disco.
-    pub fn sunrise_and_sunset() -> (f32, f32) {
-        let height = |hour: f32| Self { hour, ..Self::default() }.sun().y - (-0.833_f32).to_radians().sin();
+    pub fn sunrise_and_sunset(&self) -> (f32, f32) {
+        let height = |hour: f32| Self { hour, ..*self }.sun().y - (-0.833_f32).to_radians().sin();
         let cross = |mut low: f32, mut high: f32| {
             let rising = height(high) > 0.0;
             for _ in 0..24 {
@@ -145,7 +171,7 @@ impl Sky {
             }
             high
         };
-        (cross(3.0, 12.0), cross(12.0, 22.0))
+        (cross(3.0, 12.0), cross(13.0, 23.5))
     }
 }
 
@@ -169,11 +195,22 @@ mod tests {
         let (height, heading) = bearing(at(12.0 + 1.0 - 9.48 / 15.0 + 14.2 / 60.0).sun());
         // 90 − latitud − 13,2° de declinación.
         assert!((height - 41.95).abs() < 0.3 && (heading - 180.0).abs() < 0.4, "{height}° al {heading}°");
-        let (rise, set) = Sky::sunrise_and_sunset();
+        let (rise, set) = Sky::default().sunrise_and_sunset();
         assert!((rise - 7.20).abs() < 0.08 && (set - 18.02).abs() < 0.08, "sale {rise} y se pone {set}");
         // En invierno sale al sur del este y se pone al sur del oeste.
         assert!((104.0..108.0).contains(&bearing(at(rise).sun()).1) && (252.0..256.0).contains(&bearing(at(set).sun()).1));
         assert!(at(0.5).sun().y < -0.9, "a medianoche está bien abajo");
+    }
+
+    /// En junio, con dos horas de adelanto, el mediodía es a las 14:05 y se hace de noche tardísimo.
+    #[test]
+    fn june_days_in_normandy_are_long() {
+        let june = |hour: f32| Sky { climate: Climate::Countryside, ..at(hour) };
+        let (height, heading) = bearing(june(12.0 + 2.0 + 1.32 / 15.0 - 0.7 / 60.0).sun());
+        // 90 − latitud + 23° de declinación.
+        assert!((height - 63.6).abs() < 0.3 && (heading - 180.0).abs() < 0.6, "{height}° al {heading}°");
+        let (rise, set) = june(0.0).sunrise_and_sunset();
+        assert!((5.8..6.1).contains(&rise) && (22.0..22.2).contains(&set), "sale {rise} y se pone {set}");
     }
 
     #[test]

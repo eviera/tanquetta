@@ -414,7 +414,7 @@ fn impact_clips(impact: &Impact) -> Vec<Clip> {
     match impact.surface {
         Surface::Air => {}
         Surface::Sand => clips.push(Clip::Sand),
-        Surface::Rock => clips.push(Clip::Rock),
+        Surface::Rock | Surface::Masonry => clips.push(Clip::Rock),
         Surface::Steel if !shell => clips.push(Clip::Tick),
         Surface::Steel => clips.push(match impact.report.as_ref().map(|report| report.verdict) {
             Some(Verdict::Penetrated) => Clip::Pierce,

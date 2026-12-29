@@ -1,8 +1,8 @@
 //! La antena: gira de un lado al otro mirando hacia adelante del casco, y recibe lo que rebota.
 //!
 //! Cada pulso sale en una dirección. Primero recorre el perfil del terreno: rebota más donde el suelo da de frente a la antena, y lo
-//! que queda detrás de una loma no devuelve nada. Después busca lo sólido que haya dentro del haz: rocas, tanques y, cuando existan,
-//! casas (todo lo que lleve `Reflector`). A diferencia de la vista, atraviesa las plantas.
+//! que queda detrás de una loma o de una casa no devuelve nada. Después busca lo que haya dentro del haz: rocas (todo lo que lleve
+//! `Reflector`) y tanques. A diferencia de la vista, atraviesa las plantas.
 //!
 //! La pantalla es de fósforo: lo dibujado queda fijo en el vidrio, no en el terreno, y se apaga solo. Hasta que el haz vuelve a pasar
 //! nada se corrige. Por eso, al doblar, cada contacto deja atrás su eco anterior, más débil. El radar no sabe de quién es un tanque,
@@ -14,13 +14,14 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 use map::noise;
 
-use super::{Instruments, RANGE, bearing};
+use super::{Instruments, Reach, bearing};
 use crate::{
     ai::{Lines, eyes, landmarks},
     controls::Player,
     damage::Dying,
     tank::TankModel,
     terrain::Terrain,
+    town::Masonry,
     vehicle::Tank,
     world::Restart,
 };
@@ -32,9 +33,6 @@ pub struct Reflector;
 /// Direcciones en las que se guarda el eco, una por grado de una punta a la otra del sector, y casilleros de distancia en cada una.
 pub const BEAMS: usize = 181;
 pub const CELLS: usize = 160;
-const CELL: f32 = RANGE / CELLS as f32;
-/// Cada cuántos metros se mide el suelo.
-const STRIDE: f32 = CELL / 2.0;
 /// Hasta dónde gira para cada lado, y segundos que tarda en ir de una punta a la otra. ESTIMADO.
 pub const SECTOR: f32 = PI / 2.0;
 const SWEEP: f32 = 2.0;
@@ -42,6 +40,9 @@ const SWEEP: f32 = 2.0;
 const PULSES: f32 = 180.0;
 /// Mitad del ancho del haz. Lo que esté adentro devuelve eco, por eso de lejos todo se ve más ancho. ESTIMADO.
 const HALF_BEAM: f32 = 1.3 * PI / 180.0;
+/// Eco de una pared, y metros que ocupa en la pantalla. ESTIMADO.
+const WALL: f32 = 0.85;
+const THICK: f32 = 4.0;
 /// Metros del mástil, por encima de la escotilla.
 const MAST: f32 = 1.0;
 /// Segundos que tarda en apagarse el eco en la pantalla. El haz vuelve a pasar a los 2 s por el medio y a los 4 por las puntas. ESTIMADO.
@@ -56,7 +57,10 @@ impl Plugin for RadarPlugin {
         app.init_resource::<Radar>().add_systems(
             Update,
             (
-                (|mut radar: ResMut<Radar>| *radar = Radar::default()).run_if(on_message::<Restart>),
+                // Al cambiar de alcance, lo dibujado queda en otra escala.
+                (|mut radar: ResMut<Radar>| *radar = Radar::default()).run_if(
+                    |mut restarts: MessageReader<Restart>, reach: Res<Reach>| restarts.read().count() > 0 || reach.is_changed(),
+                ),
                 scan.run_if(|instruments: Res<Instruments>| instruments.radar).run_if(resource_exists::<Terrain>),
             )
                 .chain(),
@@ -136,6 +140,11 @@ impl Radar {
         })
     }
 
+    /// Si un tanque está a la vista en la pantalla.
+    pub fn shows(&self, tank: Entity) -> bool {
+        self.blips.iter().any(|blip| blip.tank == tank)
+    }
+
     fn fade(&mut self, dt: f32) {
         self.age.iter_mut().for_each(|age| *age = (*age + dt).min(PERSISTENCE));
         self.blips.iter_mut().for_each(|blip| blip.age += dt);
@@ -154,8 +163,9 @@ impl Radar {
     }
 
     #[cfg(test)]
-    fn strongest(&self, offset: f32, distances: std::ops::Range<f32>) -> f32 {
-        let cells = (distances.start / CELL) as usize..(distances.end / CELL) as usize;
+    fn strongest(&self, offset: f32, distances: std::ops::Range<f32>, range: f32) -> f32 {
+        let cell = range / CELLS as f32;
+        let cells = (distances.start / cell) as usize..(distances.end / cell) as usize;
         self.echo[row(offset) * CELLS..][cells].iter().copied().fold(0.0, f32::max)
     }
 }
@@ -166,9 +176,9 @@ fn row(offset: f32) -> usize {
 }
 
 /// Lugar en la pantalla de algo que está en esa dirección: derecha y arriba, en partes del alcance.
-fn spot(way: Vec3, heading: f32) -> Vec2 {
+fn spot(way: Vec3, heading: f32, range: f32) -> Vec2 {
     let (sin, cos) = (bearing(way) - heading).sin_cos();
-    Vec2::new(sin, cos.max(0.0)) * way.xz().length() / RANGE
+    Vec2::new(sin, cos.max(0.0)) * way.xz().length() / range
 }
 
 /// Cuánto hay que girar para pasar de un rumbo a otro, por el lado más corto.
@@ -176,24 +186,40 @@ fn turn(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
 
-/// Lo que devuelve el suelo en una dirección, y lo más alto que tapa el terreno hasta cada casillero, como pendiente desde la antena.
-fn profile(ground: impl Fn(f32) -> f32, height: f32) -> ([f32; CELLS], [f32; CELLS]) {
+/// Lo que devuelven el suelo y las paredes en una dirección, y lo más alto que tapan hasta cada casillero, como pendiente desde la
+/// antena. De cada pared hacen falta su distancia y la altura de su borde de arriba, de la más cercana a la más lejana.
+fn profile(ground: impl Fn(f32) -> f32, walls: &[(f32, f32)], height: f32, range: f32) -> ([f32; CELLS], [f32; CELLS]) {
+    // Cada cuántos metros se mide el suelo.
+    let stride = range / CELLS as f32 / 2.0;
+    let mut walls = walls.iter().peekable();
+    let mut wall_ends = 0.0;
     let (mut echo, mut skyline) = ([0.0; CELLS], [f32::NEG_INFINITY; CELLS]);
     let mut top = f32::NEG_INFINITY;
     let mut before = ground(0.0);
     for step in 1..CELLS * 2 {
-        let distance = step as f32 * STRIDE;
+        let distance = step as f32 * stride;
         let here = ground(distance);
-        let climb = (here - before) / STRIDE;
+        let climb = (here - before) / stride;
         before = here;
         let look = (here - height) / distance;
         let cell = step / 2;
+        while let Some((_, roof)) = walls.next_if(|wall| wall.0 <= distance) {
+            // Solo devuelve lo que asoma por encima de lo que hay adelante.
+            let edge = (roof - height) / distance;
+            if edge > top {
+                top = edge;
+                wall_ends = distance + THICK;
+            }
+        }
         // Con menos pendiente que algo más cercano, está en la sombra.
         if look >= top {
             top = look;
             // Ángulo entre el haz y el suelo: de refilón casi todo el pulso sigue de largo.
             let facing = (climb.atan() - look.atan()).max(0.0);
             echo[cell] = f32::max(echo[cell], (facing / 0.5).min(1.0).powf(0.8));
+        }
+        if distance < wall_ends {
+            echo[cell] = WALL;
         }
         skyline[cell] = top;
     }
@@ -203,16 +229,19 @@ fn profile(ground: impl Fn(f32) -> f32, height: f32) -> ([f32; CELLS], [f32; CEL
 
 type Target<'a> = (Entity, &'a Transform, Option<&'a Tank>);
 
-#[expect(clippy::type_complexity, reason = "sistema de Bevy")]
+#[expect(clippy::too_many_arguments, clippy::type_complexity, reason = "sistema de Bevy")]
 fn scan(
     time: Res<Time>,
     terrain: Res<Terrain>,
     lines: Lines,
     mut radar: ResMut<Radar>,
+    reach: Res<Reach>,
     player: Query<(Entity, &Tank, &Transform), (With<Player>, Without<Dying>)>,
     targets: Query<Target, (Without<Player>, Or<(With<Tank>, With<TankModel>)>)>,
-    solids: Query<&ColliderAabb, With<Reflector>>,
+    solids: Query<&ColliderAabb, (With<Reflector>, Without<Masonry>)>,
 ) {
+    let range = reach.0;
+    let cell_of = |distance: f32| ((distance / range * CELLS as f32) as usize).min(CELLS - 1);
     let radar = &mut *radar;
     radar.fade(time.delta_secs());
     let own = player.single();
@@ -232,17 +261,26 @@ fn scan(
         let ahead = Vec2::new(azimuth.sin(), -azimuth.cos());
 
         let ground = |distance: f32| terrain.height(antenna.x + ahead.x * distance, antenna.z + ahead.y * distance);
-        let (mut echo, skyline) = profile(ground, antenna.y);
+        let mut walls: Vec<_> = terrain
+            .town()
+            .into_iter()
+            .flat_map(|town| town.solids())
+            .filter_map(|(plan, tall)| Some((plan.hit(antenna.xz(), ahead, range)?, terrain.height(plan.at.x, plan.at.y) + tall)))
+            .collect();
+        walls.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut echo, skyline) = profile(ground, &walls, antenna.y, range);
         // El eco del suelo nunca es parejo.
         for (cell, echo) in echo.iter_mut().enumerate() {
-            *echo *= 0.35 + 0.65 * noise::hash(radar.pulses, cell as i32, 71);
+            let noise = noise::hash(radar.pulses, cell as i32, 71);
+            // Una pared devuelve parejo.
+            *echo *= if *echo == WALL { 0.8 + 0.2 * noise } else { 0.35 + 0.65 * noise };
         }
         let from = radar.last.replace(azimuth).unwrap_or(azimuth);
         // Lo que quedó entre este pulso y el anterior también cuenta.
         let gap = turn(from, azimuth).abs() / 2.0;
         let inside = |way: Vec2, half: f32| {
             let distance = way.length();
-            (1.0..RANGE).contains(&distance)
+            (1.0..range).contains(&distance)
                 && turn(azimuth, bearing(way.extend(0.0).xzy())).abs() < HALF_BEAM + gap + (half / distance).atan()
         };
 
@@ -251,7 +289,7 @@ fn scan(
             let way = (center - antenna).xz();
             if inside(way, half.xz().max_element()) {
                 let distance = way.length();
-                let cell = (distance / CELL) as usize;
+                let cell = cell_of(distance);
                 // Tiene que asomar por encima de lo que hay adelante.
                 if (solid.max.y - antenna.y) / distance > skyline[cell.saturating_sub(1)] {
                     let size = (half.y * half.xz().max_element()).sqrt();
@@ -269,8 +307,8 @@ fn scan(
                 None => vec![Vec3::Y * 1.2, Vec3::Y * 2.0],
             };
             if points.iter().any(|&point| lines.free(antenna, at.transform_point(point), [own, tank])) {
-                echo[(way.length() / CELL) as usize] = 1.0;
-                radar.mark(tank, spot(at.translation - antenna, heading));
+                echo[cell_of(way.length())] = 1.0;
+                radar.mark(tank, spot(at.translation - antenna, heading, range));
             }
         }
         let row = row(radar.offset);
@@ -287,7 +325,9 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
     use map::{Land, Map, Model};
 
-    use super::*;
+    use super::{super::RANGE, *};
+    const CELL: f32 = RANGE / CELLS as f32;
+    const TOWN: f32 = super::super::TOWN_RANGE;
     use crate::{
         physics::{GroundPlugin, PhysicsCorePlugin, TICK_RATE, ground_layers},
         vehicle::{VehiclePlugin, spawn_body, spec::TankSpec},
@@ -298,7 +338,7 @@ mod tests {
     #[test]
     fn a_hill_shines_in_front_and_hides_what_is_behind() {
         let hill = |distance: f32| 12.0 * (-((distance - 300.0) / 40.0).powi(2)).exp();
-        let (echo, skyline) = profile(hill, 3.0);
+        let (echo, skyline) = profile(hill, &[], 3.0, RANGE);
         let most = |from: f32, to: f32| echo[(from / CELL) as usize..(to / CELL) as usize].iter().copied().fold(0.0, f32::max);
         assert!(most(100.0, 200.0) < 0.15, "llano: {}", most(100.0, 200.0));
         assert!(most(250.0, 300.0) > 0.4, "ladera: {}", most(250.0, 300.0));
@@ -322,6 +362,7 @@ mod tests {
                 .insert_resource(Terrain::new(&land))
                 .insert_resource(Scenario(Map::demo()))
                 .insert_resource(Instruments::new(None))
+                .init_resource::<Reach>()
                 .add_message::<Restart>()
                 .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / TICK_RATE)));
             app.finish();
@@ -380,7 +421,7 @@ mod tests {
         let wall = bench.app.world_mut().spawn((wall, ground_layers(), Reflector)).id();
         bench.run(2.5);
         assert!(bench.sees(hidden).is_none());
-        assert_eq!(bench.app.world().resource::<Radar>().strongest(0.0, 50.0..70.0), 1.0);
+        assert_eq!(bench.app.world().resource::<Radar>().strongest(0.0, 50.0..70.0, RANGE), 1.0);
         bench.app.world_mut().despawn(wall);
         bench.run(2.5);
         assert!(bench.sees(hidden).is_some());
@@ -390,6 +431,37 @@ mod tests {
         bench.run(PERSISTENCE as f64 + 0.2);
         let radar = bench.app.world().resource::<Radar>();
         assert!(!radar.working && radar.blips.is_empty() && radar.picture().all(|pixel| pixel == 0));
+    }
+
+    /// Las casas devuelven el pulso y tapan lo que tienen atrás; por la calle, el haz pasa.
+    #[test]
+    fn houses_hide_a_tank_and_streets_do_not() {
+        let land = Land {
+            ranges: Vec::new(),
+            djebels: Vec::new(),
+            summits: Vec::new(),
+            town: Some(map::Town::default()),
+            ..Map::demo().land
+        };
+        let terrain = Terrain::new(&land);
+        let town = terrain.town().unwrap();
+        let house = town.buildings.iter().find(|house| house.footprint().half.min_element() > 4.0).unwrap();
+        let plan = house.footprint();
+        // Mirando a la casa desde la vereda de enfrente, el tanque está justo atrás.
+        let (from, way) = (plan.at + house.front * (plan.radius() + 8.0), -house.front);
+        let walls: Vec<_> = town.solids().filter_map(|(plan, tall)| Some((plan.hit(from, way, TOWN)?, tall))).collect();
+        let first = walls.iter().map(|wall| wall.0).fold(f32::MAX, f32::min);
+        assert!(first < plan.radius() + 8.0, "el haz no encontró la casa");
+        let mut walls = walls;
+        walls.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (echo, skyline) = profile(|_| 0.0, &walls, 3.0, TOWN);
+        let cell = (first / TOWN * CELLS as f32) as usize;
+        assert!(echo[cell..cell + 2].contains(&WALL));
+        // Detrás de la pared no vuelve nada del suelo, y un tanque de 3 m no asoma.
+        assert!(echo[cell + 2..].iter().all(|&echo| echo == 0.0 || echo == WALL));
+        assert!(skyline[cell + 4] > 0.0);
+        // Sin paredes, el suelo parejo sí devuelve algo.
+        assert!(profile(|_| 0.0, &[], 3.0, TOWN).0[cell + 4] > 0.0);
     }
 
     /// Al doblar, el eco viejo queda donde estaba en la pantalla, y se ve más débil que el nuevo.

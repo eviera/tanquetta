@@ -1,4 +1,5 @@
-// Suelo del desierto: mezcla arena, pedregullo y roca según pendiente, altura y ruido.
+// Suelo: mezcla arena, pedregullo y roca (o pasto, prado y roca con musgo) según pendiente, altura y ruido. Encima van los cultivos de
+// cada lote y, en el pueblo, las calles: barro con charcos y huellas, asfalto cuarteado y adoquines.
 // Cada textura se muestrea en dos orientaciones y dos escalas para que no se note la repetición.
 
 import bevy_pbr::render::{
@@ -24,6 +25,28 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var gravel_normal: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var rock_color: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var rock_normal: texture_2d<f32>;
+// Distancia al barro, al asfalto, a la plaza y a las paredes.
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var town_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var street_color: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(109) var street_normal: texture_2d_array<f32>;
+// Trigo, tierra arada, pasto alto y setos.
+@group(constants::MATERIAL_BIND_GROUP) @binding(110) var fields: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(111) var map_sampler: sampler;
+
+struct Place {
+    corner: vec2<f32>,
+    span: f32,
+    green: f32,
+}
+@group(constants::MATERIAL_BIND_GROUP) @binding(112) var<uniform> place: Place;
+
+// Los mismos que en `terrain.rs`.
+const REACH: f32 = 6.0;
+const FIELDS: f32 = 4000.0;
+
+const MUD: i32 = 0;
+const ASPHALT: i32 = 1;
+const COBBLES: i32 = 2;
 
 struct Layer {
     color: vec3<f32>,
@@ -89,6 +112,101 @@ fn sample_layer(color: texture_2d<f32>, normal: texture_2d<f32>, uv: vec2<f32>, 
     return layer;
 }
 
+// Una textura de la calle. Las derivadas vienen calculadas de afuera: así se puede leer solo donde hace falta.
+fn street(index: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, distance_fade: f32) -> Layer {
+    let color = textureSampleGrad(street_color, terrain_sampler, uv, index, dx, dy);
+    let bumps = textureSampleGrad(street_normal, terrain_sampler, uv, index, dx, dy).rgb;
+    let average = textureSampleLevel(street_color, terrain_sampler, uv, index, 16.0).rgb;
+    var layer: Layer;
+    layer.color = mix(color.rgb, average, distance_fade * 0.45);
+    layer.tilt = (bumps.xy * 2.0 - 1.0) * (1.0 - 0.7 * distance_fade);
+    layer.ao = bumps.z;
+    return layer;
+}
+
+// Metros hasta el barro, el asfalto, la plaza y las paredes.
+fn town_at(p: vec2<f32>) -> vec4<f32> {
+    let uv = clamp((p - place.corner) / max(place.span, 1.0), vec2(0.0), vec2(1.0));
+    return (textureSampleLevel(town_map, map_sampler, uv, 0.0) - 0.5) * 2.0 * REACH;
+}
+
+struct Surface {
+    color: vec3<f32>,
+    tilt: vec2<f32>,
+    ao: f32,
+    rough: f32,
+}
+
+fn over(under: Surface, layer: Layer, rough: f32, weight: f32) -> Surface {
+    return Surface(
+        mix(under.color, layer.color, weight),
+        mix(under.tilt, layer.tilt, weight),
+        mix(under.ao, layer.ao, weight),
+        mix(under.rough, rough, weight),
+    );
+}
+
+// Las calles y los patios del pueblo, sobre el suelo que ya había.
+fn paint_town(ground: Surface, p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, distance_fade: f32) -> Surface {
+    let near = town_at(p);
+    let rough_edge = (fbm(p / 1.7 + 7.0) - 0.5) * 2.4;
+    let patches = fbm(p / 5.3 + 70.0);
+    var out = ground;
+
+    // Tierra pisada alrededor de las casas y al borde de las calles.
+    let mud = street(MUD, p / 2.7, dx / 2.7, dy / 2.7, distance_fade);
+    let street_edge = min(near.x, near.y);
+    let worn = smoothstep(4.6, 0.4, min(near.w + 0.6, street_edge + 1.0) + rough_edge * 1.1);
+    var dry = mud;
+    dry.color = mud.color * vec3(1.42, 1.34, 1.22);
+    dry.tilt = mud.tilt * 0.6;
+    out = over(out, dry, 0.95, worn * 0.86);
+
+    // Barro: dos huellas hondas a lo largo de la calle y charcos donde está más bajo.
+    let mud_w = smoothstep(0.7, -0.6, near.x + rough_edge * 0.8);
+    if mud_w > 0.0 {
+        // La calle mide 8,2 m: las huellas van a poco más de un metro del medio.
+        let across = near.x + 3.0 + (noise(p / 6.0) - 0.5) * 1.1;
+        let rut = exp(-across * across * 5.0) * (0.45 + 0.75 * noise(p / 4.1 + 9.0));
+        let slope = vec2(town_at(p + vec2(0.7, 0.0)).x - near.x, town_at(p + vec2(0.0, 0.7)).x - near.x) / 0.7;
+        let low = rut * 0.75 + (0.62 - patches) * 1.25;
+        let puddle = smoothstep(0.52, 0.66, low) * (1.0 - 0.25 * distance_fade);
+        let damp = smoothstep(0.05, 0.5, low);
+        var wet = mud;
+        wet.color = mix(mud.color * 1.12, mud.color * 0.58, damp);
+        wet.color = mix(wet.color, mud.color * 0.34, puddle);
+        wet.tilt = (mud.tilt * 1.35 + slope * rut * across * 3.2 * (1.0 - distance_fade)) * (1.0 - puddle * 0.97);
+        out = over(out, wet, mix(mix(0.88, 0.5, damp), 0.09, puddle), mud_w);
+    }
+
+    // Adoquines: la plaza y las veredas de la calle principal.
+    let walk = smoothstep(2.35, 2.05, near.y + rough_edge * 0.12) * smoothstep(6.0, 5.0, abs(near.w - 0.0));
+    let cobbles_w = max(smoothstep(0.12, -0.12, near.z), walk) * smoothstep(-0.4, 0.5, near.x + rough_edge * 0.7);
+    if cobbles_w > 0.0 {
+        var cobbles = street(COBBLES, p / 1.9, dx / 1.9, dy / 1.9, distance_fade);
+        // Con tierra entre las piedras, y más donde se pisa poco.
+        let dirt = smoothstep(0.45, 0.75, patches) * 0.55;
+        cobbles.color = mix(cobbles.color * (0.88 + 0.24 * patches), mud.color * 1.25, dirt);
+        out = over(out, cobbles, 0.82, cobbles_w);
+    }
+
+    let paved_w = smoothstep(0.14, -0.14, near.y + rough_edge * 0.10);
+    if paved_w > 0.0 {
+        var asphalt = street(ASPHALT, p / 3.6, dx / 3.6, dy / 3.6, distance_fade);
+        // Barro que trajeron las ruedas, sobre todo en los bordes y en los cruces.
+        let carried = smoothstep(0.50, 0.80, patches + 0.32 * smoothstep(-2.2, 0.0, near.y) + 0.45 * smoothstep(2.0, -4.0, near.x));
+        asphalt.color = mix(asphalt.color * (0.86 + 0.28 * patches), mud.color * 0.95, carried * 0.8);
+        asphalt.tilt = mix(asphalt.tilt, mud.tilt * 0.6, carried);
+        out = over(out, asphalt, mix(0.80, 0.90, carried), paved_w);
+    }
+    // Cordón de piedra entre el asfalto y la vereda.
+    let curb = smoothstep(0.10, 0.03, abs(near.y - 0.17)) * smoothstep(0.0, 0.5, near.x) * smoothstep(5.9, 5.0, near.w) * (1.0 - distance_fade);
+    out.color = mix(out.color, vec3(0.30, 0.29, 0.27), curb * 0.8);
+    // Al pie de las paredes hay humedad y sombra.
+    out.color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, near.w));
+    return out;
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
@@ -128,15 +246,43 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     color *= 0.90 + 0.20 * macro_b;
     color *= 0.93 + 0.14 * fbm(p.xz / 2.3 + 90.0);
 
-    let flat_tilt = mix(sand.tilt * 0.65, gravel.tilt * 1.1, gravel_w);
-    let flat_n = normalize(n + vec3(flat_tilt.x, 0.0, -flat_tilt.y));
-    let cliff_n = normalize(n + rock_n * mix(1.2, 0.6, distance_fade));
-    let ao = mix(mix(sand.ao, gravel.ao, gravel_w), rock_ao, rock_w);
+    // El campo: cada lote con lo suyo. Más allá de la imagen siguen los pastos.
+    let dx = dpdx(p.xz);
+    let dy = dpdy(p.xz);
+    var furrows = vec2(0.0);
+    if place.green > 0.5 {
+        color *= 1.22;
+        let at = p.xz / FIELDS + 0.5;
+        let known = smoothstep(0.0, 0.03, min(min(at.x, at.y), min(1.0 - at.x, 1.0 - at.y)));
+        let lot = textureSampleLevel(fields, map_sampler, at, 0.0) * known * (1.0 - rock_w);
+        let ragged = fbm(p.xz / 1.3 + 13.0);
+        color = mix(color, color * vec3(0.90, 1.10, 0.72), lot.z);
+        // Trigo: hileras finas, con manchas donde el viento lo acostó.
+        let straw = vec3(0.46, 0.35, 0.145) * (0.62 + 0.7 * ragged) * (0.85 + 0.3 * macro_b);
+        color = mix(color, straw, lot.x * 0.92);
+        // Tierra arada: surcos que de lejos se pierden.
+        let line = dot(p.xz, vec2(0.917, 0.399)) * 7.2 + 1.2 * noise(p.xz / 5.0);
+        let soil = vec3(0.165, 0.112, 0.072) * (0.7 + 0.6 * ragged);
+        color = mix(color, soil * mix(0.82 + 0.3 * sin(line), 1.0, distance_fade), lot.y * 0.95);
+        furrows = vec2(0.917, 0.399) * cos(line) * 0.55 * lot.y * (1.0 - distance_fade);
+        // La sombra de los setos que ya no se dibujan.
+        color = mix(color, vec3(0.045, 0.062, 0.022), lot.w * mix(0.45, 0.95, smoothstep(400.0, 900.0, range)));
+    }
 
-    pbr_input.material.base_color = vec4(color, 1.0);
-    pbr_input.material.perceptual_roughness = 0.94;
+    let flat_tilt = mix(sand.tilt * 0.65, gravel.tilt * 1.1, gravel_w);
+    let cliff_n = normalize(n + rock_n * mix(1.2, 0.6, distance_fade));
+    var top = Surface(color, flat_tilt + vec2(furrows.x, -furrows.y), mix(mix(sand.ao, gravel.ao, gravel_w), rock_ao, rock_w), 0.94);
+    let in_town = (p.xz - place.corner) / max(place.span, 1.0);
+    if place.span > 0.0 && all(in_town > vec2(0.0)) && all(in_town < vec2(1.0)) {
+        top = paint_town(top, p.xz, dx, dy, distance_fade);
+    }
+    let flat_n = normalize(n + vec3(top.tilt.x, 0.0, -top.tilt.y));
+
+    pbr_input.material.base_color = vec4(top.color, 1.0);
+    pbr_input.material.perceptual_roughness = top.rough;
     pbr_input.N = normalize(mix(flat_n, cliff_n, rock_w));
-    pbr_input.diffuse_occlusion *= vec3(mix(1.0, ao, 0.8));
+    // En el campo verde la luz del cielo rinde más, igual que en las casas (`building.wesl`).
+    pbr_input.diffuse_occlusion *= vec3(mix(1.0, top.ao, 0.8)) * mix(vec3(1.0), vec3(1.6, 1.54, 1.44), place.green);
 
     var out: FragmentOutput;
 @if(PREPASS_PIPELINE) {

@@ -13,10 +13,29 @@ pub use radar::Reflector;
 use bevy::prelude::*;
 use common::prefs;
 
-use crate::{controls::Switch, menu::Menu, sight::Sight};
+use crate::{
+    controls::{Player, Switch},
+    menu::Menu,
+    sight::Sight,
+    terrain::Terrain,
+};
 
-/// Metros que abarcan los dos, medidos desde el tanque.
+/// Metros que abarcan los dos, medidos desde el tanque: en campo abierto, y adentro de un pueblo. A la escala del campo, una casa
+/// mediría un punto.
 pub const RANGE: f32 = 800.0;
+pub const TOWN_RANGE: f32 = 200.0;
+/// Metros que hay que alejarse de las últimas casas para volver a la escala del campo: así no cambia a cada rato en el borde.
+const LEAVING: f32 = 45.0;
+
+/// Lo que abarcan ahora.
+#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+pub struct Reach(pub f32);
+
+impl Default for Reach {
+    fn default() -> Self {
+        Self(RANGE)
+    }
+}
 
 /// Cuáles están prendidos.
 #[derive(Resource, Debug)]
@@ -60,7 +79,9 @@ pub struct InstrumentsPlugin {
 impl Plugin for InstrumentsPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Instruments::new(self.remember.then(|| prefs::file("instrumentos.txt")).flatten()))
+            .init_resource::<Reach>()
             .add_systems(Update, (flip, show).chain())
+            .add_systems(PreUpdate, choose_reach.run_if(resource_exists::<Terrain>))
             .add_plugins((minimap::MinimapPlugin, radar::RadarPlugin, scope::ScopePlugin));
     }
 }
@@ -69,6 +90,13 @@ fn flip(mut asked: MessageReader<Switch>, mut instruments: ResMut<Instruments>) 
     for &switch in asked.read() {
         instruments.flip(switch);
     }
+}
+
+fn choose_reach(terrain: Res<Terrain>, player: Query<&Transform, With<Player>>, mut reach: ResMut<Reach>) {
+    let Ok(place) = player.single() else { return };
+    let margin = if reach.0 == TOWN_RANGE { LEAVING } else { 0.0 };
+    let among_houses = terrain.town().is_some_and(|town| town.inside(place.translation.xz(), margin));
+    reach.set_if_neq(Reach(if among_houses { TOWN_RANGE } else { RANGE }));
 }
 
 /// Por la mira solo se ven los aparatos de puntería, y en la pausa se van para no pisarse con el menú.

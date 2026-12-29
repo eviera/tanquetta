@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que apruebe a los enemigos que disparan.** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que apruebe a los enemigos que disparan y el pueblo (fase 11).** Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -97,7 +97,7 @@ crates/map/          Mapas: terreno, plantas, tanques y su archivo. Sin Bevy; lo
 crates/editor/       Editor de mapas, un programa aparte.
 crates/game/         Bevy: vehículos, cámara, entrada, IA, terreno, efectos, HUD, audio.
 assets/data/         terrain.ron, tanks/*.ron, ammo/*.ron, armor/*.ron, maps/demo.ron, units.ron, crews.ron, graphics.ron
-maps/                Mapas hechos con el editor
+maps/                Mapas hechos con el editor, cada uno con su minimapa (.png) al lado
 assets/              models/, textures/, audio/, shaders/, CREDITS.md
 tools/               Scripts que generan modelos (blender/), texturas (textures/) y sonidos (audio/)
 ```
@@ -426,7 +426,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Sherman lejano (1, además de los 4):** en la cima del djebel, al noreste, a 850 m del arranque, para probar el tiro lejano
   (pedido de Emi). La cima está aplanada a propósito (`summits` en `demo.ron`).
 - **Cielo** (`map::sky` y `sky/` en el juego, pedido de Emi): cada mapa tiene hora, nubes (0 a 100) y luna. Lugar y fecha reales: Sidi Bou
-  Zid, 14 de febrero de 1943, con la hora de Túnez de ese día. El sol y las estrellas están donde estaban; la fase de la luna la elige
+  Zid, 14 de febrero de 1943, con la hora de Túnez de ese día (en campo verde, Normandía). El sol y las estrellas están donde estaban; la fase de la luna la elige
   quien hace el mapa, o sale al azar en cada partida, y aparece en el lugar del cielo que le toca a esa fase. La hora no avanza durante la
   partida.
 - **La exposición de la cámara es fija:** de noche no se abre, sino que se aumenta la luz del cielo (`SUN_GAIN`, `GREY`, `MOONLIGHT`,
@@ -465,9 +465,9 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ### Minimapa y radar (`instruments/`, pedido de Emi)
 
-- Los dos abarcan **800 m** (`RANGE`, fijo por ahora), vienen prendidos, se apagan por separado y se recuerda. Por la mira y en la pausa no se ven.
+- Los dos abarcan **800 m** (`RANGE`), y **200 m entre las casas** (`TOWN_RANGE`; cambia solo, porque a 800 una casa mide un punto). Vienen prendidos, se apagan por separado y se recuerda. Por la mira y en la pausa no se ven.
 - **Minimapa** (`minimap.rs`): abajo a la izquierda, norte arriba, el tanque propio en el centro. Muestra a todos los enemigos, aunque no se los
-  vea. El dibujo del relieve es el del editor (`map::chart`): cambiarlo ahí cambia los dos.
+  vea, salvo a los que están en un pueblo: esos aparecen 8 s cuando se los ve o los marca el radar (`search`), así hay que buscarlos. El dibujo del relieve es el del editor (`map::chart`): cambiarlo ahí cambia los dos.
 - **Radar** (`radar.rs`, la antena; `scope.rs` y `radar.wesl`, la pantalla): abajo a la derecha, mira hacia adelante **del casco**, 90° para cada
   lado, y va y vuelve en 4 s. La línea de rayas es la torreta. Es una ayuda de juego: ningún tanque de 1943 llevaba radar.
 - Los pulsos rebotan de verdad: el suelo devuelve más donde da de frente a la antena, y lo que está detrás de una loma o de una roca no aparece.
@@ -475,7 +475,29 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Todo verde** (pedido de Emi): un contacto es un tanque, sin distinguir amigos, enemigos ni carcasas. Para eso está el minimapa.
 - La pantalla es de fósforo: lo dibujado queda fijo en el vidrio y se apaga en 3 s (`PERSISTENCE`). Al doblar, cada contacto deja atrás su
   eco anterior, más débil; es así a propósito, no hay que corregirlo.
-- Lo sólido que se agregue al mapa, como las casas, tiene que llevar `Reflector` para devolver eco.
+- **El minimapa se guarda hecho** (`map::minimap`, pedido de Emi): una imagen al lado del mapa, que escribe el editor al guardar, con la marca
+  de la receta del terreno. Si no coincide, el juego la calcula y no la guarda. **Al cambiar cómo se dibuja o cómo sale el terreno, subir
+  `EDITION`** y volver a guardar los mapas del repo.
+- Las casas y tapias devuelven el pulso y tapan lo de atrás: se calculan por su planta (`Layout::solids`). Lo sólido que no sea del pueblo
+  tiene que llevar `Reflector` para devolver eco.
+
+### Pueblo (`map::town` y `town/` en el juego, pedido de Emi)
+
+- **Receta** (`Town`, dentro de `Land`): lugar, número, giro, calles en cada sentido (5 × 6, normalmente) y cuánto se tuercen. Con los mismos
+  números salen las mismas casas. El terreno se empareja debajo. `cargo run --release -p map --example plano` dibuja el plano.
+- `plan.rs` traza calles, plaza, casas, tapias y cosas de la calle; `field.rs` mide distancias en una grilla: qué hay en cada punto (`look`),
+  cuánto lugar (`room`) y por dónde ir (`route`). Negocios, iglesia y municipalidad en el centro; casas, galpones y graneros afuera. Las dos
+  calles principales están asfaltadas y las demás son de barro.
+- **Casas** (`house.rs`): armadas por código, con un solo material de texturas apiladas (`building.wesl`). De noche se prenden faroles y ventanas.
+  Son sólidas las casas, las tapias y la fuente (`Masonry`); árboles, faroles, mesas y barriles se voltean o se aplastan. Los tiros dejan marca
+  en la pared (`Surface::Masonry`). Todavía no se rompen.
+- **Los enemigos** andan con `Layout::route` por las calles y, si se traban, prueban maniobras (`escape`). La prueba
+  `patrols_find_their_way_around_town` maneja 20 tanques en 4 pueblos y falla si alguno queda 16 s quieto.
+- **Paisaje** (`Climate`): desierto o campo verde, con lotes, setos y árboles (`parcel.rs`). El campo lleva el cielo de Normandía del 10 de junio
+  de 1944; hay que llamar a `Map::settle` al cambiarlo.
+- **`maps/saint-aurele.ron`**: pueblo inventado, con tres Sherman escondidos en patios y dos que patrullan. Un Panzer II en Normandía contra
+  Sherman es raro para 1944: se eligió por ser el tanque de Emi, y se cambia en el editor.
+- En el editor: panel «Pueblo»; en el mapa, la casita lo mueve y el punto lo gira.
 
 ### Presentación, pausa y ayuda (`menu/`, pedido de Emi)
 
@@ -548,6 +570,9 @@ blender -b --factory-startup --python tools/blender/build_scatter.py -- DESCARGA
 python tools/textures/build_terrain.py DESCARGAS_POLY_HAVEN TRABAJO
 blender -b --factory-startup --python tools/blender/build_cactus.py
 python tools/textures/build_cactus.py TRABAJO
+blender -b --factory-startup --python tools/blender/render_foliage.py      # argumentos de cada paso: en los scripts
+blender -b --factory-startup --python tools/blender/build_trees.py
+python -I tools/textures/build_town.py TEXTURAS_POLY_HAVEN RAMAS TRABAJO TIPOGRAFÍA
 blender -b --factory-startup --python tools/blender/build_ammo_icons.py      # con -- NOMBRES dibuja solo esos
 python tools/textures/build_hud_icons.py
 python tools/textures/build_sight.py
@@ -588,13 +613,16 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       *Listo cuando:* un mapa hecho en el editor se juega con `--map`. Falta que Emi la pruebe.
 - [x] **Fase 10. Presentación.** Pantalla inicial, pausa, ayuda con el control y el teclado dibujados, y confirmación al salir.
       Falta que Emi la pruebe.
+- [x] **Fase 11. El pueblo.** Casas, calles, luces de noche, campo verde, enemigos que andan por las calles, radar que rebota en las paredes
+      y minimapa guardado. *Listo cuando:* se juega `--map saint-aurele` de principio a fin. Falta que Emi la pruebe.
 
 ### Para después (lista de Emi, 29/12/2026)
 
 Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 
 - [x] ~~Minimapa y radar.~~
-- [ ] Escenario urbano de la Segunda Guerra.
+- [x] ~~Escenario urbano de la Segunda Guerra.~~
+- [ ] Destrucción de las casas: que se agujereen y se derrumben con los tiros o al atropellarlas.
 - [ ] Escenario urbano: pueblo en las afueras de Kandahar.
 - [ ] Tanque ruso moderno (T-80).
 - [ ] Artillería móvil.

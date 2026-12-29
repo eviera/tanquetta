@@ -29,7 +29,7 @@ fn the_demo_ground_is_the_original_one() {
     }
     let clearings = Map::demo().clearings();
     let counts: Vec<_> = (0..KINDS.len()).map(|kind| sow(&ground, kind, &clearings).len()).collect();
-    assert_eq!(counts, [276, 1035, 6907, 67237, 33456, 2891]);
+    assert_eq!(counts, [276, 1035, 6907, 67237, 33456, 2891, 0, 0, 0]);
 }
 
 /// Cualquier semilla da un mapa con llanura para pelear, arranque manejable y cimas donde entra un tanque.
@@ -78,7 +78,7 @@ fn a_map_survives_being_saved() {
     sherman.skill = Skill::Elite;
     sherman.objective = false;
     sherman.set_rounds(&Model::Sherman.sheet().stowage[0], "M61", 12);
-    map.sky = Sky { hour: 5.5, clouds: 35.0, moon: Moon::LastQuarter };
+    map.sky = Sky { hour: 5.5, clouds: 35.0, moon: Moon::LastQuarter, ..map.sky };
     map.enemies = vec![sherman, Unit::new(Model::Sherman, Vec2::new(-50.0, 60.0), 0.0)];
     let folder = std::env::temp_dir().join(format!("tanquetta-{}", std::process::id()));
     let path = folder.join("kasserine.ron");
@@ -103,7 +103,7 @@ fn nonsense_is_brought_back_within_limits() {
     let enemy = &map.enemies[0];
     assert_eq!((enemy.at, enemy.heading, enemy.damage), ((EDGE, -EDGE), 270.0, 100.0));
     assert_eq!((enemy.motion, enemy.shells(), enemy.ammo.get("piedras")), (Motion::Patrol(400.0), 90, None));
-    assert_eq!(map.sky, Sky { hour: 22.0, clouds: 100.0, moon: Moon::Random });
+    assert_eq!(map.sky, Sky { hour: 22.0, clouds: 100.0, moon: Moon::Random, ..map.sky });
     assert_eq!((map.land.waves, map.player.damage, map.player.motion), (3.0, 90.0, Motion::Fixed));
     // Entran 180 en total: los de Pzgr. 39 ocupan su lugar primero.
     assert_eq!((map.player.rounds("Pzgr. 39"), map.player.shells()), (90, 180));
@@ -173,4 +173,34 @@ fn old_maps_get_the_usual_sky() {
         (model: Sherman, at: (50, 0), heading: 0), (model: Sherman, at: (90, 0), heading: 0, skill: Rookie)])"#,
     );
     assert_eq!(demo.unwrap().enemies.iter().map(|unit| unit.skill).collect::<Vec<_>>(), [Skill::Regular, Skill::Rookie]);
+}
+
+/// La imagen guardada sirve solo para el terreno con el que se hizo.
+#[test]
+fn the_saved_minimap_belongs_to_one_terrain() {
+    let folder = std::env::temp_dir().join(format!("tanquetta-minimapa-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("prueba.ron");
+    let land = Land { town: Some(map::Town::default()), ..Land::default() };
+    let ground = Ground::new(&land);
+    map::minimap::save(&file, &ground).unwrap();
+    let image = map::minimap::beside(&file);
+    assert!(map::minimap::load(&image, &land) == Some(map::minimap::draw(&ground)));
+    let moved = Land { town: Some(map::Town { at: (10.0, 0.0), ..Default::default() }), ..land };
+    assert!(map::minimap::load(&image, &moved).is_none());
+    assert!(map::minimap::load(&file, &moved).is_none(), "no hay archivo");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// El mapa del pueblo que viene con el juego: nadie aparece adentro de una casa y hay a quién buscar.
+#[test]
+fn the_town_map_is_ready_to_play() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../maps/saint-aurele.ron");
+    let map = Map::load(&file).unwrap();
+    let ground = Ground::new(&map.land);
+    let problems = map.problems(&ground);
+    assert!(problems.is_empty(), "{:?}", problems.iter().map(|problem| &problem.text.1).collect::<Vec<_>>());
+    let town = ground.town().unwrap();
+    assert!(!town.covers(map.player.position()) || !town.inside(map.player.position(), 0.0));
+    assert_eq!(map.enemies.iter().filter(|unit| unit.counts() && town.inside(unit.position(), 0.0)).count(), 5);
 }

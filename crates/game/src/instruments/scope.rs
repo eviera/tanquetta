@@ -9,7 +9,7 @@ use bevy::{
 };
 
 use super::{
-    Panel, RANGE,
+    Panel, Reach,
     radar::{BEAMS, Blip, CELLS, Radar},
 };
 use crate::{
@@ -23,8 +23,8 @@ const RADIUS: f32 = 146.0;
 const MARGIN: f32 = 6.0;
 const FOOT: f32 = 17.0;
 const SIZE: Vec2 = Vec2::new(2.0 * (RADIUS + MARGIN), RADIUS + MARGIN + FOOT);
-/// Metros entre un semicírculo y el siguiente.
-const RING: f32 = 200.0;
+/// Semicírculos de distancia.
+const RINGS: usize = 4;
 /// Marca de un tanque.
 const BRICK: Vec2 = Vec2::new(11.0, 6.0);
 
@@ -37,7 +37,7 @@ impl Plugin for ScopePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiMaterialPlugin::<ScopeMaterial>::default())
             .add_systems(Startup, spawn)
-            .add_systems(Update, (refresh, place_bricks).after(CameraSet).run_if(resource_exists::<Radar>));
+            .add_systems(Update, (number, refresh, place_bricks).after(CameraSet).run_if(resource_exists::<Radar>));
     }
 }
 
@@ -75,6 +75,9 @@ struct Screen;
 /// Marca de un tanque, en la pantalla.
 #[derive(Component)]
 struct Brick(u32);
+/// La distancia escrita al pie de un semicírculo.
+#[derive(Component)]
+struct Ring(usize);
 
 fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<ScopeMaterial>>) {
     let size = Extent3d { width: CELLS as u32, height: BEAMS as u32, depth_or_array_layers: 1 };
@@ -95,7 +98,7 @@ fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut material
     let look = ScopeLook {
         center: Vec2::new(0.5, (RADIUS + MARGIN) / SIZE.x),
         radius: RADIUS / SIZE.x,
-        rings: RANGE / RING,
+        rings: RINGS as f32,
         ..default()
     };
     let material = materials.add(ScopeMaterial { look, echo: images.add(echo) });
@@ -108,22 +111,29 @@ fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut material
         ..default()
     };
     commands.spawn((Panel(Switch::Radar), Screen, screen, MaterialNode(material))).with_children(|screen| {
-        for ring in 1..=(RANGE / RING) as usize {
-            let distance = ring as f32 * RING;
+        for ring in 1..=RINGS {
             // Una caja angosta centrada en el semicírculo; la última, corrida para no salirse.
-            let inset = if distance == RANGE { 9.0 } else { 0.0 };
+            let inset = if ring == RINGS { 9.0 } else { 0.0 };
             screen
                 .spawn(Node {
                     position_type: PositionType::Absolute,
-                    left: px(SIZE.x / 2.0 + RADIUS * distance / RANGE - 20.0 - inset),
+                    left: px(SIZE.x / 2.0 + RADIUS * ring as f32 / RINGS as f32 - 20.0 - inset),
                     bottom: px(2),
                     width: px(40),
                     justify_content: JustifyContent::Center,
                     ..default()
                 })
-                .with_child((Text::new(format!("{distance:.0}")), small(10.0), TextColor(PHOSPHOR.with_alpha(0.75))));
+                .with_child((Ring(ring), Text::default(), small(10.0), TextColor(PHOSPHOR.with_alpha(0.75))));
         }
     });
+}
+
+fn number(reach: Res<Reach>, mut rings: Query<(&Ring, &mut Text)>) {
+    if reach.is_changed() {
+        for (ring, mut text) in &mut rings {
+            text.0 = format!("{:.0}", reach.0 * ring.0 as f32 / RINGS as f32);
+        }
+    }
 }
 
 fn small(size: f32) -> TextFont {

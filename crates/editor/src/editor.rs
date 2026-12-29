@@ -8,7 +8,7 @@ use std::{
 
 use common::{Lang, Message, Pair, prefs};
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers, Pos2, TextureHandle, Ui, Vec2, ViewportCommand};
-use map::{EDGE, Land, Map, Model, Motion, Skill, Unit, Who};
+use map::{EDGE, Ground, Land, Map, Model, Motion, Skill, Town, Unit, Who};
 
 use crate::{
     canvas::{Gesture, Painted},
@@ -408,6 +408,11 @@ impl Editor {
                 ));
                 self.say(ctx, text, false);
                 self.saved = self.map.clone();
+                if !map::minimap::fresh(&path, &self.map.land)
+                    && let Err(error) = self.draw_minimap(&path)
+                {
+                    self.complain(ctx, &error);
+                }
                 self.path = Some(path);
                 true
             }
@@ -416,6 +421,40 @@ impl Editor {
                 false
             }
         }
+    }
+
+    /// Vuelve a dibujar el minimapa que se guarda al lado del mapa.
+    pub fn rebuild_minimap(&mut self, ctx: &Context) {
+        let Some(path) = self.path.clone() else {
+            let text = self
+                .lang
+                .of(("Save the map first: the minimap is kept next to it", "Primero guardá el mapa: el minimapa va al lado"));
+            return self.say(ctx, text, true);
+        };
+        match self.draw_minimap(&path) {
+            Ok(()) => {
+                let text = self.lang.of(("Minimap rebuilt", "Minimapa reconstruido"));
+                self.say(ctx, text, false);
+            }
+            Err(error) => self.complain(ctx, &error),
+        }
+    }
+
+    fn draw_minimap(&self, path: &Path) -> Result<(), Message> {
+        // Si se acaba de cambiar el terreno, el que está a la vista todavía es el anterior.
+        if self.field.land == self.map.land {
+            map::minimap::save(path, &self.field.ground)
+        } else {
+            map::minimap::save(path, &Ground::new(&self.map.land))
+        }
+    }
+
+    /// Pone un pueblo en el medio del mapa, o lo saca.
+    pub fn toggle_town(&mut self) {
+        self.map.land.town = match self.map.land.town {
+            Some(_) => None,
+            None => Some(Town { seed: self.map.land.seed % 1000, ..Town::default() }),
+        };
     }
 
     /// Abre el juego con el mapa tal como está, aunque no se haya guardado.

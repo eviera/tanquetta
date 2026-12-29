@@ -1,7 +1,36 @@
+use common::Pair;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::noise::{fbm, hash, ridged, value};
+use crate::{
+    noise::{fbm, hash, ridged, value},
+    town::{Layout, Town},
+};
+
+/// Qué paisaje es.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Climate {
+    /// El norte de África: arena, piedras y chumberas.
+    #[default]
+    Desert,
+    /// Campo verde de Europa: parcelas, setos y árboles.
+    Countryside,
+}
+
+impl Climate {
+    pub const ALL: [Self; 2] = [Self::Desert, Self::Countryside];
+
+    pub fn label(self) -> Pair {
+        match self {
+            Self::Desert => ("Desert", "Desierto"),
+            Self::Countryside => ("Green countryside", "Campo verde"),
+        }
+    }
+
+    fn is_usual(&self) -> bool {
+        *self == Self::default()
+    }
+}
 
 /// Receta del terreno: con los mismos números sale siempre el mismo desierto.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -9,6 +38,8 @@ use crate::noise::{fbm, hash, ridged, value};
 pub struct Land {
     /// Cambia todo el dibujo del relieve.
     pub seed: u32,
+    #[serde(skip_serializing_if = "Climate::is_usual")]
+    pub climate: Climate,
     /// Multiplicadores; con 1 queda como en la demo. Ondulaciones de la llanura, cauces secos y altura de las montañas.
     pub waves: f32,
     pub wadis: f32,
@@ -19,6 +50,9 @@ pub struct Land {
     pub ranges: Vec<Range>,
     pub djebels: Vec<Djebel>,
     pub summits: Vec<Summit>,
+    /// El pueblo, si hay uno.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub town: Option<Town>,
 }
 
 /// Cordillera que cierra el mapa por un lado.
@@ -56,6 +90,7 @@ impl Default for Land {
     fn default() -> Self {
         Self {
             seed: 0,
+            climate: Climate::default(),
             waves: 1.0,
             wadis: 1.0,
             mountains: 1.0,
@@ -64,6 +99,7 @@ impl Default for Land {
             ranges: Vec::new(),
             djebels: Vec::new(),
             summits: Vec::new(),
+            town: None,
         }
     }
 }
@@ -119,7 +155,7 @@ impl Land {
 
     /// Empareja la parte más alta de cada cerro.
     fn flatten_summits(&mut self) {
-        let shape = Shape::new(Self { mountains: 1.0, ..self.clone() });
+        let shape = Shape::new(Self { mountains: 1.0, town: None, ..self.clone() });
         let summits = self.djebels.iter().map(|djebel| {
             let center = Vec2::from(djebel.at);
             let mut peak = (f32::MIN, center);
@@ -147,12 +183,56 @@ pub struct Shape {
     land: Land,
     /// Altura de cada cima emparejada.
     levels: Vec<f32>,
+    site: Option<Site>,
+}
+
+/// El suelo de un pueblo: casi plano, con la inclinación que ya tenía el terreno.
+#[derive(Clone, Copy, Debug)]
+struct Site {
+    center: Vec2,
+    turn: Vec2,
+    extent: Vec2,
+    level: f32,
+    slope: Vec2,
+}
+
+/// Cuánto se puede inclinar el suelo de un pueblo, como tangente.
+const GENTLE: f32 = 0.022;
+
+impl Site {
+    fn new(town: &Town, natural: impl Fn(f32, f32) -> f32) -> Self {
+        let (center, turn, extent) = (town.center(), Vec2::from_angle(town.turn.to_radians()), Layout::extent(town));
+        // El plano que mejor sigue al terreno que había.
+        let (mut total, mut lean, mut spread) = (0.0, Vec2::ZERO, Vec2::ZERO);
+        const HALF: i32 = 4;
+        for i in -HALF..=HALF {
+            for j in -HALF..=HALF {
+                let way = Vec2::new(i as f32, j as f32) / HALF as f32 * extent.max_element();
+                let height = natural(center.x + way.x, center.y + way.y);
+                total += height;
+                lean += way * height;
+                spread += way * way;
+            }
+        }
+        let slope = (lean / spread).clamp_length_max(GENTLE);
+        Self { center, turn, extent, level: total / ((2 * HALF + 1) * (2 * HALF + 1)) as f32, slope }
+    }
+
+    /// Altura que pide en un punto, y cuánto manda ahí, de 0 a 1.
+    fn at(&self, at: Vec2, natural: f32) -> (f32, f32) {
+        let away = at - self.center;
+        let outside = (Vec2::new(self.turn.x, -self.turn.y).rotate(away).abs() - self.extent).max(Vec2::ZERO).length();
+        let plane = self.level + self.slope.dot(away);
+        // Queda apenas una insinuación de las lomas.
+        (plane + (0.22 * (natural - plane)).clamp(-1.2, 1.2), 1.0 - smoothstep(26.0, 170.0, outside))
+    }
 }
 
 impl Shape {
     pub fn new(land: Land) -> Self {
-        let mut shape = Self { land, levels: Vec::new() };
+        let mut shape = Self { land, levels: Vec::new(), site: None };
         shape.levels = shape.land.summits.iter().map(|summit| shape.natural(summit.at.0, summit.at.1) + summit.lift).collect();
+        shape.site = shape.land.town.map(|town| Site::new(&town, |x, z| shape.natural(x, z)));
         shape
     }
 
@@ -171,6 +251,10 @@ impl Shape {
                 let level = level + 0.15 * away.dot(summit.normalize_or_zero());
                 ground += (level - ground) * flat;
             }
+        }
+        if let Some(site) = &self.site {
+            let (level, weight) = site.at(Vec2::new(x, z), ground);
+            ground += (level - ground) * weight;
         }
         ground
     }

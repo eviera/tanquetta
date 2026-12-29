@@ -9,6 +9,7 @@ use crate::{
     camera::{CameraSet, Orbit},
     damage::{Damage, fate::Dying},
     particles::{DrawParticles, Particle, Particles},
+    terrain::Terrain,
     vehicle::{Driver, Tank, VehicleState},
     weapons::Dice,
 };
@@ -16,6 +17,9 @@ use crate::{
 // Colores en luz lineal, como los del resto de las partículas.
 const DUST: Vec3 = Vec3::new(0.86, 0.60, 0.36);
 const CLOD: Vec3 = Vec3::new(0.42, 0.28, 0.16);
+/// La tierra húmeda del campo levanta menos polvo, y más oscuro.
+const LOAM: Vec3 = Vec3::new(0.50, 0.41, 0.31);
+const DAMP: f32 = 0.5;
 const HAZE: Vec3 = Vec3::new(0.36, 0.35, 0.35);
 const RICH: Vec3 = Vec3::new(0.12, 0.115, 0.11);
 
@@ -63,10 +67,12 @@ fn raise_dust(
     time: Res<Time>,
     mut dice: Local<Dice>,
     mut particles: ResMut<Particles>,
+    terrain: Option<Res<Terrain>>,
     camera: Single<&Transform, With<Orbit>>,
     mut tanks: Query<(&Tank, &VehicleState, &Transform, &mut Plume), Without<Orbit>>,
 ) {
     let (dt, dice) = (time.delta_secs(), &mut *dice);
+    let (soil, dry) = if terrain.is_some_and(|terrain| terrain.green()) { (LOAM, DAMP) } else { (DUST, 1.0) };
     for (Tank(spec), state, place, mut plume) in &mut tanks {
         if state.grounded == 0 {
             continue;
@@ -104,8 +110,8 @@ fn raise_dust(
                     velocity: dragged + spread + Vec3::Y * dice.range(0.3, 2.1) * strength + dice.ball() * 0.5 * strength,
                     life: dice.range(2.6, 7.0) * (0.6 + 0.4 * strength),
                     size: (0.26 * bulk, dice.range(0.9, 2.5) * (0.35 + 0.65 * strength) * bulk),
-                    color: DUST * dice.range(0.9, 1.08),
-                    alpha: dice.range(0.34, 0.66) * (0.25 + 0.75 * strength),
+                    color: soil * dice.range(0.9, 1.08),
+                    alpha: dry * dice.range(0.34, 0.66) * (0.25 + 0.75 * strength),
                     drag: 1.3,
                     weight: -0.004,
                     spin: dice.range(-3.1, 3.1),

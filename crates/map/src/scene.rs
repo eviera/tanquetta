@@ -9,7 +9,7 @@ use glam::Vec2;
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
 
-use crate::{Ground, Land, Model, SIZE, Skill, Sky, Stowage};
+use crate::{Ground, Land, Model, SIZE, Skill, Sky, Stowage, town::Footprint};
 
 /// Hasta dónde se pueden poner tanques, desde el centro: un poco antes de los bordes invisibles.
 pub const EDGE: f32 = SIZE / 2.0 - 25.0;
@@ -212,6 +212,11 @@ impl Map {
         }
     }
 
+    /// Pone el cielo que le toca al paisaje. Hay que llamarlo al cambiar uno de los dos.
+    pub fn settle(&mut self) {
+        self.sky.climate = self.land.climate;
+    }
+
     pub fn unit(&self, who: Who) -> Option<&Unit> {
         match who {
             Who::Player => Some(&self.player),
@@ -248,7 +253,11 @@ impl Map {
         map.player.damage = map.player.damage.min(90.0);
         (map.player.motion, map.player.skill) = (Motion::Fixed, Skill::default());
         map.sky.tidy();
+        map.settle();
         let land = &mut map.land;
+        if let Some(town) = &mut land.town {
+            town.tidy();
+        }
         for value in [&mut land.waves, &mut land.wadis, &mut land.mountains, &mut land.rocks, &mut land.plants] {
             *value = if value.is_finite() { value.clamp(0.0, 3.0) } else { 1.0 };
         }
@@ -315,6 +324,17 @@ impl Map {
                     format!("it is on a {slope:.0}° slope: it may slide or roll over"),
                     format!("está en una pendiente de {slope:.0}°: puede patinar o volcar"),
                 ));
+            }
+            if let Some(town) = ground.town().filter(|town| town.covers(unit.position())) {
+                let (long, wide) = unit.model.sheet().size;
+                let body = Footprint {
+                    at: unit.position(),
+                    half: Vec2::new(wide, long) / 2.0,
+                    along: Vec2::from_angle(unit.heading.to_radians()),
+                };
+                if town.solids().any(|(solid, _)| solid.overlap(&body) > 0.0) || town.room(unit.position()) < wide / 2.0 {
+                    warn(both(("it is inside a house or a wall", "está metido en una casa o en una tapia")));
+                }
             }
             if let (Motion::Patrol(radius), false) = (unit.motion, unit.wrecked()) {
                 let points = (0..60).map(|i| {

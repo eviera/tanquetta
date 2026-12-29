@@ -7,7 +7,7 @@ use eframe::egui::{
     Align2, Color32, CursorGrab, CursorIcon, Event, FontId, Key, MouseWheelUnit, Painter, PointerButton, Pos2, Rect, Response,
     Sense, Shape, Stroke, StrokeKind, TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
-use map::{Growth, KINDS, SIZE, Unit, Who};
+use map::{Growth, KINDS, SIZE, Town, Unit, Who};
 
 use crate::{
     editor::{Card, Editor, Measure, Tool, map_point, patrol_radius},
@@ -39,6 +39,13 @@ pub enum Gesture {
         moved: bool,
     },
     Turn(Who),
+    /// Lo mismo con el pueblo entero.
+    MoveTown {
+        grip: Vec2,
+        from: Pos2,
+        moved: bool,
+    },
+    TurnTown,
     /// Recién puesto: mientras no se suelte, se orienta hacia el puntero.
     Place {
         who: Who,
@@ -83,6 +90,7 @@ pub fn show(editor: &mut Editor, ui: &mut Ui) {
     if editor.show_grid {
         grid(editor, &painter);
     }
+    town(editor, &painter);
     units(editor, &painter);
     measures(editor, &painter);
     frame(editor, &painter);
@@ -176,6 +184,18 @@ fn unit_at(editor: &Editor, pointer: Pos2) -> Option<Who> {
     near.filter(|(_, distance, reach)| distance <= reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(who, ..)| who)
 }
 
+/// Las manijas del pueblo: la del centro lo mueve y la otra lo gira.
+pub fn town_handles(town: &Town, view: View) -> [Pos2; 2] {
+    let center = view.to_screen(town.at.into());
+    [center, center + direction(town.turn) * (town.half().y * view.scale + 26.0)]
+}
+
+/// Qué manija del pueblo está bajo el puntero.
+fn town_grip(editor: &Editor, pointer: Pos2) -> Option<usize> {
+    let handles = town_handles(editor.map.land.town.as_ref()?, editor.view);
+    handles.iter().position(|handle| handle.distance(pointer) < REACH + 2.0)
+}
+
 /// Medición bajo el puntero: su lugar y qué parte es.
 fn measure_at(editor: &Editor, pointer: Pos2) -> Option<(usize, bool)> {
     let view = editor.view;
@@ -251,8 +271,12 @@ fn handle_pointer(editor: &mut Editor, ui: &Ui, response: &Response) {
     }
 
     let icon = match (editor.gesture, editor.tool) {
-        (Gesture::Pan { .. } | Gesture::Move { .. } | Gesture::Turn(_), _) => CursorIcon::Grabbing,
-        (_, Tool::Select) if over && unit_at(editor, pointer).is_some() => CursorIcon::Grab,
+        (Gesture::Pan { .. } | Gesture::Move { .. } | Gesture::Turn(_) | Gesture::MoveTown { .. } | Gesture::TurnTown, _) => {
+            CursorIcon::Grabbing
+        }
+        (_, Tool::Select) if over && (unit_at(editor, pointer).is_some() || town_grip(editor, pointer).is_some()) => {
+            CursorIcon::Grab
+        }
         (_, Tool::Select) => CursorIcon::Default,
         _ => CursorIcon::Crosshair,
     };
@@ -275,6 +299,11 @@ fn begin(editor: &mut Editor, pointer: Pos2, world: Vec2) {
                 Gesture::Move { who, grip: center - world, from: pointer, moved: false }
             } else if let Some((index, true)) = measure_at(editor, pointer) {
                 Gesture::Stretch { index, from: pointer, loose: false }
+            } else if let (Some(handle), Some(town)) = (town_grip(editor, pointer), &editor.map.land.town) {
+                match handle {
+                    0 => Gesture::MoveTown { grip: Vec2::from(town.at) - world, from: pointer, moved: false },
+                    _ => Gesture::TurnTown,
+                }
             } else {
                 Gesture::Pan { from: pointer }
             }
@@ -321,6 +350,25 @@ fn follow(editor: &mut Editor, ui: &Ui, pointer: Pos2, world: Vec2, down: bool) 
             let who = *who;
             if let Some(unit) = editor.map.unit_mut(who) {
                 unit.heading = bearing(unit.at.into(), world).round().rem_euclid(360.0);
+            }
+            if !down {
+                editor.gesture = Gesture::None;
+            }
+        }
+        Gesture::MoveTown { grip, from, moved } => {
+            *moved |= from.distance(pointer) > 4.0;
+            let (place, go) = (world + *grip, *moved);
+            if let (true, Some(town)) = (go, &mut editor.map.land.town) {
+                town.at = (place.x.round(), place.y.round());
+                town.tidy();
+            }
+            if !down {
+                editor.gesture = Gesture::None;
+            }
+        }
+        Gesture::TurnTown => {
+            if let Some(town) = &mut editor.map.land.town {
+                town.turn = bearing(town.at.into(), world).round().rem_euclid(360.0);
             }
             if !down {
                 editor.gesture = Gesture::None;
@@ -417,6 +465,8 @@ fn sprouts(editor: &Editor, painter: &Painter) {
         let (radius, color, from) = match (kind.growth, kind.name) {
             (Growth::Cactus, _) => (1.0, Color32::from_rgb(72, 104, 52), 0.0),
             (Growth::Shrub, _) => (0.7, Color32::from_rgb(122, 124, 70), 1.4),
+            (Growth::Tree, _) => (3.0, Color32::from_rgb(58, 84, 42), 0.35),
+            (Growth::Hedge, _) => (1.1, Color32::from_rgb(66, 88, 44), 0.7),
             (_, "rock") => (0.5, Color32::from_rgb(112, 92, 74), 1.4),
             _ => (1.5, Color32::from_rgb(104, 82, 64), 0.0),
         };
@@ -526,6 +576,26 @@ fn frame(editor: &Editor, painter: &Painter) {
     painter.add(Shape::convex_polygon(vec![needle[0], needle[1], needle[2]], ACCENT, Stroke::NONE));
     painter.add(Shape::convex_polygon(vec![needle[0], needle[2], needle[3]], theme::TEXT, Stroke::NONE));
     painter.text(north + vec2(0.0, 9.0), Align2::CENTER_CENTER, "N", FontId::proportional(11.0), theme::TEXT);
+}
+
+/// El contorno del pueblo y sus manijas. Mientras se lo arrastra, las casas llegan un momento después.
+fn town(editor: &Editor, painter: &Painter) {
+    let (view, Some(town)) = (editor.view, &editor.map.land.town) else { return };
+    let (ahead, half) = (direction(town.turn), town.half());
+    let (side, center) = (vec2(-ahead.y, ahead.x), Vec2::from(town.at));
+    let corner = |x: f32, y: f32| view.to_screen(center + side * (x * half.x) + ahead * (y * half.y));
+    let edge = [corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0), corner(-1.0, -1.0)];
+    let busy = matches!(editor.gesture, Gesture::MoveTown { .. } | Gesture::TurnTown);
+    let ink = if busy { ACCENT } else { ACCENT.gamma_multiply(0.75) };
+    painter.extend(Shape::dashed_line(&edge, Stroke::new(1.6, ink), 7.0, 5.0));
+    let [grip, turn] = town_handles(town, view);
+    painter.line_segment([corner(0.0, 1.0), turn], Stroke::new(1.6, ink));
+    painter.circle(turn, 5.5, ACCENT, Stroke::new(1.5, DEEP));
+    // Una casita, para que se sepa qué mueve.
+    painter.circle(grip, 12.0, ACCENT, Stroke::new(1.5, DEEP));
+    let roof = [vec2(0.0, -7.5), vec2(7.0, -1.0), vec2(-7.0, -1.0)].map(|point| grip + point);
+    painter.add(Shape::convex_polygon(roof.to_vec(), DEEP, Stroke::NONE));
+    painter.rect_filled(Rect::from_min_max(grip + vec2(-4.5, -1.0), grip + vec2(4.5, 6.0)), 0.0, DEEP);
 }
 
 fn units(editor: &Editor, painter: &Painter) {

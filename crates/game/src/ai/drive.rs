@@ -2,7 +2,8 @@
 //! tripulación, le dan el frente, se corren si les tiran o salen a buscarlo cuando lo pierden de vista. Nunca dejan su zona.
 //!
 //! Para pasear eligen al azar un punto de su zona al que se llegue derecho, sin rocas, cuestas fuertes ni otros tanques en el medio, van
-//! a una velocidad que cambia en cada tramo y a veces se detienen un rato. Manejan con los mismos pedidos que el jugador, así
+//! a una velocidad que cambia en cada tramo y a veces se detienen un rato. En un pueblo van por las calles: el camino lo calcula
+//! `Layout::route`, que dobla ancho, deja lugar a los costados y rodea a otros tanques. Manejan con los mismos pedidos que el jugador, así
 //! que se mueven con la misma física. Una oruga cortada, el motor roto o el conductor herido los dejan quietos.
 
 use avian3d::prelude::*;
@@ -17,7 +18,7 @@ use crate::{
     terrain::Terrain,
     vehicle::{
         Driver, Tank, Turret, VehicleState,
-        spec::Reticle,
+        spec::{Reticle, TankSpec},
         turret::{angle_difference, wrap_angle},
     },
     weapons::{Armament, Dice},
@@ -31,6 +32,13 @@ const STEEPEST: f32 = 0.24 * GRAVITY;
 const MARGIN: f32 = 2.4;
 /// Separación con otros tanques, de centro a centro.
 const BERTH: f32 = 9.0;
+/// Lo mismo entre las casas, donde hay que pasar más cerca.
+const TIGHT_BERTH: f32 = 5.4;
+/// Lugar a cada lado entre las casas, además de medio ancho del tanque.
+const ELBOW: f32 = 0.65;
+/// Distancia de cada tramo por el pueblo, en línea recta, y lo más que puede medir el rodeo.
+const TOWN_LEG: (f32, f32) = (25.0, 150.0);
+const DETOUR: f32 = 260.0;
 /// Las piedras más bajas que esto pasan por debajo.
 const LOW: f32 = 0.35;
 
@@ -50,19 +58,20 @@ pub struct Patrol {
     stuck: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Plan {
     /// Quieto, por estos segundos.
     Rest(f32),
     Go {
-        goal: Vec2,
+        /// Los puntos por los que pasa; el último es la llegada.
+        way: Vec<Vec2>,
         pace: f32,
         why: Why,
     },
     /// Quieto para pelear, por el tiempo que haga falta.
     Fight,
-    /// Marcha atrás para despegarse de algo, doblando hacia un lado.
-    BackOff(f32),
+    /// Una maniobra corta para despegarse de algo.
+    BackOff(Driver),
 }
 
 /// Para qué va.
@@ -103,10 +112,63 @@ fn clear_way(terrain: &Terrain, from: Vec2, to: Vec2, obstacles: &[Obstacle]) ->
         GRAVITY * normal.xz().length() < STEEPEST
     });
     gentle
+        && terrain.town().is_none_or(|town| town.clear(from, to, MARGIN))
         && obstacles.iter().all(|&(center, radius)| {
             // Si ya está al lado de algo, alcanza con no acercarse más.
             distance_to_segment(center, from, to) > radius.min(center.distance(from) - 0.3)
         })
+}
+
+/// Lo que hay que saber para elegir un camino.
+struct Routes<'a, O: Fn() -> Vec<Obstacle>> {
+    terrain: &'a Terrain,
+    /// Lo que hay que esquivar en el campo, y los otros tanques.
+    obstacles: O,
+    tanks: Vec<Vec2>,
+    /// Medio ancho del que maneja.
+    half: f32,
+}
+
+impl<O: Fn() -> Vec<Obstacle>> Routes<'_, O> {
+    /// Cómo llegar: por las calles si está en el pueblo, y derecho por el campo.
+    fn find(&self, from: Vec2, goal: Vec2) -> Option<Vec<Vec2>> {
+        let Some(town) = self.terrain.town().filter(|town| town.covers(from)) else {
+            return clear_way(self.terrain, from, goal, &(self.obstacles)()).then(|| vec![goal]);
+        };
+        // Si la llegada queda en el campo, hasta el borde.
+        let goal = (0..10).map(|i| goal.lerp(from, i as f32 / 10.0)).find(|&at| town.covers(at))?;
+        let avoid: Vec<_> = self.tanks.iter().map(|&at| (at, TIGHT_BERTH)).collect();
+        let way = town.route(from, goal, self.half + ELBOW, &avoid)?;
+        let long = way.iter().fold((0.0, from), |(sum, last), &at| (sum + last.distance(at), at)).0;
+        (long < DETOUR).then_some(way)
+    }
+
+    /// Un lugar al azar de su zona al que se pueda ir.
+    fn anywhere(&self, (home, radius): (Vec2, f32), from: Vec2, dice: &mut Dice) -> Option<Vec<Vec2>> {
+        let town = self.terrain.town().filter(|town| town.covers(from));
+        let leg = if town.is_some() { TOWN_LEG } else { LEG };
+        let mut searches = 0;
+        for _ in 0..24 {
+            // La raíz reparte los puntos parejos en el círculo, en vez de amontonarlos en el centro.
+            let reach = radius * dice.range(0.0, 1.0).sqrt();
+            let goal = home + Vec2::from_angle(dice.range(0.0, std::f32::consts::TAU)) * reach;
+            if !(leg.0..leg.1).contains(&from.distance(goal)) {
+                continue;
+            }
+            if town.is_some_and(|town| town.covers(goal) && town.room(goal) < self.half + ELBOW + 0.4) {
+                continue;
+            }
+            searches += town.is_some() as u32;
+            if let Some(way) = self.find(from, goal) {
+                return Some(way);
+            }
+            // Buscar por las calles lleva su tiempo: si no hay suerte, prueba de nuevo más tarde.
+            if searches > 3 {
+                break;
+            }
+        }
+        None
+    }
 }
 
 /// Lo que hace con el jugador descubierto. `None` si sigue con lo que estaba haciendo.
@@ -116,34 +178,35 @@ fn respond(
     contact: &Contact,
     loading: bool,
     here: Vec2,
-    way_to: impl Fn(Vec2) -> bool,
-    elsewhere: impl FnOnce() -> Option<Vec2>,
+    way_to: impl Fn(Vec2) -> Option<Vec<Vec2>>,
+    elsewhere: impl FnOnce() -> Option<Vec<Vec2>>,
 ) -> Option<Plan> {
     let crew = lookout.crew;
     if contact.unseen < 1.5 {
-        return match patrol.plan {
+        return match &patrol.plan {
             Plan::Go { why: Why::Shift, .. } | Plan::BackOff(_) => None,
             // Se corre mientras recarga, que es cuando no pierde nada.
             _ if crew.shifts && lookout.under_fire && loading => {
                 lookout.under_fire = false;
-                Some(elsewhere().map_or(Plan::Fight, |goal| Plan::Go { goal, pace: 1.0, why: Why::Shift }))
+                Some(elsewhere().map_or(Plan::Fight, |way| Plan::Go { way, pace: 1.0, why: Why::Shift }))
             }
             Plan::Fight => None,
             _ => Some(Plan::Fight),
         };
     }
-    match patrol.plan {
+    match &patrol.plan {
         Plan::Go { why: Why::Shift | Why::Hunt, .. } | Plan::BackOff(_) => None,
         // Un rato quieto, por si vuelve a asomar.
         Plan::Fight if contact.unseen < 5.0 || !crew.hunts => None,
         Plan::Fight | Plan::Rest(_) if crew.hunts => {
             // Hasta donde llega su zona, y de a tramos: si no se puede ir derecho, prueba más cerca.
             let quarry = patrol.home + (contact.at.xz() - patrol.home).clamp_length_max(patrol.radius);
-            let goal = [1.0, 0.6, 0.35]
+            let way = [1.0, 0.6, 0.35]
                 .map(|share| here.lerp(quarry, share))
                 .into_iter()
-                .find(|&goal| goal.distance(here) > 8.0 && way_to(goal));
-            Some(goal.map_or(Plan::Fight, |goal| Plan::Go { goal, pace: 0.8, why: Why::Hunt }))
+                .filter(|goal| goal.distance(here) > 8.0)
+                .find_map(way_to);
+            Some(way.map_or(Plan::Fight, |way| Plan::Go { way, pace: 0.8, why: Why::Hunt }))
         }
         Plan::Rest(_) | Plan::Fight => None,
         Plan::Go { .. } => Some(Plan::Fight),
@@ -188,14 +251,70 @@ pub fn face_the_enemy(
     }
 }
 
-fn choose_goal(patrol: &Patrol, terrain: &Terrain, from: Vec2, obstacles: &[Obstacle], dice: &mut Dice) -> Option<Vec2> {
-    (0..24).find_map(|_| {
-        // La raíz reparte los puntos parejos en el círculo, en vez de amontonarlos en el centro.
-        let reach = patrol.radius * dice.range(0.0, 1.0).sqrt();
-        let goal = patrol.home + Vec2::from_angle(dice.range(0.0, std::f32::consts::TAU)) * reach;
-        let far = (LEG.0..LEG.1).contains(&from.distance(goal));
-        (far && clear_way(terrain, from, goal, obstacles)).then_some(goal)
-    })
+/// Sigue un camino: apunta el casco a un punto un poco más adelante y afloja antes de cada esquina. Va sacando los puntos que ya pasó.
+/// Devuelve también hacia dónde sigue después, para mirar antes de llegar.
+fn follow(way: &mut Vec<Vec2>, here: Vec2, ahead: Vec2, pace: f32, terrain: &Terrain, half: Vec2) -> (Driver, Vec2) {
+    let Some(&goal) = way.last() else { return (Driver::default(), ahead) };
+    let town = terrain.town().filter(|town| town.covers(here));
+    let Some(town) = town.filter(|_| way.len() > 1) else {
+        return (steer_to(goal, here, ahead, pace, here.distance(goal)), goal - here);
+    };
+    // Lo pasado: hasta el punto más cercano de los próximos.
+    let near = (0..way.len().min(8)).min_by(|&a, &b| way[a].distance(here).total_cmp(&way[b].distance(here))).unwrap_or(0);
+    way.drain(..near);
+    // El más lejano al que se llega derecho sin rozar nada.
+    let straight = |at: Vec2| town.clear(here, at, half.x + 0.35);
+    let reach = way.iter().take_while(|at| at.distance(here) < 11.0 && straight(**at)).count().max(2).min(way.len());
+    let aim = way[reach - 1];
+    let later = way.iter().copied().find(|at| at.distance(here) > 17.0).unwrap_or(goal);
+    // En un paso angosto no entra atravesado: si tiene que volver, sale marcha atrás hasta donde pueda girar.
+    if (aim - here).angle_to(ahead).abs() > 1.4 && town.room(here) < half.length() + 0.9 {
+        let error = angle_difference(heading(aim - here), heading(-ahead));
+        let aligned = (1.0 - wrap_angle(error).abs() / 1.2).clamp(0.25, 1.0);
+        return (Driver { throttle: -0.55 * aligned, steer: (-1.8 * error).clamp(-1.0, 1.0) }, later - here);
+    }
+    // Cuánto dobla el camino en los próximos metros.
+    let bend = (later - here).angle_to(aim - here).abs();
+    let corner = (1.0 - 0.75 * bend).clamp(0.4, 1.0);
+    (steer_to(aim, here, ahead, pace * corner * 0.72, here.distance(goal)), later - here)
+}
+
+/// Cómo despegarse de lo que lo frena. En el campo, marcha atrás doblando; entre las casas prueba varias maniobras de memoria y elige la
+/// que deja más lugar alrededor del casco.
+fn escape(terrain: &Terrain, spec: &TankSpec, here: Vec2, ahead: Vec2, around: &[Vec2], dice: &mut Dice) -> Driver {
+    let Some(town) = terrain.town().filter(|town| town.covers(here)) else {
+        return Driver { throttle: -0.8, steer: 0.5 * dice.range(-1.0, 1.0).signum() };
+    };
+    let half = Vec2::new(spec.inertia_box.0, spec.inertia_box.2) / 2.0;
+    let mut room = |gear: f32, turn: f32| {
+        let (mut at, mut way) = (here, ahead);
+        let mut worst = f32::INFINITY;
+        for _ in 0..6 {
+            way = Vec2::from_angle(turn * 0.13).rotate(way);
+            at += way * gear * 0.6;
+            for (i, j) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (0.0, 1.0), (0.0, -1.0)] {
+                let corner = at + way * half.y * j + way.perp() * half.x * i;
+                let others = around.iter().map(|other| other.distance(corner) - 2.6).fold(f32::INFINITY, f32::min);
+                worst = worst.min(town.room(corner).min(others).min(2.0));
+            }
+        }
+        // El final importa más que el principio, donde ya está tocando algo.
+        let end = town.room(at + way * half.y * gear).min(town.room(at)).min(4.0);
+        worst + 0.4 * end + dice.range(0.0, 0.5)
+    };
+    let tries = [(-1.0, 0.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, 0.0), (1.0, 1.0), (1.0, -1.0)];
+    let best = tries.map(|(gear, turn)| (room(gear, turn), gear, turn)).into_iter().max_by(|a, b| a.0.total_cmp(&b.0));
+    let (_, gear, turn) = best.unwrap_or((0.0, -1.0, 0.0));
+    // En marcha atrás el volante gira el casco para el otro lado.
+    Driver { throttle: 0.7 * gear, steer: 0.7 * turn * gear }
+}
+
+fn steer_to(aim: Vec2, here: Vec2, ahead: Vec2, pace: f32, left: f32) -> Driver {
+    let error = angle_difference(heading(aim - here), heading(ahead));
+    // Primero apunta el casco, después acelera; al llegar afloja.
+    let aligned = (1.0 - wrap_angle(error).abs() / 0.8).clamp(0.0, 1.0);
+    let arriving = (left / 14.0).clamp(0.3, 1.0);
+    Driver { throttle: pace * aligned * arriving, steer: (error * 1.8).clamp(-1.0, 1.0) }
 }
 
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
@@ -228,12 +347,13 @@ pub fn patrol(
         patrol.clock += dt;
         let here = position.0.xz();
         let ahead = (rotation.0 * Vec3::NEG_Z).xz().normalize_or(Vec2::NEG_Y);
-        let tanks_around =
-            || others.iter().filter(|(other, _)| *other != tank).map(|(_, place)| (place.0.xz(), BERTH)).collect::<Vec<_>>();
+        let half = Vec2::new(spec.inertia_box.0, spec.inertia_box.2) / 2.0;
+        let around: Vec<Vec2> = others.iter().filter(|(other, _)| *other != tank).map(|(_, place)| place.0.xz()).collect();
+        let in_town = terrain.town().is_some_and(|town| town.covers(here));
 
         let (home, radius) = (patrol.home, patrol.radius);
         let obstacles = || {
-            let mut obstacles = tanks_around();
+            let mut obstacles: Vec<_> = around.iter().map(|&at| (at, BERTH)).collect();
             obstacles.extend(rocks.iter().filter_map(|rock| {
                 let (center, half) = (rock.center().xz(), (rock.max - rock.min).xz() * 0.5);
                 let near = center.distance(home) < radius + LEG.1;
@@ -241,6 +361,7 @@ pub fn patrol(
             }));
             obstacles
         };
+        let routes = Routes { terrain: &terrain, obstacles, tanks: around.clone(), half: half.x };
 
         // Con el cañón estabilizado se puede pelear sin dejar de andar.
         let stabilized = spec.turret.sight.as_ref().is_some_and(|sight| sight.reticle == Reticle::Laser);
@@ -249,8 +370,8 @@ pub fn patrol(
         let response = match (&mut lookout, contact) {
             (Some(lookout), Some(contact)) if !(rolls && contact.unseen < 1.5) => {
                 let loading = armament.is_none_or(|armament| armament.cannon.loaded() == 0);
-                let way_to = |goal| clear_way(&terrain, here, goal, &obstacles());
-                let elsewhere = || choose_goal(&patrol, &terrain, here, &obstacles(), &mut dice);
+                let way_to = |goal| routes.find(here, goal);
+                let elsewhere = || routes.anywhere((home, radius), here, &mut dice);
                 respond(&patrol, lookout, &contact, loading, here, way_to, elsewhere)
             }
             // Se terminó la pelea: vuelve a pasear.
@@ -261,7 +382,10 @@ pub fn patrol(
             patrol.change(plan);
         }
 
-        *driver = match patrol.plan {
+        let idle = lookout.as_ref().is_none_or(|lookout| lookout.contact.is_none() && lookout.cue().is_none());
+        let Patrol { plan, clock, stuck, .. } = &mut *patrol;
+        let mut next = None;
+        *driver = match plan {
             Plan::Fight => match contact {
                 Some(contact) if lookout.as_ref().is_some_and(|lookout| lookout.crew.faces) => {
                     face(contact.at, here, ahead, state)
@@ -269,51 +393,62 @@ pub fn patrol(
                 _ => Driver { throttle: halt(state), steer: 0.0 },
             },
             Plan::Rest(seconds) => {
-                if patrol.clock > seconds {
-                    match choose_goal(&patrol, &terrain, here, &obstacles(), &mut dice) {
-                        Some(goal) => {
+                if *clock > *seconds {
+                    let zone = (home, radius);
+                    next = Some(match routes.anywhere(zone, here, &mut dice) {
+                        Some(way) => {
                             // Mira hacia donde va, más o menos.
-                            let glance = Vec2::from_angle(dice.range(-0.6, 0.6)).rotate((goal - here).normalize());
-                            if lookout.as_ref().is_none_or(|lookout| lookout.contact.is_none() && lookout.cue().is_none()) {
+                            let first = way.iter().copied().find(|at| at.distance(here) > 12.0).unwrap_or(way[way.len() - 1]);
+                            let glance = Vec2::from_angle(dice.range(-0.6, 0.6)).rotate((first - here).normalize_or(ahead));
+                            if idle {
                                 turret.target = Some(position.0 + Vec3::new(glance.x, 0.03, glance.y) * 2000.0);
                             }
-                            patrol.change(Plan::Go { goal, pace: dice.range(0.45, 0.95), why: Why::Stroll });
+                            Plan::Go { way, pace: dice.range(0.45, 0.95), why: Why::Stroll }
                         }
                         // Encerrado: retrocede un poco y prueba de nuevo.
-                        None => patrol.change(Plan::BackOff(dice.range(-1.0, 1.0).signum())),
-                    }
+                        None => Plan::BackOff(escape(&terrain, spec, here, ahead, &around, &mut dice)),
+                    });
                 }
                 Driver::default()
             }
-            Plan::Go { goal, pace, .. } => {
-                let way = goal - here;
-                // Si alguien se cruzó, frena y busca otro camino.
-                let blocked = tanks_around()
-                    .iter()
-                    .any(|&(center, berth)| (center - here).dot(ahead) > 0.0 && center.distance(here) < berth + 5.0);
-                patrol.stuck = if state.motion.speed.abs() < 0.3 { patrol.stuck + dt } else { 0.0 };
-                if way.length() < 4.0 || blocked {
-                    let pause = if dice.range(0.0, 1.0) < 0.4 { 0.3 } else { dice.range(2.0, 8.0) };
-                    patrol.change(Plan::Rest(pause));
-                    Driver::default()
-                } else if patrol.stuck > 5.0 {
-                    patrol.change(Plan::BackOff(dice.range(-1.0, 1.0).signum()));
+            Plan::Go { way, pace, .. } => {
+                let goal = way.last().copied().unwrap_or(here);
+                // Si alguien se cruzó, frena y busca otro camino. En una calle, solo si está justo en el paso.
+                let blocked = if in_town {
+                    let coming = || way.iter().take_while(|at| at.distance(here) < 12.0);
+                    around.iter().any(|other| coming().any(|at| at.distance(*other) < TIGHT_BERTH - 1.2))
+                } else {
+                    around.iter().any(|&other| (other - here).dot(ahead) > 0.0 && other.distance(here) < BERTH + 5.0)
+                };
+                *stuck = if state.motion.speed.abs() < 0.3 { *stuck + dt } else { 0.0 };
+                if goal.distance(here) < 4.0 || blocked {
+                    // Entre las casas espera poco: si no, tapa la calle.
+                    let longest = if blocked && in_town { 2.5 } else { 8.0 };
+                    next = Some(Plan::Rest(if dice.range(0.0, 1.0) < 0.4 { 0.3 } else { dice.range(1.0, longest) }));
+                    Driver { throttle: halt(state), steer: 0.0 }
+                } else if *stuck > if in_town { 2.5 } else { 5.0 } {
+                    next = Some(Plan::BackOff(escape(&terrain, spec, here, ahead, &around, &mut dice)));
                     Driver::default()
                 } else {
-                    let error = angle_difference(heading(way), heading(ahead));
-                    // Primero apunta el casco, después acelera; al llegar afloja.
-                    let aligned = (1.0 - wrap_angle(error).abs() / 0.8).clamp(0.0, 1.0);
-                    let arriving = (way.length() / 14.0).clamp(0.3, 1.0);
-                    Driver { throttle: pace * aligned * arriving, steer: (error * 1.8).clamp(-1.0, 1.0) }
+                    let (driver, later) = follow(way, here, ahead, *pace, &terrain, half);
+                    if in_town && idle {
+                        // Entre las casas el peligro está en la próxima esquina.
+                        let look = later.normalize_or(ahead);
+                        turret.target = Some(position.0 + Vec3::new(look.x, 0.01, look.y) * 2000.0);
+                    }
+                    driver
                 }
             }
-            Plan::BackOff(side) => {
-                if patrol.clock > 3.0 {
-                    patrol.change(Plan::Rest(0.5));
+            Plan::BackOff(driver) => {
+                if *clock > if in_town { 2.2 } else { 3.0 } {
+                    next = Some(Plan::Rest(0.4));
                 }
-                Driver { throttle: -0.8, steer: side * 0.5 }
+                *driver
             }
         };
+        if let Some(plan) = next {
+            patrol.change(plan);
+        }
     }
 }
 
@@ -413,5 +548,89 @@ mod tests {
         assert!(clear_way(&terrain, from, to, &[]));
         assert!(!clear_way(&terrain, from, to, &[(Vec2::new(-33.0, -80.0), 3.0)]));
         assert!(clear_way(&terrain, from, to, &[(Vec2::new(-20.0, -80.0), 3.0)]));
+    }
+
+    /// Tres minutos de paseo por varios pueblos, de a cinco tanques distintos: nadie se queda trabado ni se mete en una casa.
+    #[test]
+    fn patrols_find_their_way_around_town() {
+        let runs: Vec<_> = std::thread::scope(|scope| {
+            let runs: Vec<_> = (0..4).map(|seed| scope.spawn(move || stroll(seed, 180.0))).collect();
+            runs.into_iter().map(|run| run.join().unwrap()).collect()
+        });
+        for (seed, tanks) in runs.iter().enumerate() {
+            println!("pueblo {seed}: metros recorridos y parada más larga de cada uno: {tanks:.0?}");
+        }
+        for tanks in &runs {
+            for (travelled, longest_stop) in tanks {
+                assert!(*travelled > 140.0, "casi no se movió: {travelled} m");
+                assert!(*longest_stop < 16.0, "se quedó trabado {longest_stop} s");
+            }
+        }
+    }
+
+    /// Metros recorridos y la parada más larga de cada tanque.
+    fn stroll(seed: u32, seconds: f64) -> Vec<(f32, f32)> {
+        use map::{Climate, Land, Town};
+        let mut app = field();
+        let mut land = Land { climate: Climate::Countryside, ..Land::default() };
+        land.reseed(seed);
+        land.town = Some(Town { seed, turn: 20.0 * seed as f32, ..Town::default() });
+        app.insert_resource(Terrain::new(&land)).insert_resource(Dice(seed as u64 + 9));
+        let old: Vec<Entity> =
+            app.world_mut().query_filtered::<Entity, With<crate::world::Scenery>>().iter(app.world()).collect();
+        old.into_iter().for_each(|entity| _ = app.world_mut().despawn(entity));
+        app.world_mut().run_schedule(crate::world::LayOut);
+        let bodies = crate::town::solids(app.world().resource::<Terrain>());
+        app.world_mut().spawn_batch(bodies);
+        let starts: Vec<Vec2> = {
+            let town = app.world().resource::<Terrain>().town().unwrap();
+            [(0, 0.2), (1, 0.6), (3, 0.5), (6, 0.3), (8, 0.7)]
+                .map(|(street, part)| {
+                    let points = &town.streets[street].points;
+                    points[(points.len() as f32 * part) as usize]
+                })
+                .into()
+        };
+        let tanks: Vec<_> = starts.iter().map(|&at| add_sherman(&mut app, at, 170.0)).collect();
+        let place = |app: &App, tank: Entity| app.world().get::<Position>(tank).unwrap().0.xz();
+        let mut notes: Vec<_> = starts.iter().map(|&at| (0.0f32, 0.0f32, at, 0.0f32)).collect();
+        for step in 0..(seconds * TICK_RATE) as usize {
+            app.update();
+            if step % 60 != 0 {
+                continue;
+            }
+            for (&tank, (travelled, longest, last, still)) in tanks.iter().zip(&mut notes) {
+                let now = place(&app, tank);
+                *travelled += now.distance(*last);
+                *still = if now.distance(*last) > 0.15 { 0.0 } else { *still + 0.5 };
+                *longest = longest.max(*still);
+                if *still > 6.0 && (*still * 2.0) as i32 % 8 == 0 {
+                    let patrol = app.world().get::<Patrol>(tank).unwrap();
+                    let plan = match &patrol.plan {
+                        Plan::Go { way, .. } => format!("va a {:.0?}, {} puntos", way.last(), way.len()),
+                        plan => format!("{plan:?}"),
+                    };
+                    let room = app.world().resource::<Terrain>().town().unwrap().room(now);
+                    println!("pueblo {seed}: quieto hace {still:.0} s en {now:.0}, lugar {room:.1}: {plan}");
+                }
+                *last = now;
+                let up = app.world().get::<Rotation>(tank).unwrap().0 * Vec3::Y;
+                let town = app.world().resource::<Terrain>().town().unwrap();
+                if up.y < 0.88 || town.room(now) < 0.9 {
+                    let near = tanks.iter().map(|&other| place(&app, other).distance(now)).filter(|&d| d > 0.0);
+                    let patrol = app.world().get::<Patrol>(tank).unwrap();
+                    panic!(
+                        "pueblo {seed}, a los {:.0} s: se trepó o se metió en una casa en {now}. Lugar {:.1}, vertical {:.2}, otro tanque a {:.0} m, atascado {:.1} s, {:?}",
+                        step as f64 / TICK_RATE,
+                        town.room(now),
+                        up.y,
+                        near.fold(f32::INFINITY, f32::min),
+                        patrol.stuck,
+                        patrol.plan
+                    );
+                }
+            }
+        }
+        notes.into_iter().map(|(travelled, longest, ..)| (travelled, longest)).collect()
     }
 }

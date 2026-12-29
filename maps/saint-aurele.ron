@@ -1,0 +1,76 @@
+// Mapa de Tanquetta. Se edita con: cargo run -p editor --release
+// Posiciones en metros desde el centro: (este, sur). Rumbos en grados desde el norte, hacia el este.
+(
+    version: 1,
+    name: "Saint-Aurèle",
+    land: (
+        seed: 12,
+        climate: Countryside,
+        waves: 1.0,
+        wadis: 1.0,
+        mountains: 0.35,
+        rocks: 1.0,
+        plants: 1.0,
+        ranges: [],
+        djebels: [],
+        summits: [],
+        town: Some((
+            at: (0.0, 0.0),
+            seed: 12,
+            turn: 14.0,
+            streets: (5, 6),
+            winding: 0.7,
+        )),
+    ),
+    sky: (
+        hour: 17.5,
+        clouds: 40.0,
+        moon: Full,
+    ),
+    player: (
+        model: PanzerII,
+        at: (-79.0, 305.0),
+        heading: 14.0,
+    ),
+    enemies: [
+        (
+            model: Sherman,
+            at: (36.0, 33.0),
+            heading: 300.0,
+            skill: Trained,
+        ),
+        (
+            model: Sherman,
+            at: (42.0, -120.0),
+            heading: 275.0,
+            skill: Rookie,
+        ),
+        (
+            model: Sherman,
+            at: (-111.0, 90.0),
+            heading: 75.0,
+            skill: Rookie,
+        ),
+        (
+            model: Sherman,
+            at: (81.0, -41.0),
+            heading: 200.0,
+            motion: Patrol(150.0),
+            skill: Trained,
+        ),
+        (
+            model: Sherman,
+            at: (-51.0, -39.0),
+            heading: 280.0,
+            motion: Patrol(150.0),
+            skill: Rookie,
+        ),
+        (
+            model: Sherman,
+            at: (-40.0, 262.0),
+            heading: 150.0,
+            turret: 40.0,
+            damage: 100.0,
+        ),
+    ],
+)

@@ -8,7 +8,7 @@ use eframe::egui::{
 use map::{Map, Model, Motion, SIZE, Skill, Who};
 
 use crate::{
-    canvas::{handle, label_place},
+    canvas::{handle, label_place, town_handles},
     editor::{Card, Editor, Measure, Request, Tool, file_name},
     theme,
     view::{View, bearing, coordinates, square},
@@ -272,6 +272,7 @@ fn saving_and_opening_gives_back_the_same_map() {
     assert!(bench.editor.save_to(&ctx, &path));
     assert!(!bench.editor.changed());
     let saved = bench.editor.map.clone();
+    assert!(map::minimap::fresh(&path, &saved.land), "no guardó el minimapa");
 
     // Con cambios pregunta; sin guardar, abre igual lo pedido.
     bench.editor.map.enemies.clear();
@@ -423,7 +424,7 @@ fn three_fingers_zoom_over_anything() {
 fn the_sky_is_part_of_the_map() {
     let mut bench = Bench::new();
     let (before, land) = (bench.editor.map.sky, bench.editor.map.land.clone());
-    bench.editor.map.sky = map::Sky { hour: 22.5, clouds: 60.0, moon: map::Moon::Full };
+    bench.editor.map.sky = map::Sky { hour: 22.5, clouds: 60.0, moon: map::Moon::Full, ..Default::default() };
     bench.frame(vec![]);
     bench.frame(vec![]);
     assert!(bench.editor.changed() && bench.editor.can_undo() && bench.editor.map.land == land && !bench.editor.workshop.busy());
@@ -443,4 +444,56 @@ fn the_sight_label_stays_on_screen() {
     assert!(visible.contains(moved) && (moved.distance(center) - 390.0).abs() < 0.1);
     // Con todo el mapa visible adentro del círculo, no hay dónde ponerlo.
     assert_eq!(label_place(center, 2000.0, visible), None);
+}
+
+/// El pueblo se pone desde el panel y se acomoda en el mapa con sus dos manijas; cada arrastre se deshace de una.
+#[test]
+fn the_town_is_moved_and_turned_on_the_map() {
+    let mut bench = Bench::new();
+    bench.editor.map.player.at = (-500.0, 500.0);
+    bench.editor.toggle_town();
+    bench.frame(vec![]);
+    let town = |bench: &Bench| bench.editor.map.land.town.unwrap();
+    let before = town(&bench);
+
+    let [center, _] = town_handles(&before, bench.editor.view);
+    let target = bench.at(150.0, -100.0);
+    bench.drag(center, target);
+    let moved = town(&bench);
+    assert!((Vec2::from(moved.at) - vec2(150.0, -100.0)).length() < 3.0, "{:?}", moved.at);
+
+    let [center, turn] = town_handles(&moved, bench.editor.view);
+    bench.drag(turn, center + vec2((turn - center).length(), 0.0));
+    assert_eq!(town(&bench).turn, 90.0);
+
+    // Del borde no pasa: tiene que entrar entero.
+    let [center, _] = town_handles(&town(&bench), bench.editor.view);
+    let corner = bench.at(990.0, 990.0);
+    bench.drag(center, corner);
+    assert_eq!(town(&bench).at, (map::Town::EDGE, map::Town::EDGE));
+
+    let field = bench.editor.workshop.wait();
+    assert!(field.is_none_or(|field| field.ground.town().is_some()));
+    for _ in 0..3 {
+        bench.editor.undo();
+    }
+    assert_eq!(town(&bench), before);
+    bench.editor.undo();
+    assert!(bench.editor.map.land.town.is_none());
+}
+
+/// Sin archivo, el minimapa no tiene dónde ir.
+#[test]
+fn the_minimap_is_rebuilt_next_to_the_map() {
+    let mut bench = Bench::new();
+    let ctx = bench.ctx.clone();
+    bench.editor.rebuild_minimap(&ctx);
+    assert!(bench.editor.notice.as_ref().is_some_and(|notice| notice.error));
+    let folder = std::env::temp_dir().join(format!("tanquetta-editor-minimapa-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("prueba.ron");
+    bench.editor.path = Some(path.clone());
+    bench.editor.rebuild_minimap(&ctx);
+    assert!(map::minimap::fresh(&path, &bench.editor.map.land));
+    std::fs::remove_dir_all(folder).unwrap();
 }

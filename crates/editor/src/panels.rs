@@ -7,7 +7,7 @@ use eframe::egui::{
     Align, Align2, Area, Button, CentralPanel, Checkbox, Color32, ComboBox, Context, DragValue, Frame, Grid, Id, Layout, Margin,
     Modal, Panel, Pos2, RichText, ScrollArea, Slider, TextEdit, Ui, Vec2, Window, vec2,
 };
-use map::{Model, Motion, SIZE, Skill, Unit, Who};
+use map::{Climate, Model, Motion, SIZE, Skill, Town, Unit, Who};
 
 use crate::{
     canvas::describe,
@@ -67,6 +67,13 @@ pub fn menu_bar(editor: &mut Editor, ui: &mut Ui) {
                     .clicked()
                 {
                     editor.save(&ctx, true);
+                }
+                let rebuild = ui.button(lang.of(("Rebuild the minimap", "Reconstruir el minimapa"))).on_hover_text(lang.of((
+                    "The game's minimap is kept as an image next to the map. Saving already updates it if the terrain or the town changed",
+                    "El minimapa del juego se guarda como imagen al lado del mapa. Al guardar ya se actualiza si cambió el terreno o el pueblo",
+                )));
+                if rebuild.clicked() {
+                    editor.rebuild_minimap(&ctx);
                 }
                 ui.separator();
                 if ui.add(Button::new(lang.of(("Quit", "Salir"))).shortcut_text(keys("Q"))).clicked() {
@@ -350,6 +357,7 @@ pub fn side_panel(editor: &mut Editor, ui: &mut Ui) {
                 units_section(editor, ui);
                 sky::section(editor, ui);
                 terrain_section(editor, ui);
+                town_section(editor, ui);
                 problems_section(editor, ui);
             });
         });
@@ -380,6 +388,13 @@ fn terrain_section(editor: &mut Editor, ui: &mut Ui) {
             land.reseed(seed);
         }
         ui.end_row();
+        ui.label(lang.of(("Landscape", "Paisaje")));
+        ComboBox::from_id_salt("paisaje").width(118.0).selected_text(lang.of(land.climate.label())).show_ui(ui, |ui| {
+            for climate in Climate::ALL {
+                ui.selectable_value(&mut land.climate, climate, lang.of(climate.label()));
+            }
+        });
+        ui.end_row();
         ui.label(lang.of(("Hills", "Cerros")));
         let mut count = land.djebels.len();
         if ui.add(DragValue::new(&mut count).range(0..=6).speed(0.03)).changed() {
@@ -402,6 +417,54 @@ fn terrain_section(editor: &mut Editor, ui: &mut Ui) {
             ui.end_row();
         }
     });
+    editor.map.settle();
+}
+
+fn town_section(editor: &mut Editor, ui: &mut Ui) {
+    let lang = editor.lang;
+    title(ui, lang.of(("TOWN", "PUEBLO")));
+    let mut there = editor.map.land.town.is_some();
+    if ui.checkbox(&mut there, lang.of(("There is a town", "Hay un pueblo"))).changed() {
+        editor.toggle_town();
+    }
+    let Some(town) = &mut editor.map.land.town else { return };
+    let button = Button::new(lang.of(("Build a different one", "Armar otro distinto")));
+    let hint = lang.of((
+        "Same size and place, with other streets and other houses",
+        "Del mismo tamaño y en el mismo lugar, con otras calles y otras casas",
+    ));
+    if ui.add_sized(vec2(ui.available_width(), 24.0), button).on_hover_text(hint).clicked() {
+        town.seed = (town.seed + 1) % 1000;
+    }
+    Grid::new("pueblo").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
+        ui.label(lang.of(("Number", "Número")));
+        let hint = lang.of(("The same number always gives the same town", "Con el mismo número sale siempre el mismo pueblo"));
+        ui.add(DragValue::new(&mut town.seed).range(0..=999).speed(0.05)).on_hover_text(hint);
+        ui.end_row();
+        ui.label(lang.of(("Streets", "Calles")));
+        ui.horizontal(|ui| {
+            ui.add(DragValue::new(&mut town.streets.0).range(Town::STREETS).speed(0.03));
+            ui.label("×");
+            ui.add(DragValue::new(&mut town.streets.1).range(Town::STREETS).speed(0.03));
+        });
+        ui.end_row();
+        ui.spacing_mut().slider_width = 118.0;
+        ui.label(lang.of(("Winding", "Torcidas")));
+        let mut share = town.winding * 100.0;
+        let slider = Slider::new(&mut share, 0.0..=100.0).step_by(5.0).suffix(lang.of(("%", " %")));
+        let hint = lang.of(("0 is a grid; 100, an old village", "0 es una cuadrícula; 100, un pueblo viejo"));
+        if ui.add(slider).on_hover_text(hint).changed() {
+            town.winding = share / 100.0;
+        }
+        ui.end_row();
+        ui.label(lang.of(("Turn", "Giro")));
+        ui.add(DragValue::new(&mut town.turn).range(0.0..=359.0).speed(0.5).fixed_decimals(0).suffix("°"));
+        ui.end_row();
+    });
+    ui.weak(lang.of((
+        "On the map, drag the little house to move it and the dot to turn it.",
+        "En el mapa, la casita lo mueve y el punto lo gira.",
+    )));
 }
 
 /// Lista para elegir un tanque.
@@ -875,6 +938,10 @@ fn help(editor: &mut Editor, ctx: &Context) {
                 ),
                 (lang.of(("Fix or delete a measurement", "Corregir o borrar una medición")), lang.of(("Drag its end; right click to delete it", "Arrastrar su punta; clic derecho para borrarla"))),
                 (lang.of(("Tools", "Herramientas")), lang.of(("V select · P my tank · E enemies · R distance · C radius", "V elegir · P mi tanque · E enemigos · R distancia · C radio"))),
+                (
+                    lang.of(("Move or turn the town", "Mover o girar el pueblo")),
+                    lang.of(("Drag the little house, or the dot at its edge.\nIt is added from the panel on the right", "Arrastrar la casita, o el punto del borde.\nSe agrega desde el panel de la derecha")),
+                ),
                 (lang.of(("New terrain", "Terreno nuevo")), "G"),
                 (lang.of(("See the whole map", "Ver el mapa entero")), "F"),
                 (lang.of(("Stop what you were doing", "Dejar lo que se estaba haciendo")), "Esc"),

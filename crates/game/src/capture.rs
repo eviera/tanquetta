@@ -190,7 +190,7 @@ fn parse_key(text: &str) -> Option<(u32, KeyCode)> {
 fn parse_sky(text: &str) -> Option<Sky> {
     let mut parts = text.split(',').map(str::trim);
     let (hour, clouds) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
-    Some(Sky { hour, clouds, moon: ron::from_str(parts.next()?).ok()? })
+    Some(Sky { hour, clouds, moon: ron::from_str(parts.next()?).ok()?, ..default() })
 }
 
 fn parse_view(text: &str) -> Option<View> {

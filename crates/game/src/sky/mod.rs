@@ -225,7 +225,7 @@ mod tests {
     use super::*;
 
     fn light(hour: f32, clouds: f32, moon: Moon) -> Daylight {
-        Daylight::new(Sky { hour, clouds, moon }, 0)
+        Daylight::new(Sky { hour, clouds, moon, ..default() }, 0)
     }
 
     fn level(light: &Daylight) -> f32 {

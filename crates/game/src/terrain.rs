@@ -4,17 +4,17 @@ use avian3d::prelude::Collider;
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::VisibilityRange,
-    image::ImageLoaderSettings,
+    image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
-    render::render_resource::AsBindGroup,
+    render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat},
     shader::ShaderRef,
     tasks::ComputeTaskPool,
 };
 
-use map::{Ground, Land, Map, SAMPLES, SIZE, STEP, Shape};
+use map::{Climate, Ground, Land, Layout, Map, SAMPLES, SIZE, STEP, Shape, parcel};
 
 use crate::world::{LayOut, Scenery};
 
@@ -39,6 +39,71 @@ pub struct TerrainLayers {
     rock_color: Handle<Image>,
     #[texture(106)]
     rock_normal: Handle<Image>,
+    /// Distancia a las calles, la plaza y las paredes del pueblo. Sin pueblo queda todo lejos.
+    #[texture(107)]
+    #[sampler(111)]
+    town: Option<Handle<Image>>,
+    /// Barro, asfalto y adoquines.
+    #[texture(108, dimension = "2d_array")]
+    street_color: Option<Handle<Image>>,
+    #[texture(109, dimension = "2d_array")]
+    street_normal: Option<Handle<Image>>,
+    /// Qué hay sembrado en cada lote.
+    #[texture(110)]
+    fields: Option<Handle<Image>>,
+    #[uniform(112)]
+    place: Place,
+}
+
+/// Dónde van las dos imágenes que dependen del mapa.
+#[derive(ShaderType, Debug, Clone, Copy, Default)]
+struct Place {
+    /// Esquina y lado de la zona del pueblo, en metros.
+    corner: Vec2,
+    span: f32,
+    /// 1 en el campo verde y 0 en el desierto.
+    green: f32,
+}
+
+/// Distancia más grande que entra en la imagen del pueblo, en metros. La misma está en `terrain.wesl`.
+const REACH: f32 = 6.0;
+/// Lado de la imagen de los lotes, y los metros que cubre: bastante más que el mapa, para que las lomas de alrededor también tengan.
+const FIELDS: (usize, f32) = (2048, 4000.0);
+
+/// Una imagen de datos que no se repite.
+fn data_image(side: usize, pixels: Vec<u8>) -> Image {
+    let size = Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 };
+    let mut image = Image::new(size, TextureDimension::D2, pixels, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
+    image
+}
+
+fn town_image(town: &Layout) -> (Place, Image) {
+    let (corner, side, spots) = town.grid();
+    let store = |distance: f32| ((distance / REACH * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+    let pixels = spots.iter().flat_map(|spot| [spot.mud, spot.paved, spot.square, spot.room].map(store)).collect();
+    // Los puntos medidos caen en el centro de cada píxel.
+    (Place { corner: corner - 0.5, span: side as f32, green: 0.0 }, data_image(side, pixels))
+}
+
+/// Trigo, tierra arada, pasto alto y setos, uno por canal.
+fn fields_image(seed: u32) -> Image {
+    let (side, span) = FIELDS;
+    let row = |j: usize| {
+        (0..side).flat_map(move |i| {
+            let at = (Vec2::new(i as f32, j as f32) + 0.5) / side as f32 * span - span / 2.0;
+            let lot = parcel(at, seed);
+            let kind = map::chart::kind(lot.crop);
+            let sown = |wanted: usize| if kind == wanted { 255 } else { 0 };
+            [sown(2), sown(3), sown(1), if lot.hedge { (255.0 * (1.0 - lot.edge / 4.0).clamp(0.0, 1.0)) as u8 } else { 0 }]
+        })
+    };
+    let bands = ComputeTaskPool::get().scope(|scope| {
+        for band in 0..32 {
+            scope.spawn(async move { (side * band / 32..side * (band + 1) / 32).flat_map(row).collect::<Vec<u8>>() });
+        }
+    });
+    data_image(side, bands.concat())
 }
 
 impl MaterialExtension for TerrainLayers {
@@ -61,6 +126,11 @@ impl Default for Terrain {
 impl Terrain {
     pub fn new(land: &Land) -> Self {
         Self(Ground::new(land))
+    }
+
+    /// Si es campo verde, y no desierto.
+    pub fn green(&self) -> bool {
+        self.shape().land().climate == Climate::Countryside
     }
 
     /// Altura del suelo en metros. Fuera del mapa es la del horizonte.
@@ -203,18 +273,29 @@ fn spawn_terrain(
     assets: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<TerrainMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
+    let land = terrain.shape().land();
+    let green = land.climate == Climate::Countryside;
+    let [soft, stony, steep] = if green { ["grass", "meadow", "crag"] } else { ["sand", "gravel", "rock"] };
+    let (mut place, town) = terrain.town().map(town_image).unzip();
+    place.get_or_insert_default().green = green as i32 as f32;
     let color = |name: &str| assets.load(format!("textures/terrain/{name}_color.ktx2"));
     let normal = |name: &str| load_linear(&assets, format!("textures/terrain/{name}_normal.ktx2"));
     let material = materials.add(ExtendedMaterial {
         base: StandardMaterial { reflectance: 0.25, ..default() },
         extension: TerrainLayers {
-            sand_color: color("sand"),
-            sand_normal: normal("sand"),
-            gravel_color: color("gravel"),
-            gravel_normal: normal("gravel"),
-            rock_color: color("rock"),
-            rock_normal: normal("rock"),
+            sand_color: color(soft),
+            sand_normal: normal(soft),
+            gravel_color: color(stony),
+            gravel_normal: normal(stony),
+            rock_color: color(steep),
+            rock_normal: normal(steep),
+            street_color: town.is_some().then(|| color("street")),
+            street_normal: town.is_some().then(|| normal("street")),
+            town: town.map(|image| images.add(image)),
+            fields: green.then(|| images.add(fields_image(land.seed))),
+            place: place.unwrap_or_default(),
         },
     });
 

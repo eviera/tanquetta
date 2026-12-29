@@ -7,6 +7,7 @@ use super::{Dice, Fired, Impact, Projectile, Surface};
 use crate::{
     camera::{self, Orbit},
     particles::{DrawParticles, Particle, Particles, Streaks},
+    terrain::Terrain,
 };
 
 /// Grosor aparente mínimo de una trazadora, como fracción de la distancia, para que se vea de lejos.
@@ -16,6 +17,10 @@ const MIN_GLOW: f32 = 0.0011;
 const SAND: Vec3 = Vec3::new(1.05, 0.65, 0.30);
 const CLOD: Vec3 = Vec3::new(0.20, 0.14, 0.09);
 const STONE: Vec3 = Vec3::new(0.90, 0.68, 0.46);
+/// Revoque y ladrillo molidos.
+const PLASTER: Vec3 = Vec3::new(0.95, 0.86, 0.74);
+/// Tierra húmeda de campo.
+const LOAM: Vec3 = Vec3::new(0.46, 0.35, 0.23);
 const SMOKE: Vec3 = Vec3::new(0.88, 0.66, 0.45);
 const SOOT: Vec3 = Vec3::new(0.13, 0.105, 0.085);
 const FLAME: Vec3 = Vec3::new(9.0, 4.2, 1.2);
@@ -38,10 +43,12 @@ fn emit(
     mut fired: MessageReader<Fired>,
     mut impacts: MessageReader<Impact>,
     mut particles: ResMut<Particles>,
+    terrain: Option<Res<Terrain>>,
     // Azar propio: lo que se ve no tiene que cambiar dónde pegan los tiros.
     mut dice: Local<Dice>,
 ) {
     let dice = &mut *dice;
+    let soil = if terrain.is_some_and(|terrain| terrain.green()) { LOAM } else { SAND };
     for shot in fired.read() {
         muzzle_blast(&mut particles, dice, shot);
     }
@@ -50,10 +57,16 @@ fn emit(
         // Tamaño relativo a un perforante de 2 cm a media distancia.
         let scale = ((impact.energy + impact.explosive * 4600.0) / 20_000.0).powf(0.33);
         match impact.surface {
-            Surface::Sand => dust(&mut particles, dice, impact, up, SAND, scale),
+            Surface::Sand => dust(&mut particles, dice, impact, up, soil, scale),
             Surface::Rock => {
                 dust(&mut particles, dice, impact, up, STONE, scale * 0.8);
                 sparks(&mut particles, dice, impact, 5, scale);
+            }
+            Surface::Masonry => {
+                // La pared se deshace en polvo, que sale para el lado del que vino el tiro.
+                dust(&mut particles, dice, impact, impact.normal, PLASTER, scale * 0.9);
+                puffs(&mut particles, dice, impact.point, impact.normal * 1.6, 5, PLASTER, 0.9 * scale, 0.5);
+                sparks(&mut particles, dice, impact, 2, scale);
             }
             Surface::Steel => {
                 let through = impact.report.as_ref().is_some_and(|report| report.verdict == Verdict::Penetrated);
@@ -163,7 +176,7 @@ fn dust(particles: &mut Particles, dice: &mut Dice, impact: &Impact, up: Vec3, c
             velocity: (up * dice.range(2.0, 7.5) + forward * dice.range(-0.5, 2.0) + dice.ball() * 2.4) * scale.sqrt(),
             life: dice.range(0.5, 1.1),
             size: (dice.range(0.015, 0.045) * scale, 0.01),
-            color: if color == SAND { CLOD } else { color * 0.6 },
+            color: if color == SAND || color == LOAM { CLOD } else { color * 0.6 },
             alpha: 1.0,
             drag: 0.4,
             weight: 1.0,

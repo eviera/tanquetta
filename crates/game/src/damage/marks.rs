@@ -1,6 +1,9 @@
 //! Marcas de los impactos en el metal: raspones, abolladuras, agujeros y hollín.
 //!
-//! Cada marca es un recorte de la misma malla golpeada, así se adapta a las curvas del blindaje y se mueve con la pieza.
+//! En las paredes de las casas queda el revoque saltado o el hollín.
+//!
+//! Cada marca es un recorte de la misma malla golpeada, así se adapta a las curvas del blindaje y se mueve con la pieza. En las paredes, que son
+//! planas, alcanza con un cuadrado apoyado.
 
 use std::{collections::VecDeque, f32::consts::TAU};
 
@@ -16,7 +19,10 @@ use bevy::{
 
 use map::noise;
 
-use crate::weapons::{Dice, Impact, Surface};
+use crate::{
+    weapons::{Dice, Impact, Surface},
+    world::{Restart, Scenery},
+};
 
 const MAX_MARKS: usize = 350;
 /// Separación de la chapa, en metros.
@@ -26,12 +32,15 @@ pub struct MarksPlugin;
 
 impl Plugin for MarksPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Marks>().add_systems(Startup, setup).add_systems(Update, place_marks);
+        app.init_resource::<Marks>().add_systems(Startup, setup).add_systems(Update, (clean_walls, place_marks).chain());
     }
 }
 
 #[derive(Component)]
 pub struct Mark;
+/// Una marca en una casa: al empezar de nuevo hay que sacarla.
+#[derive(Component)]
+struct OnWall;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Look {
@@ -43,14 +52,28 @@ enum Look {
     Hole,
     /// Explosión: hollín en estrella, picado por las esquirlas.
     Blast,
+    /// Pared: revoque saltado, con el ladrillo a la vista.
+    Chip,
 }
 
-const LOOKS: [Look; 4] = [Look::Scrape, Look::Dent, Look::Hole, Look::Blast];
+const LOOKS: [Look; 5] = [Look::Scrape, Look::Dent, Look::Hole, Look::Blast, Look::Chip];
 
 #[derive(Resource, Default)]
 struct Marks {
     placed: VecDeque<Entity>,
     materials: Vec<Handle<StandardMaterial>>,
+}
+
+impl Marks {
+    /// Anota una marca nueva y borra la más vieja si ya hay demasiadas.
+    fn keep(&mut self, commands: &mut Commands, mark: Entity) {
+        self.placed.push_back(mark);
+        if self.placed.len() > MAX_MARKS
+            && let Some(oldest) = self.placed.pop_front()
+        {
+            commands.entity(oldest).try_despawn();
+        }
+    }
 }
 
 fn setup(mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<StandardMaterial>>, mut marks: ResMut<Marks>) {
@@ -61,7 +84,7 @@ fn setup(mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<Standar
                 Look::Scrape => (0.15, 0.6),
                 Look::Dent => (0.25, 0.6),
                 Look::Hole => (0.5, 0.5),
-                Look::Blast => (0.0, 0.95),
+                Look::Blast | Look::Chip => (0.0, 0.95),
             };
             materials.add(StandardMaterial {
                 // Tono cálido: a la sombra, el metal claro se ve azul por el reflejo del cielo.
@@ -119,6 +142,17 @@ fn paint(look: Look) -> Image {
                 let soot = ramp(1.0, 0.36, radius + 0.3 * rough).powf(1.5) * 0.9;
                 (steel(shade), soot.max(lip).max(hole) * edge)
             }
+            Look::Chip => {
+                // Borde irregular y claro de revoque roto; adentro, ladrillo, y un hoyo oscuro en el medio.
+                let ragged = radius + 0.30 * rough;
+                let lost = ramp(0.62, 0.54, ragged);
+                let lip = ramp(0.09, 0.0, (ragged - 0.60).abs());
+                let pit = ramp(0.26, 0.10, radius + 0.10 * rough);
+                let shade = (0.8 + 0.5 * rough) * (1.0 - 0.80 * pit) * (0.85 + 0.25 * y);
+                let brick = [0.30, 0.135, 0.085].map(|channel: f32| channel * shade);
+                let color = std::array::from_fn(|i| brick[i] + ([0.62, 0.57, 0.50][i] - brick[i]) * lip);
+                (color, lost.max(lip * 0.8).max(0.35 * ramp(1.0, 0.5, ragged)) * edge)
+            }
             Look::Blast => {
                 let rays = noise::fbm(angle.cos() * 5.0, angle.sin() * 5.0, 4, 53);
                 let reach = 0.62 + 0.75 * rays;
@@ -167,6 +201,22 @@ fn look(impact: &Impact) -> (Look, Vec2) {
     }
 }
 
+fn clean_walls(mut commands: Commands, mut restarts: MessageReader<Restart>, walls: Query<Entity, With<OnWall>>) {
+    if restarts.read().count() > 0 {
+        walls.iter().for_each(|mark| commands.entity(mark).despawn());
+    }
+}
+
+/// Lo que queda en una pared: qué marca y su medio lado, en metros.
+fn scar(impact: &Impact) -> (Look, f32) {
+    if impact.explosive > 0.0 {
+        (Look::Blast, 0.55 * (impact.explosive / 6.2).cbrt().min(4.0))
+    } else {
+        // El ladrillo salta mucho más que el acero.
+        (Look::Chip, (impact.caliber * 9.0).clamp(0.06, 0.9))
+    }
+}
+
 fn place_marks(
     mut commands: Commands,
     mut impacts: MessageReader<Impact>,
@@ -175,7 +225,21 @@ fn place_marks(
     mut meshes: ResMut<Assets<Mesh>>,
     parts: Query<(&GlobalTransform, &Mesh3d)>,
 ) {
-    for impact in impacts.read().filter(|impact| impact.surface == Surface::Steel) {
+    for impact in impacts.read() {
+        if impact.surface == Surface::Masonry {
+            let (look, size) = scar(impact);
+            let turn = Quat::from_rotation_arc(Vec3::Z, impact.normal) * Quat::from_rotation_z(dice.range(0.0, TAU));
+            let material = marks.materials[LOOKS.iter().position(|&other| other == look).unwrap_or(0)].clone();
+            let place = Transform::from_translation(impact.point + impact.normal * 0.015).with_rotation(turn);
+            let square = meshes.add(Rectangle::from_length(2.0 * size * dice.range(0.85, 1.2)));
+            let mark =
+                commands.spawn((Mark, OnWall, Scenery, Mesh3d(square), MeshMaterial3d(material), NotShadowCaster, place)).id();
+            marks.keep(&mut commands, mark);
+            continue;
+        }
+        if impact.surface != Surface::Steel {
+            continue;
+        }
         let Some((place, mesh)) = impact.part.and_then(|part| parts.get(part).ok()) else { continue };
         let (look, size) = look(impact);
         let slide = impact.velocity.reject_from_normalized(impact.normal).normalize_or(impact.normal.any_orthonormal_vector());
@@ -204,12 +268,7 @@ fn place_marks(
         let part = impact.part.unwrap_or(Entity::PLACEHOLDER);
         let mark =
             commands.spawn((Mark, Mesh3d(meshes.add(patch)), MeshMaterial3d(material), NotShadowCaster, ChildOf(part))).id();
-        marks.placed.push_back(mark);
-        if marks.placed.len() > MAX_MARKS
-            && let Some(oldest) = marks.placed.pop_front()
-        {
-            commands.entity(oldest).try_despawn();
-        }
+        marks.keep(&mut commands, mark);
     }
 }
 

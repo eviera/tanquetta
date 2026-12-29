@@ -20,6 +20,14 @@ Los archivos `models/*_lod.glb` son versiones simplificadas de esos mismos model
 - Rocas y arbustos (`models/scatter.glb`, `textures/terrain/scatter_*`): `namaqualand_boulder_03`,
   `namaqualand_boulder_05`, `namaqualand_boulders_01`, `namaqualand_stones_01`, `shrub_02`.
 
+- Campo, calles y casas del pueblo (`textures/terrain/{grass,meadow,crag,street}_*`, `textures/town/house_*`): `leafy_grass`
+  (Charlotte Baglioni), `forrest_ground_01`, `brown_mud_03`, `asphalt_02`, `cobblestone_floor_04`, `mossy_rock`, `white_plaster_02`,
+  `white_plaster_rough_01`, `castle_wall_varriation`, `white_sandstone_blocks_02`, `red_brick_03`, `roof_07`, `roof_slates_03`,
+  `wood_planks_grey`, `plastered_wall_04` (Rob Tuytel), `clay_roof_tiles_03` (Amal Kumar), `weathered_planks`, `bark_willow` (Dario
+  Barresi y Dimitrios Savva) y `corrugated_iron_02` (Jenelle van Heerden y Sergej Majboroda).
+- Follaje de árboles y setos (`textures/terrain/foliage_*`): ramas dibujadas a partir de `tree_small_02` (Rico Cilliers) e
+  `island_tree_01` (Rob Tuytel y Rico Cilliers).
+
 ## Cielo
 
 - Estrellas (`data/stars.csv`): *Yale Bright Star Catalogue*, 5.ª edición, de D. Hoffleit y W. H. Warren Jr. (1991), en la
@@ -50,6 +58,9 @@ cargador están en su mayor parte sintetizados en ese script.
 
 ## Propios
 
+- Casas, calles, tapias y muebles del pueblo: los arma el juego por código (`crates/game/src/town/`). Los carteles
+  (`textures/town/signs.ktx2`) se dibujaron con [Oswald](https://fonts.google.com/specimen/Oswald), con licencia OFL, que no se incluye.
+- Árboles y setos (`models/trees.glb`): generados con `tools/blender/build_trees.py`. CC0.
 - Chumberas (`models/cactus.glb`, `textures/terrain/scatter_cactus_*`): generadas para el juego con
   `tools/blender/build_cactus.py` y `tools/textures/build_cactus.py`. CC0.
 - Imágenes e iconos de las municiones (`textures/hud/*`): hechos para el juego con `tools/blender/build_ammo_icons.py` y

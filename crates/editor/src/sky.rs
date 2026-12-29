@@ -4,7 +4,7 @@ use common::Lang;
 use eframe::egui::{
     Align2, Color32, ComboBox, FontId, Grid, Mesh, Painter, Pos2, Rect, Sense, Shape, Slider, Stroke, StrokeKind, Ui, pos2, vec2,
 };
-use map::{Moon, Sky, sky::bearing, smoothstep};
+use map::{Climate, Moon, Sky, sky::bearing, smoothstep};
 
 use crate::{
     editor::Editor,
@@ -26,10 +26,16 @@ pub fn section(editor: &mut Editor, ui: &mut Ui) {
         ui.label(lang.of(("Time", "Hora")));
         let slider = Slider::new(&mut sky.hour, 0.0..=23.75).step_by(0.25);
         let slider = slider.custom_formatter(|hour, _| clock(hour as f32)).custom_parser(|text| read_clock(text).map(f64::from));
-        ui.add(slider).on_hover_text(lang.of((
-            "Tunisian time on 14 February 1943, the day the battle of Sidi Bou Zid began. It does not advance during the game.",
-            "Hora de Túnez del 14 de febrero de 1943, el día en que empezó la batalla de Sidi Bou Zid. No avanza durante la partida.",
-        )));
+        ui.add(slider).on_hover_text(lang.of(match sky.climate {
+            Climate::Desert => (
+                "Tunisian time on 14 February 1943, the day the battle of Sidi Bou Zid began. It does not advance during the game.",
+                "Hora de Túnez del 14 de febrero de 1943, el día en que empezó la batalla de Sidi Bou Zid. No avanza durante la partida.",
+            ),
+            Climate::Countryside => (
+                "Time in Normandy on 10 June 1944, a few days after the landings. It does not advance during the game.",
+                "Hora de Normandía del 10 de junio de 1944, a los pocos días del desembarco. No avanza durante la partida.",
+            ),
+        }));
         ui.end_row();
         ui.label(lang.of(("Clouds", "Nubes")));
         ui.add(Slider::new(&mut sky.clouds, 0.0..=100.0).step_by(5.0).fixed_decimals(0).suffix(lang.of(("%", " %"))));
@@ -70,7 +76,7 @@ fn point(heading: f32, lang: Lang) -> &'static str {
 /// Qué se va a ver, en una o dos frases.
 fn summary(sky: &Sky, lang: Lang) -> String {
     let (height, heading) = bearing(sky.sun());
-    let (rise, set) = Sky::sunrise_and_sunset();
+    let (rise, set) = sky.sunrise_and_sunset();
     let light = if height > 6.0 {
         lang.of(("Day", "Día"))
     } else if height > -0.8 {
@@ -235,7 +241,7 @@ mod tests {
 
     #[test]
     fn the_summary_says_what_will_be_seen() {
-        let text = |hour: f32, clouds: f32, moon: Moon| summary(&Sky { hour, clouds, moon }, Lang::Spanish);
+        let text = |hour: f32, clouds: f32, moon: Moon| summary(&Sky { hour, clouds, moon, ..Default::default() }, Lang::Spanish);
         assert!(text(12.5, 0.0, Moon::Full).starts_with("Día, cielo despejado. Sol a 42° de altura, al sur."));
         assert!(text(20.0, 100.0, Moon::LastQuarter).contains("no está en el cielo"));
         assert!(text(0.5, 30.0, Moon::Full).starts_with("Noche, nubes dispersas. Luna a "));

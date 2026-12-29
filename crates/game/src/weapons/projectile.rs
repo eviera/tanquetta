@@ -17,6 +17,7 @@ use crate::{
     physics::Layer,
     scatter::Rock,
     tank::{Simplified, TankModel},
+    town::Masonry,
     vehicle::{
         Tank, Turret,
         turret::{GunBody, TurretBody},
@@ -74,6 +75,8 @@ impl Projectile {
 pub enum Surface {
     Sand,
     Rock,
+    /// Las paredes de un pueblo.
+    Masonry,
     Steel,
     /// Explotó en el aire.
     Air,
@@ -117,12 +120,15 @@ pub struct Contact {
 /// Lo que se ve sobre un tanque y no frena nada: las marcas de tiros anteriores y las versiones para cuando está lejos.
 type Decor = Or<(With<Mark>, With<Simplified>)>;
 
+/// De qué es un cuerpo: tanque, carcasa, roca o pared. Lo demás es suelo.
+type Matter = (Has<Tank>, Has<TankModel>, Has<Rock>, Has<Masonry>);
+
 /// Busca contra qué choca un tramo de trayectoria.
 #[derive(SystemParam)]
 pub struct Scene<'w, 's> {
     spatial: SpatialQuery<'w, 's>,
     colliders: Query<'w, 's, &'static ColliderOf>,
-    bodies: Query<'w, 's, (Has<Tank>, Has<TankModel>, Has<Rock>)>,
+    bodies: Query<'w, 's, Matter>,
     parents: Query<'w, 's, &'static ChildOf>,
     names: Query<'w, 's, &'static Name>,
     turrets: Query<'w, 's, (Has<TurretBody>, Has<GunBody>)>,
@@ -143,11 +149,13 @@ impl Scene<'_, '_> {
                 .spatial
                 .cast_ray_predicate(from, direction, length, true, &filter, &|entity| !skipped.contains(&body(entity)))?;
             let (body, collider) = (body(hit.entity), hit.entity);
-            let (tank, model, rock) = self.bodies.get(body).unwrap_or_default();
+            let (tank, model, rock, wall) = self.bodies.get(body).unwrap_or_default();
             let surface = if tank || model {
                 Surface::Steel
             } else if rock {
                 Surface::Rock
+            } else if wall {
+                Surface::Masonry
             } else {
                 Surface::Sand
             };
@@ -334,6 +342,7 @@ pub fn ricochet(velocity: Vec3, normal: Vec3, surface: Surface, chaos: Vec3) -> 
     let (limit, keeps) = match surface {
         Surface::Sand => (7.0, 0.45),
         Surface::Rock => (20.0, 0.40),
+        Surface::Masonry => (14.0, 0.35),
         Surface::Steel => (20.0, 0.60),
         Surface::Air => return None,
     };

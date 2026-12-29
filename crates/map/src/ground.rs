@@ -1,6 +1,6 @@
 use glam::{FloatExt, Vec3};
 
-use crate::{Land, Shape};
+use crate::{Land, Layout, Shape};
 
 /// Lado del terreno jugable, en metros.
 pub const SIZE: f32 = 2000.0;
@@ -12,6 +12,7 @@ pub const SAMPLES: usize = (SIZE / STEP) as usize + 1;
 pub struct Ground {
     shape: Shape,
     heights: Vec<f32>,
+    town: Option<Layout>,
 }
 
 impl Ground {
@@ -35,11 +36,17 @@ impl Ground {
                 });
             }
         });
-        Self { shape, heights }
+        let town = shape.land().town.map(Layout::new);
+        Self { shape, heights, town }
     }
 
     pub fn shape(&self) -> &Shape {
         &self.shape
+    }
+
+    /// El pueblo, si el mapa tiene uno.
+    pub fn town(&self) -> Option<&Layout> {
+        self.town.as_ref()
     }
 
     pub fn sample(&self, col: usize, row: usize) -> f32 {
