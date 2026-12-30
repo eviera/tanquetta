@@ -633,6 +633,7 @@ Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 
 - [x] ~~Minimapa y radar.~~
 - [x] ~~Escenario urbano de la Segunda Guerra.~~
+- [x] ~~En el editor, elegir con una foto dónde es un mapa nuevo: desierto, pueblo o campo verde.~~
 - [ ] Destrucción de las casas: que se agujereen y se derrumben con los tiros o al atropellarlas.
 - [ ] Escenario urbano: pueblo en las afueras de Kandahar.
 - [ ] Tanque ruso moderno (T-80).
