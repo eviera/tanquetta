@@ -380,12 +380,12 @@ yardas); se levanta el cañón hasta que la raya de la distancia queda sobre el 
 se apuntaba. Las rayas son para la M61. Una prueba las compara con la tabla de tiro.
 
 **Mira del Tiger, TZF 9c** (`Reticle::Dial` con `wide`): igual que la del Panzer II, con el disco hasta 4.000 m, de a 100, y dos aumentos: 2,5 y 5.
-Se entra con el menor y se cambia con C o R3, porque los botones de la distancia están ocupados. La ametralladora llega a 1.200 m
+Se entra con el menor y se cambia con C, R3 o la cruceta ↑ ↓. La ametralladora llega a 1.200 m
 (`coaxial_range`). El campo de 25° y 14° es el de la TZF 9d, de la misma familia. La retícula es una reconstrucción.
 
 **Mira del Abrams** (`Reticle::Laser`): se lleva el punto al blanco y se tira. El láser mide una vez por segundo, y el cañón se corre solo por
 la caída, por el movimiento del blanco y el propio, y porque la mira va en otro lado. El cuadradito avisa que el cañón ya está en su lugar.
-Tiene 10 y 3 aumentos, que se cambian con los botones de la distancia o con C y R3. La retícula es una reconstrucción `ESTIMADA`.
+Tiene 10 y 3 aumentos, que se cambian con la rueda, con Z y X, con C y R3 o con la cruceta ↑ ↓. La retícula es una reconstrucción `ESTIMADA`.
 
 **Binoculares** (`binoculars.rs`, pedido de Emi): B, o mantener LB. Son del comandante: se mira para cualquier lado y el cañón sigue apuntando a
 donde estaba. Mientras tanto no se tira. Al ponérselos **miran para donde el comandante acaba de cantar** (`Commander::pointing`, hasta 12 s
@@ -402,7 +402,7 @@ El stick derecho ignora el desvío vertical al barrer de costado, y sube y baja 
 
 **Cambiar de munición es cambiar el cargador:** tarda, y el cargador empezado se conserva. Abajo, en el centro, hay cuatro
 recuadros con imagen: las tres municiones y la MG 34. El que se recarga queda gris y se aclara de izquierda a derecha.
-Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a la MG 34 deja el cañón cargado.
+Recorrerlos con Y no toca el cargador hasta que el jugador se queda en uno 0,8 s (`SETTLE`, pedido de Emi); pasar a la MG 34 deja el cañón cargado.
 
 | Acción | Teclado y mouse | Xbox One |
 |---|---|---|
@@ -411,17 +411,18 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Disparar lo elegido | Clic izquierdo o Espacio | RT |
 | Disparar la ametralladora sin elegirla | F | RB |
 | Entrar a la mira y salir | Clic derecho o Q | LT (L2) |
-| Elegir | 1 y 2 perforantes · 3 explosiva · 4 ametralladora (en el Abrams, 3 o 4) | Tocar LB (siguiente) o cruceta ← → |
+| Elegir | 1 y 2 perforantes · 3 explosiva · 4 ametralladora (en el Abrams, 3 o 4) | Y (siguiente) |
 | Binoculares | B (poner y sacar) | Mantener LB |
 | Recargar | R | X |
-| Distancia de la mira (Panzer II, Tiger) o aumento (Abrams, binoculares) | Rueda, o Z / X | Cruceta ↑ ↓ |
+| Distancia de la mira (Panzer II, Tiger) | Rueda, o Z / X | Cruceta ← → |
+| Aumento de la mira (Tiger, Abrams) y de los binoculares | C; rueda, o Z / X, donde no hay distancia que poner | Cruceta ↑ ↓, o R3 |
 | Frenar | Tecla contraria a la marcha (S si avanza); si se mantiene, retrocede | Stick izquierdo, igual |
-| Cámara a su posición original; por la mira (Tiger y Abrams) y los binoculares, aumento | C | R3 |
+| Cámara a su posición original | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
 | Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
 | Ayuda / formas de choque / nivel gráfico | H / F3 / G | – |
 | Llamar al comandante | T | A |
-| Prender y apagar el minimapa / el radar | M / N | Mantener cruceta ↑ / ↓ (por la mira y los binoculares ponen la distancia o el aumento) |
+| Prender y apagar el minimapa / el radar | M / N | Mantener cruceta ↑ / ↓ (por la mira y los binoculares cambian el aumento) |
 | Pausa | Esc | Tocar Menú |
 
 La cámara en tercera persona **no tiene zoom**: el zoom es entrar a la mira, donde se ven solo los aparatos de puntería.

@@ -183,7 +183,7 @@ pub fn look_through(
     }
     let Ok((Tank(spec), place, velocity)) = player.single() else { return };
     let (closest, farthest) = spec.binoculars.zoom;
-    binoculars.wanted = (binoculars.wanted * STEP.powi(input.range)).clamp(closest, farthest);
+    binoculars.wanted = (binoculars.wanted * STEP.powi(input.zoom + input.wheel)).clamp(closest, farthest);
     if input.recenter {
         binoculars.wanted = spec.binoculars.next_level(binoculars.wanted);
     }
@@ -357,9 +357,9 @@ mod tests {
 
     /// Repite un pedido tantos cuadros.
     fn press(app: &mut App, input: CameraInput, frames: usize) {
-        let CameraInput { look, sight, binoculars, range, recenter, .. } = input;
+        let CameraInput { look, sight, binoculars, zoom, recenter, .. } = input;
         for _ in 0..frames {
-            app.insert_resource(CameraInput { look, sight, binoculars, range, recenter, ..default() });
+            app.insert_resource(CameraInput { look, sight, binoculars, zoom, recenter, ..default() });
             app.update();
         }
         app.insert_resource(CameraInput::default());
@@ -405,7 +405,7 @@ mod tests {
         let spec = &TankSpec::tiger().binoculars;
         press(&mut app, toggle(), 1);
         let usual = fov(&app, camera);
-        press(&mut app, CameraInput { range: 1, ..default() }, 60);
+        press(&mut app, CameraInput { zoom: 1, ..default() }, 60);
         press(&mut app, CameraInput::default(), 60);
         let zoom = app.world().resource::<Binoculars>().zoom;
         assert!((zoom - spec.zoom.1).abs() < 0.01, "{zoom}");
@@ -414,7 +414,7 @@ mod tests {
         assert!(!app.world().resource::<Binoculars>().active);
         press(&mut app, toggle(), 1);
         assert!((app.world().resource::<Binoculars>().zoom - spec.zoom.1).abs() < 0.01);
-        press(&mut app, CameraInput { range: -1, ..default() }, 60);
+        press(&mut app, CameraInput { zoom: -1, ..default() }, 60);
         assert!((app.world().resource::<Binoculars>().wanted - spec.zoom.0).abs() < 0.01);
     }
 
@@ -428,7 +428,7 @@ mod tests {
             app.world().resource::<Binoculars>().wanted
         };
         assert_eq!([(); 5].map(|()| click(&mut app)), [8.0, 12.0, 4.0, 6.0, 8.0]);
-        press(&mut app, CameraInput { range: -1, ..default() }, 1);
+        press(&mut app, CameraInput { zoom: -1, ..default() }, 1);
         assert_eq!(click(&mut app), 8.0);
         let abrams = &TankSpec::m1a2().binoculars;
         assert_eq!([4.0, 7.0, 12.0, 20.0].map(|zoom| abrams.next_level(zoom)), [7.0, 12.0, 20.0, 4.0]);

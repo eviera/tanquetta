@@ -223,9 +223,9 @@ fn the_gun_stays_on_target_while_turning() {
 fn passing_over_a_round_does_not_unload_the_gun() {
     let mut armament = Armament::usual(Model::PanzerII);
     armament.cycle(1);
-    armament.commit(0.1, false);
+    armament.commit(0.6, false);
     armament.cycle(1);
-    armament.commit(0.1, false);
+    armament.commit(0.6, false);
     armament.cycle(1);
     assert!(armament.on_coaxial());
     armament.commit(1.0, false);
@@ -365,6 +365,22 @@ fn at_the_sight(model: Model, distance: f32, round: usize, tilt: f32) -> (Range,
     assert!(sight.active);
     assert!((sight.range - distance).abs() <= 25.0 || distance > 1200.0, "estimó {} m", sight.range);
     (range, target)
+}
+
+/// En la mira del Tiger, que tiene las dos cosas, el aumento y la distancia van por separado; la rueda es de la distancia.
+#[test]
+fn zoom_and_range_have_their_own_buttons() {
+    let (mut range, _) = at_the_sight(Model::Tiger, 400.0, 0, 0.0);
+    let mut press = |input: CameraInput| {
+        range.app.insert_resource(input);
+        range.app.update();
+        let sight = range.app.world().resource::<Sight>();
+        (sight.range, sight.wide)
+    };
+    assert_eq!(press(CameraInput { zoom: 1, ..default() }), (400.0, false));
+    assert_eq!(press(CameraInput { range: 1, ..default() }), (500.0, false));
+    assert_eq!(press(CameraInput { zoom: -1, ..default() }), (500.0, true));
+    assert_eq!(press(CameraInput { wheel: -1, ..default() }), (400.0, true));
 }
 
 /// Lo que define la fase 5: con la distancia correcta se le pega a un Sherman a 800 m; con una equivocada, no.
@@ -605,12 +621,20 @@ fn the_last_key_is_always_the_machine_gun() {
     assert!(armament.on_coaxial());
 }
 
-/// Los botones de la distancia, en el Abrams, cambian el aumento: para atrás, 3; para adelante, 10.
+/// En el Abrams, los botones del aumento y la rueda lo cambian: para atrás, 3; para adelante, 10. Los de la distancia no hacen nada,
+/// porque la mide el láser.
 #[test]
-fn the_range_buttons_zoom_the_abrams_sight() {
+fn the_abrams_sight_zooms_and_ignores_the_range_buttons() {
     let (mut range, _) = at_the_sight(Model::Abrams, 800.0, 0, 0.0);
-    for (way, wide) in [(-1, true), (-1, true), (1, false)] {
-        range.app.insert_resource(CameraInput { range: way, ..default() });
+    let presses = [
+        (CameraInput { zoom: -1, ..default() }, true),
+        (CameraInput { range: 1, ..default() }, true),
+        (CameraInput { zoom: 1, ..default() }, false),
+        (CameraInput { wheel: -1, ..default() }, true),
+        (CameraInput { wheel: 1, ..default() }, false),
+    ];
+    for (input, wide) in presses {
+        range.app.insert_resource(input);
         range.app.update();
         range.app.insert_resource(CameraInput::default());
         range.run(0.1);

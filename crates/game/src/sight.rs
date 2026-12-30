@@ -258,7 +258,10 @@ pub fn look_through(
     }
     let raised = match spec.reticle {
         Reticle::Dial => {
-            sight.range = (sight.range + input.range as f32 * spec.step()).clamp(0.0, spec.reach(&armament));
+            if input.zoom != 0 && spec.wide.is_some() {
+                sight.wide = input.zoom < 0;
+            }
+            sight.range = (sight.range + (input.range + input.wheel) as f32 * spec.step()).clamp(0.0, spec.reach(&armament));
             armament.sight = Some(sight.range as f64);
             elevation(&armament, sight.range)
         }
@@ -268,9 +271,10 @@ pub fn look_through(
             0.0
         }
         Reticle::Laser => {
-            // Los mismos botones que en la otra ponen la distancia, acá cambian el aumento.
-            if input.range != 0 {
-                sight.wide = input.range < 0;
+            // La rueda, que en la de disco pone la distancia, acá cambia el aumento.
+            let zoom = input.zoom + input.wheel;
+            if zoom != 0 {
+                sight.wide = zoom < 0;
             }
             armament.sight = Some(sight.range as f64);
             elevation(&armament, sight.range)

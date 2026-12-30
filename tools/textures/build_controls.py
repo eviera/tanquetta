@@ -32,6 +32,7 @@ PAD = {
     "pad_menu": [(812, 397)],
     "pad_x": [(964, 410)],
     "pad_a": [(1057, 493)],
+    "pad_y": [(1057, 326)],
 }
 LOGO = (731.5, 274.5, 49)
 # El mouse se dibuja al cuádruple y se achica, para que el trazo quede suave.

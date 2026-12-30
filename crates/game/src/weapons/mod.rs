@@ -26,7 +26,7 @@ pub use projectile::{Impact, Projectile, Surface};
 /// de 60 cm en toda la escala.
 const CONVERGENCE: f32 = 800.0;
 /// Cuánto se espera después de recorrer las opciones antes de tocar el cargador, en segundos.
-const SETTLE: f64 = 0.35;
+const SETTLE: f64 = 0.8;
 
 pub struct WeaponsPlugin;
 

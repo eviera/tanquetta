@@ -41,8 +41,11 @@ pub struct CameraInput {
     pub binoculars: Option<Raise>,
     /// Lo mismo que `look`, a la velocidad que hace falta mirando por la mira.
     pub fine: Vec2,
-    /// Puntos que se mueve el dial de distancia, o el aumento de los binoculares.
+    /// Puntos que se mueve el dial de distancia, y el aumento: la cruceta de costado y hacia arriba y abajo.
     pub range: i32,
+    pub zoom: i32,
+    /// La rueda, Z y X: mueven la distancia en las miras que la llevan, y en lo demás, el aumento.
+    pub wheel: i32,
 }
 
 /// Pide enderezar el tanque si quedó volcado.
@@ -191,7 +194,28 @@ fn look(
     }
 }
 
-/// Botones de la mira: entrar, salir y poner la distancia.
+/// Un par de botones opuestos: un toque mueve un punto; mantenerlo, sigue.
+#[derive(Default)]
+struct Repeat(f32);
+
+impl Repeat {
+    fn ticks(&mut self, more: bool, less: bool, dt: f32) -> i32 {
+        let way = more as i32 - less as i32;
+        if way == 0 {
+            self.0 = 0.0;
+            return 0;
+        }
+        let first = self.0 == 0.0;
+        self.0 += dt.max(1e-4);
+        let again = self.0 > DIAL_WAIT + DIAL_REPEAT;
+        if again {
+            self.0 -= DIAL_REPEAT;
+        }
+        way * (first as i32 + again as i32)
+    }
+}
+
+/// Botones de la mira: entrar, salir, la distancia y el aumento.
 #[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
 fn use_sight(
     time: Res<Time>,
@@ -199,7 +223,7 @@ fn use_sight(
     buttons: Res<ButtonInput<MouseButton>>,
     scroll: Res<AccumulatedMouseScroll>,
     gamepads: Query<&Gamepad>,
-    mut held: Local<f32>,
+    mut held: Local<[Repeat; 3]>,
     mut wheel: Local<f32>,
     mut camera: ResMut<CameraInput>,
 ) {
@@ -208,52 +232,30 @@ fn use_sight(
     camera.sight =
         tapped(GamepadButton::LeftTrigger2) || buttons.just_pressed(MouseButton::Right) || keys.just_pressed(KeyCode::KeyQ);
 
-    let farther = keys.pressed(KeyCode::KeyX) || pressed(GamepadButton::DPadUp);
-    let nearer = keys.pressed(KeyCode::KeyZ) || pressed(GamepadButton::DPadDown);
-    let way = farther as i32 - nearer as i32;
-    if way == 0 {
-        *held = 0.0;
-    } else {
-        // Un toque mueve un punto; mantenerlo, sigue.
-        if *held == 0.0 {
-            camera.range += way;
-        }
-        *held += time.delta_secs().max(1e-4);
-        if *held > DIAL_WAIT + DIAL_REPEAT {
-            *held -= DIAL_REPEAT;
-            camera.range += way;
-        }
-    }
+    let dt = time.delta_secs();
+    let [zoom, range, either] = &mut *held;
+    camera.zoom = zoom.ticks(pressed(GamepadButton::DPadUp), pressed(GamepadButton::DPadDown), dt);
+    camera.range = range.ticks(pressed(GamepadButton::DPadRight), pressed(GamepadButton::DPadLeft), dt);
+    camera.wheel = either.ticks(keys.pressed(KeyCode::KeyX), keys.pressed(KeyCode::KeyZ), dt);
     *wheel += match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
     };
-    camera.range += *wheel as i32;
+    camera.wheel += *wheel as i32;
     *wheel = wheel.fract();
 }
 
-/// Segundos que hay que mantener LB para que sean los binoculares y no el cambio de munición.
-const RAISE_HOLD: f32 = 0.2;
-
-/// B los pone y los saca. En el control, LB: mientras se mantiene, se mira; un toque pasa a la munición siguiente. Va en ese botón porque
-/// deja libres los dos pulgares, para manejar y para mirar.
+/// B los pone y los saca. En el control se mira mientras se mantiene LB: ese botón deja libres los dos pulgares, para manejar y para mirar.
 fn use_binoculars(
-    time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
-    mut held: Local<f32>,
+    mut held: Local<bool>,
     mut camera: ResMut<CameraInput>,
-    mut player: Query<&mut Trigger, (With<Player>, Without<Dying>)>,
 ) {
-    let before = *held;
     let pressed = gamepads.iter().any(|gamepad| gamepad.pressed(GamepadButton::LeftTrigger));
-    *held = if pressed { before + time.delta_secs().max(1e-4) } else { 0.0 };
-    if before < RAISE_HOLD && *held >= RAISE_HOLD {
-        camera.binoculars = Some(Raise::Up);
-    } else if !pressed && before >= RAISE_HOLD {
-        camera.binoculars = Some(Raise::Down);
-    } else if !pressed && before > 0.0 {
-        player.iter_mut().for_each(|mut trigger| trigger.cycle = 1);
+    let before = std::mem::replace(&mut *held, pressed);
+    if pressed != before {
+        camera.binoculars = Some(if pressed { Raise::Up } else { Raise::Down });
     }
     if keys.just_pressed(KeyCode::KeyB) {
         camera.binoculars = Some(Raise::Toggle);
@@ -263,8 +265,8 @@ fn use_binoculars(
 /// Segundos que hay que mantener la cruceta para prender o apagar algo.
 const SWITCH_HOLD: f32 = 0.45;
 
-/// Minimapa y radar: M y N, o mantener la cruceta hacia arriba o hacia abajo. Por la mira esas dos ponen la distancia, y por
-/// los binoculares, el aumento; ahí ninguno de los dos se ve: si se la apretó mirando, no cuenta.
+/// Minimapa y radar: M y N, o mantener la cruceta hacia arriba o hacia abajo. Por la mira y por los
+/// binoculares esas dos cambian el aumento; ahí ninguno de los dos se ve: si se la apretó mirando, no cuenta.
 fn switch(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -348,10 +350,9 @@ pub fn shoot(
                 trigger.select = Some(round);
             }
         }
-        if tapped(GamepadButton::DPadRight) {
+        // Solo elige: se empieza a cargar cuando se queda en una.
+        if tapped(GamepadButton::North) {
             trigger.cycle = 1;
-        } else if tapped(GamepadButton::DPadLeft) {
-            trigger.cycle = -1;
         }
         trigger.reload |= keys.just_pressed(KeyCode::KeyR) || tapped(GamepadButton::West);
     }
@@ -431,7 +432,7 @@ mod tests {
         app.world_mut().entity_mut(tank).insert(Trigger::default());
         let mut gamepad = Gamepad::default();
         gamepad.digital_mut().press(GamepadButton::RightTrigger2);
-        gamepad.digital_mut().press(GamepadButton::DPadRight);
+        gamepad.digital_mut().press(GamepadButton::North);
         app.world_mut().spawn(gamepad);
         app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyF);
         // Un cuadro entero borraría el «recién apretado» del control simulado.
@@ -441,7 +442,7 @@ mod tests {
         assert_eq!(trigger.cycle, 1);
     }
 
-    /// Un toque de L2 pide la mira una sola vez, aunque se lo mantenga apretado, y la cruceta mueve el dial.
+    /// Un toque de L2 pide la mira una sola vez, aunque se lo mantenga apretado. La cruceta: arriba el aumento y a la derecha la distancia.
     #[test]
     fn left_trigger_and_cross_work_the_sight() {
         let (mut app, _) = setup();
@@ -451,33 +452,34 @@ mod tests {
         let gamepad = app.world_mut().spawn(gamepad).id();
         app.world_mut().run_system_cached(use_sight).unwrap();
         let input = app.world().resource::<CameraInput>();
-        assert!(input.sight && input.range == 1);
-        app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().clear();
+        assert!(input.sight && (input.zoom, input.range, input.wheel) == (1, 0, 0));
+        let mut buttons = app.world_mut().get_mut::<Gamepad>(gamepad).unwrap();
+        buttons.digital_mut().reset_all();
+        buttons.digital_mut().press(GamepadButton::DPadLeft);
         app.world_mut().run_system_cached(use_sight).unwrap();
-        assert!(!app.world().resource::<CameraInput>().sight);
+        let input = app.world().resource::<CameraInput>();
+        assert!(!input.sight && (input.zoom, input.range, input.wheel) == (0, -1, 0));
     }
 
-    /// Un toque de LB cambia la munición al soltarlo; mantenido, sube los binoculares y al soltarlo los baja.
+    /// Los binoculares se miran mientras se mantiene LB, y no tocan la munición.
     #[test]
-    fn the_left_bumper_changes_ammunition_or_raises_the_binoculars() {
+    fn the_left_bumper_holds_the_binoculars() {
         let (mut app, tank) = setup();
         app.world_mut().entity_mut(tank).insert(Trigger::default());
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)));
         let gamepad = app.world_mut().spawn(Gamepad::default()).id();
-        let mut hold = |frames: usize| {
-            app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().press(GamepadButton::LeftTrigger);
-            let mut asked = Vec::new();
-            for frame in 0..frames + 2 {
-                if frame == frames {
-                    app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().release(GamepadButton::LeftTrigger);
-                }
-                app.update();
-                asked.extend(app.world().resource::<CameraInput>().binoculars);
+        let mut asked = Vec::new();
+        for frame in 0..10 {
+            let mut buttons = app.world_mut().get_mut::<Gamepad>(gamepad).unwrap();
+            match frame {
+                2 => buttons.digital_mut().press(GamepadButton::LeftTrigger),
+                6 => buttons.digital_mut().release(GamepadButton::LeftTrigger),
+                _ => {}
             }
-            (asked, std::mem::take(&mut app.world_mut().get_mut::<Trigger>(tank).unwrap().cycle))
-        };
-        assert_eq!(hold(2), (vec![], 1));
-        assert_eq!(hold(10), (vec![Raise::Up, Raise::Down], 0));
+            app.update();
+            asked.extend(app.world().resource::<CameraInput>().binoculars.map(|raise| (frame, raise)));
+        }
+        assert_eq!(asked, [(2, Raise::Up), (6, Raise::Down)]);
+        assert_eq!(app.world().get::<Trigger>(tank).unwrap().cycle, 0);
     }
 
     /// Hay que mantener la cruceta, y cada vez cambia una sola vez. Con el teclado alcanza un toque.

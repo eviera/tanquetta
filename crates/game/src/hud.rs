@@ -44,9 +44,9 @@ Forward, reverse, turn: W A S D / left stick
 Brake: push back; hold it to reverse
 Camera and turret: mouse or arrows / right stick
 Fire the selected weapon: click or Space / RT     Reload: R / X
-Select: 1, 2, 3, 4 / LB or D-pad ← →
+Select: 1, 2, 3, 4 / Y (it starts loading when you stop on one)
 Machine gun, without selecting it: F / RB
-Gunsight: right click or Q / LT (on and off)     Range (Panzer II, Tiger) or zoom (Abrams): wheel or Z / X, D-pad ↑ ↓
+Gunsight: right click or Q / LT (on and off)     Range (Panzer II, Tiger): wheel or Z / X, D-pad ← →     Zoom (Tiger, Abrams): C, D-pad ↑ ↓
 Binoculars: B / hold LB     Zoom: wheel or Z / X, D-pad ↑ ↓     They look where the commander has just called
 White dot: where you want to aim. Circle: where the shot will land
 Camera back in place: C / press the right stick     Through the gunsight (Tiger, Abrams) or binoculars: zoom
@@ -59,9 +59,9 @@ Avanzar, retroceder, girar: W A S D / stick izquierdo
 Frenar: empujar hacia atrás; si seguís, retrocede
 Cámara y torreta: mouse o flechas / stick derecho
 Disparar lo elegido: clic o Espacio / RT     Recargar: R / X
-Elegir: 1, 2, 3, 4 / LB o cruceta ← →
+Elegir: 1, 2, 3, 4 / Y (empieza a cargar cuando te quedás en una)
 Ametralladora sin elegirla: F / RB
-Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II, Tiger) o aumento (Abrams): cruceta ↑ ↓, rueda o Z / X
+Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II, Tiger): rueda o Z / X, cruceta ← →     Aumento (Tiger, Abrams): C, cruceta ↑ ↓
 Binoculares: B / mantener LB     Aumento: rueda o Z / X, cruceta ↑ ↓     Miran para donde el comandante acaba de cantar
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho     Por la mira (Tiger, Abrams) o los binoculares: aumento

@@ -243,20 +243,21 @@ const ABOVE: f32 = 0.0;
 
 /// Lo demás que hace la cruceta.
 const CROSS: Pair = (
-    "← →  select ammunition\nhold ↑  minimap on and off\nhold ↓  radar on and off",
-    "← →  elegir munición\nmantener ↑  minimapa sí o no\nmantener ↓  radar sí o no",
+    "← →  gunsight range\nhold ↑  minimap on and off\nhold ↓  radar on and off",
+    "← →  distancia de la mira\nmantener ↑  minimapa sí o no\nmantener ↓  radar sí o no",
 );
 
 #[rustfmt::skip]
-const CALLOUTS: [Callout; 11] = [
+const CALLOUTS: [Callout; 12] = [
     callout("pad_lt", Trigger::Pad(GamepadButton::LeftTrigger2), Topic::Sight, false, 72.0, ("LT   Gunsight", "LT   Mira"), ("on and off", "entrar y salir")),
-    callout("pad_lb", Trigger::Pad(GamepadButton::LeftTrigger), Topic::Ammo, false, 194.0, ("LB   Next ammunition", "LB   Munición siguiente"), ("hold: binoculars", "mantener: binoculares")),
+    callout("pad_lb", Trigger::Pad(GamepadButton::LeftTrigger), Topic::Sight, false, 194.0, ("LB   Binoculars", "LB   Binoculares"), ("while you hold it", "mientras se mantiene")),
     callout("pad_left_stick", Trigger::LeftStick, Topic::Drive, false, 423.0, ("Drive", "Manejar"), ("forward, reverse and turn", "avanzar, retroceder y girar")),
-    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 616.0, ("↑ ↓  Range or zoom", "↑ ↓  Distancia o aumento"), CROSS),
+    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 616.0, ("↑ ↓  Zoom", "↑ ↓  Aumento"), CROSS),
     callout("pad_view", Trigger::Pad(GamepadButton::Select), Topic::Drive, false, -52.0, ("Set the tank upright", "Enderezar el tanque"), same("")),
     callout("pad_menu", Trigger::Pad(GamepadButton::Start), Topic::Game, true, -52.0, ("Pause", "Pausa"), ("hold: restart", "mantener: empezar de nuevo")),
     callout("pad_rt", Trigger::Pad(GamepadButton::RightTrigger2), Topic::Fire, true, 72.0, ("RT   Fire", "RT   Disparar"), ("whatever is selected", "lo que esté elegido")),
     callout("pad_rb", Trigger::Pad(GamepadButton::RightTrigger), Topic::Fire, true, 194.0, ("RB   Machine gun", "RB   Ametralladora"), ("without selecting it", "sin tener que elegirla")),
+    callout("pad_y", Trigger::Pad(GamepadButton::North), Topic::Ammo, true, 326.0, ("Next weapon", "Arma siguiente"), ("it loads when you stop on it", "se carga al quedarte en ella")),
     callout("pad_a", Trigger::Pad(GamepadButton::South), Topic::Map, true, 465.0, ("Commander", "Comandante"), ("ask what he sees", "preguntarle qué ve")),
     callout("pad_x", Trigger::Pad(GamepadButton::West), Topic::Ammo, true, 574.0, ("Reload", "Recargar"), same("")),
     callout("pad_right_stick", Trigger::RightStick, Topic::View, true, 650.0, ("Camera and turret", "Cámara y torreta"), ("press it: camera back in place;\ngunsight and binoculars: zoom", "apretarlo: cámara a su lugar;\nmira y binoculares: aumento")),
