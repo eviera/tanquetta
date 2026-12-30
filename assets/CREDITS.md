@@ -7,9 +7,10 @@
 | `models/panzer_ii.glb`, `textures/tanks/panzer_ii_*` | [Panzer II (Pz.Kpfw. II)](https://sketchfab.com/3d-models/panzer-ii-pzkpfw-ii-c45f980006a541ebbecb4ccdf1a8f54d) | [vmatthew](https://sketchfab.com/vmatthew) |
 | `models/sherman.glb`, `textures/tanks/sherman_{frame,turret,wheels,tracks}_*` | [M4A1E9 Sherman](https://sketchfab.com/3d-models/m4a1e9-sherman-free-b906b6c5bba14650a54b51b9299b20ae) | [Sem-Hofstede](https://sketchfab.com/Sem-Hofstede) |
 | `models/sherman_wreck.glb`, `textures/tanks/sherman_wreck_*` | [Destroyed M4A1E9 Sherman](https://sketchfab.com/3d-models/destroyed-m4a1e9-sherman-free-931f910486234ea683ce9fde5f9d008e) | [Sem-Hofstede](https://sketchfab.com/Sem-Hofstede) |
+| `models/tiger.glb`, `textures/tanks/tiger_*` | [Tiger I (PzKpfw VI Ausf. E)](https://sketchfab.com/3d-models/tiger-i-pzkpfw-vi-ausf-e-5dde7ae017584613a823784f744935fc) | [M1RON](https://sketchfab.com/M1RON) |
 | `models/m1a2.glb`, `textures/tanks/m1a2_*` | [abrams m1a2](https://sketchfab.com/3d-models/abrams-m1a2-0e98541f6f684311ac7a8abe08c9449e) | [coderslava402](https://sketchfab.com/coderslava402) |
 
-**Modificaciones:** separados en piezas móviles, llevados a escala real y repintados para Túnez 1943 (pintura del
+**Modificaciones:** separados en piezas móviles, llevados a escala real y repintados con los colores de Túnez 1943 (pintura del
 Afrika Korps, verde oliva, marcas, polvo y desgaste) con los scripts de `tools/`. Al Sherman se le plegaron los
 faldones laterales de posguerra. El Abrams conserva su pintura arena original, con polvo agregado. Los autores originales no avalan estos cambios.
 Los archivos `models/*_lod.glb` son versiones simplificadas de esos mismos modelos, con la misma licencia y autoría.
@@ -50,9 +51,9 @@ cargador están en su mayor parte sintetizados en ese script.
 | Vainas | [Brass bullet shell casing drop onto concrete](https://freesound.org/people/GrayJoy/sounds/210102/) | GrayJoy |
 | Explosión | [explosion_near](https://freesound.org/people/derplayer/sounds/587180/) | derplayer |
 | Explosión | [S20-12 Distant cannon fire](https://freesound.org/people/craigsmith/sounds/675613/) | craigsmith |
-| Motor del Panzer (un T-26 real) | [t26_moving_01](https://freesound.org/people/greatmganga/sounds/329800/) | greatmganga |
-| Orugas del Panzer | [tracked vehicle](https://freesound.org/people/cognito%20perceptu/sounds/121531/) | cognito perceptu |
-| Motor y orugas del Sherman (un M4 real) | [G15-24-M-4 Squeaky Pass By](https://freesound.org/people/craigsmith/sounds/438120/) | craigsmith |
+| Motor del Panzer y, más grave, parte del del Tiger (un T-26 real) | [t26_moving_01](https://freesound.org/people/greatmganga/sounds/329800/) | greatmganga |
+| Orugas del Panzer y del Tiger | [tracked vehicle](https://freesound.org/people/cognito%20perceptu/sounds/121531/) | cognito perceptu |
+| Motor y orugas del Sherman y, más grave, motor del Tiger (un M4 real) | [G15-24-M-4 Squeaky Pass By](https://freesound.org/people/craigsmith/sounds/438120/) | craigsmith |
 | Motor del Abrams (la turbina de un M1A1 real) | [Start-up Sound - U.S. Army M1A1 Tank - Gas Turbine Engine](https://freesound.org/people/adr1911/sounds/542582/) | adr1911 |
 | Fuego | [S30-37 Napalm bomb burning after hitting tank](https://freesound.org/people/craigsmith/sounds/674901/) | craigsmith |
 
@@ -66,7 +67,7 @@ cargador están en su mayor parte sintetizados en ese script.
 - Imágenes e iconos de las municiones (`textures/hud/*`): hechos para el juego con `tools/blender/build_ammo_icons.py` y
   `tools/textures/build_hud_icons.py`. CC0.
 - Miras (`textures/hud/sight_*`): dibujadas para el juego con `tools/textures/build_sight.py`. CC0. Fuentes en el script; la del
-  Sherman reproduce la retícula del manual TM 9-759 del ejército de Estados Unidos, de dominio público. La del Abrams es una reconstrucción.
+  Sherman reproduce la retícula del manual TM 9-759 del ejército de Estados Unidos, de dominio público. La del Abrams y las alemanas son reconstrucciones.
 - Fotos del editor para empezar un mapa (`textures/editor/*`): capturas del propio juego, recortadas.
 - Presentación (`textures/menu/*`): el fondo es una captura del propio juego, retocada con `tools/textures/build_title.py`; usa el
   modelo del Panzer II de vmatthew (CC-BY 4.0, ver arriba). El mouse lo dibuja `tools/textures/build_controls.py`. CC0.

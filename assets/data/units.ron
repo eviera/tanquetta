@@ -5,6 +5,7 @@
 //   [1] https://en.wikipedia.org/wiki/2_cm_KwK_30 y https://en.wikipedia.org/wiki/Panzer_II (dotación total)
 //   [2] https://afvdatabase.com/usa/m4sherman.html (dotación total del M4A1, producción temprana)
 //   [3] https://afvdatabase.com/usa/m1abrams.html (medidas y dotación total del M1A2)
+//   [4] https://panzerworld.com/pz-kpfw-tiger-ausf-e (medidas y dotación total del Tiger)
 //   La altura del Panzer II sale de [1], y las otras dos de [2] y [3], hasta el techo de la torreta.
 //   El reparto entre municiones es ESTIMADO, y es el mismo de assets/data/ammo.
 {
@@ -22,6 +23,22 @@
             ]),
             (weapon: ("MG 34 machine gun", "Ametralladora MG 34"), capacity: 2250, step: 150, loads: [ // [1]
                 (name: "SmK", about: ("steel-core bullet", "bala con núcleo de acero"), count: 2250),
+            ]),
+        ],
+    ),
+    Tiger: (
+        name: "Tiger I Ausf. E",
+        short: "Tiger",
+        size: (6.32, 3.71), // sin el cañón, que asoma otros 2,1 m [4]
+        height: 2.89, // [4]
+        stowage: [
+            (weapon: ("88 mm KwK 36 gun", "Cañón de 88 mm KwK 36"), capacity: 92, step: 1, loads: [ // [4]
+                (name: "88 mm Pzgr. 39", about: ("armor-piercing, capped", "perforante con capuchón"), count: 40),
+                (name: "88 mm Pzgr. 40", about: ("tungsten core", "perforante de tungsteno"), count: 6),
+                (name: "88 mm Sprgr.", about: ("high-explosive", "explosiva"), count: 46),
+            ]),
+            (weapon: ("MG 34 machine gun", "Ametralladora MG 34"), capacity: 4500, step: 150, loads: [ // [4]
+                (name: "SmK", about: ("steel-core bullet", "bala con núcleo de acero"), count: 4500),
             ]),
         ],
     ),

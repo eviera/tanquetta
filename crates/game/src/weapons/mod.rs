@@ -116,6 +116,12 @@ impl Armament {
     pub fn weapons(model: Model) -> [Weapon; 2] {
         match model {
             Model::PanzerII => [Weapon::kwk_30(), Weapon::mg_34()],
+            Model::Tiger => {
+                // La misma ametralladora que el Panzer II, con el doble de cartuchos.
+                let mut coaxial = Weapon::mg_34();
+                coaxial.rounds[0].magazines *= 2;
+                [Weapon::kwk_36(), coaxial]
+            }
             Model::Sherman => [Weapon::m3_75mm(), Weapon::m1919a4()],
             Model::Abrams => [Weapon::m256_120mm(), Weapon::m240()],
         }

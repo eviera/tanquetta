@@ -575,3 +575,37 @@ fn stick_ride_on_flat_ground_in_an_abrams() {
 fn stick_ride_on_the_real_map_in_an_abrams() {
     map_ride(TankSpec::m1a2());
 }
+
+/// El Tiger es lento para arrancar, pero pesa seis Panzer II: llega a su velocidad, sube y gira en el lugar.
+#[test]
+fn the_tiger_moves_its_57_tonnes() {
+    let mut track = Track::with(TankSpec::tiger(), 0.0);
+    let start = track.position();
+    track.drive(0.0, 1.0, 4.0);
+    let moved = (track.position() - start).with_y(0.0).length();
+    println!("giro en el lugar: rumbo {:.0}°, se corrió {moved:.2} m", track.heading());
+    assert!(track.heading() > 45.0 && moved < 0.8);
+
+    let mut track = Track::with(TankSpec::tiger(), 0.0);
+    let mut time = 0.0;
+    while track.speed() < 20.0 && time < 30.0 {
+        track.drive(1.0, 0.0, 0.1);
+        time += 0.1;
+    }
+    track.drive(1.0, 0.0, 8.0);
+    println!("Tiger: 20 km/h en {time:.1} s y {:.1} km/h de máxima", track.speed());
+    assert!((5.0..12.0).contains(&time) && (22.0..26.0).contains(&track.speed()));
+    let mut track = Track::with(TankSpec::tiger(), 25.0);
+    track.drive(1.0, 0.0, 10.0);
+    assert!(track.speed() > 3.0, "no sube 25°: {:.1} km/h", track.speed());
+}
+
+#[test]
+fn stick_ride_on_flat_ground_with_a_tiger() {
+    flat_ride(TankSpec::tiger());
+}
+
+#[test]
+fn stick_ride_over_the_real_map_with_a_tiger() {
+    map_ride(TankSpec::tiger());
+}

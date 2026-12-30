@@ -1,10 +1,11 @@
-"""Dibuja lo que se ve por las miras: la TZF 4 del Panzer II, el telescopio del Sherman y la mira principal del Abrams.
+"""Dibuja lo que se ve por las miras: la TZF 4 del Panzer II, la TZF 9c del Tiger, el telescopio del Sherman y la mira principal del Abrams.
 
     python tools/textures/build_sight.py
 
 Genera en `assets/textures/hud/`:
   sight_tube.png    el borde negro del ocular, con el campo de visión transparente
   sight_plate.png   disco giratorio de distancias: escala del cañón y de la ametralladora, en cientos de metros
+  sight_plate_long.png  el de la TZF 9c: hasta 4.000 m para el cañón y 1.200 m para la ametralladora
   sight_marks.png   triángulo principal y tres chicos a cada lado
   sight_pointer.png puntero fijo de arriba
   sight_lines.png   retícula del Sherman: una cruz y una raya cada 400 yardas
@@ -21,6 +22,9 @@ esquema y difiere hasta un 15 %.
 No hay un dibujo publicado de la TZF 4. La disposición sale de la TZF 5b, del mismo fabricante y con el mismo mecanismo:
   https://lonesentry.com/articles/ttt08/coaxial-sighting-telescope.html (informe de 1942, con esquema)
   https://panzerworld.com/german-armor-optics (nombres, y escala de la TZF 4: 0 a 1200 m para las dos armas)
+La TZF 9c lleva el mismo mecanismo y los mismos siete triángulos, y el disco marcado cada 100 m hasta 4.000 para la perforante:
+  https://id3486.securedata.net/fprado/armorsite/tiger1.htm
+La real tenía además una escala para cada munición; acá hay una sola, y el cañón sube lo que necesita la elegida.
 La separación de los triángulos es ESTIMADA: 8 milésimas, para que la fila ocupe el mismo 12 % del campo que en el dibujo de la
 TZF 5b. El informe de 1942 da menos, 1,5 grados en total.
 Si se cambian las constantes, hay que cambiarlas también en `crates/game/src/sight.rs`.
@@ -35,7 +39,7 @@ OUT = Path(__file__).resolve().parents[2] / "assets" / "textures" / "hud"
 SIDE = 2048
 INK = (12, 11, 9)
 
-# Grados que gira el disco entre 0 y 1200 m, y dónde empieza la escala de cada arma.
+# Grados que gira el disco en toda la escala del cañón, y dónde empieza la escala de cada arma.
 SWEEP = 150
 STARTS = {"Kw.K.": 0, "M.G.": 180}
 # Radio de los círculos de la escala, respecto del radio del campo.
@@ -55,7 +59,8 @@ def font(size):
     return ImageFont.load_default(size)
 
 
-def plate():
+def plate(file, longest, scales):
+    """`longest`: cientos de metros que abarca el giro completo. `scales`: hasta dónde está marcada cada escala, cada cuánto lleva número."""
     image = Image.new("RGBA", (SIDE, SIDE), INK + (0,))
     draw = ImageDraw.Draw(image)
     center, radius = SIDE / 2, SIDE / 2 * SCALE_RADIUS
@@ -70,16 +75,17 @@ def plate():
         image.alpha_composite(tile, (round(x - 150), round(y - 150)))
 
     for name, start in STARTS.items():
-        for hundreds in range(13):
-            angle = start + SWEEP * hundreds / 12
+        last, numbered = scales[name]
+        for hundreds in range(last + 1):
+            angle = start + SWEEP * hundreds / longest
             a = math.radians(angle)
             x, y = center + radius * math.sin(a), center - radius * math.cos(a)
-            r = 9
+            r = 9 if hundreds % numbered == 0 or longest == 12 else 5
             draw.ellipse((x - r, y - r, x + r, y + r), outline=INK + (255,), width=4)
-            if hundreds % 2 == 0:
+            if hundreds % numbered == 0:
                 label(str(hundreds), angle, radius - 46, 50)
-        label(name, start + SWEEP / 2 + SWEEP / 24, radius + 46, 42)
-    image.save(OUT / "sight_plate.png", optimize=True)
+        label(name, start + SWEEP / 2 + SWEEP / 24 if last == longest else start + SWEEP * last / longest / 2, radius + 46, 42)
+    image.save(OUT / file, optimize=True)
 
 
 def marks():
@@ -206,7 +212,8 @@ def pointer():
     out.save(OUT / "sight_pointer.png", optimize=True)
 
 
-plate()
+plate("sight_plate.png", 12, {"Kw.K.": (12, 2), "M.G.": (12, 2)})
+plate("sight_plate_long.png", 40, {"Kw.K.": (40, 4), "M.G.": (12, 4)})
 marks()
 lines()
 laser()

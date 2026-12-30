@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Model {
     PanzerII,
+    Tiger,
     Sherman,
     Abrams,
 }
@@ -53,7 +54,7 @@ impl Sheet {
 }
 
 impl Model {
-    pub const ALL: [Self; 3] = [Self::PanzerII, Self::Sherman, Self::Abrams];
+    pub const ALL: [Self; 4] = [Self::PanzerII, Self::Tiger, Self::Sherman, Self::Abrams];
 
     pub fn sheet(self) -> &'static Sheet {
         static SHEETS: OnceLock<BTreeMap<Model, Sheet>> = OnceLock::new();

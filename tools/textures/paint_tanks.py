@@ -329,6 +329,78 @@ def panzer_ii():
     return [body, turret, wheels, tracks, misc, sandbags]
 
 
+def tiger():
+    files = {"body": "body_02_-_Default", "turret": "turret_PT_Test_Checker", "chassis": "chassis_default"}
+
+    def surface(name, size):
+        f = str(SOURCE / f"{files[name]}_")
+        return Surface(name, f + "BaseColor.png", f + "Normal.png", f + "Roughness.png", f + "Metallic.png", size)
+
+    def paint(s, wear=1.0):
+        """El original es gris con mugre marrón. Va el arena de los demás; quedan la madera, los vidrios y lo que es oscuro."""
+        r, g, b = s.color[..., 0], s.color[..., 1], s.color[..., 2]
+        lum = s.color.mean(-1)
+        keep = np.maximum(smoothstep(0.17, 0.12, lum), smoothstep(0.07, 0.12, b - r))
+        wood = smoothstep(0.125, 0.165, r - b) * smoothstep(0.30, 0.36, lum)
+        keep = np.maximum(keep, wood)
+        grime = smoothstep(0.035, 0.115, r - b) * (1 - keep)
+        big, mid, fine = fbm(s.p, 1.2, 1), fbm(s.p, 7.0, 2), fbm(s.p, 45.0, 3)
+        sand = DAK_SAND * ((0.86 + 0.26 * big) * (0.94 + 0.12 * fine) * np.clip(lum / 0.46, 0.75, 1.12) ** 0.5)[..., None]
+        sand = mix(sand, DAK_SAND * np.array([0.66, 0.60, 0.54]), grime * 0.62)
+        painted = mix(sand, s.color, keep)
+        # Debajo del arena asoma el rojo del antióxido de fábrica, y en los filos el acero.
+        # Solo los filos: en las chapas con relieve parejo, todo contaría como borde.
+        edge = np.clip(s.edge - 0.9 * ndimage.gaussian_filter(s.edge, 14 * s.size / 2048), 0, 1)
+        chips = smoothstep(0.66, 0.92, mid + 0.55 * edge) * smoothstep(0.52, 0.60, fine + 0.22 * edge) * (1 - keep) * wear
+        painted = mix(painted, np.array([0.27, 0.165, 0.125]) * (0.8 + 0.5 * fine[..., None]), chips * 0.75)
+        bare = smoothstep(0.80, 0.92, edge * 0.9 + fine * 0.45) * chips * 0.6
+        s.color = mix(painted, STEEL, bare)
+        s.rough = np.clip(mix(np.maximum(s.rough, 0.62), 0.45, bare), 0, 1)
+        s.metal = np.maximum(s.metal * 0.3, bare * 0.8)
+        streaks = smoothstep(0.62, 0.95, value_noise(s.p * np.array([48.0, 48.0, 2.4]), 71)) * smoothstep(0.4, 0.7, mid)
+        streaks = streaks * (1 - np.abs(s.n[..., 2])) * (1 - keep)
+        s.color = mix(s.color, s.color * np.array([0.70, 0.60, 0.50]), streaks * 0.35)
+
+    def crosses(s, where, y0, z0, half):
+        black, white = cross_masks((s.p[..., 1] - y0) / half, (s.p[..., 2] - z0) / half)
+        s.decal(white * where, [0.84, 0.82, 0.76], 33)
+        s.decal(black * where, [0.07, 0.07, 0.07], 33)
+
+    def body():
+        s = surface("body", 4096)
+        x, y, z = s.p[..., 0], s.p[..., 1], s.p[..., 2]
+        # El original trae una cruz en el medio del costado: del lado derecho la tapa el tubo de las baquetas. Se borra y va una adelante.
+        old = (np.abs(x) > 1.45) & (np.abs(y - 0.10) < 0.30) & (z > 1.44) & (z < 1.82)
+        s.color[old] = np.where((np.abs(s.color[old].mean(-1) - 0.46) > 0.16)[:, None], np.array([0.50, 0.49, 0.45]), s.color[old])
+        paint(s)
+        # Cruz en el costado, delante del tubo de las baquetas y de las herramientas, y la palmera adelante, junto al visor del conductor.
+        crosses(s, (np.abs(s.n[..., 0]) > 0.7) & (np.abs(x) > 1.45), 1.75, 1.645, 0.13)
+        s.decal(palm_mask((x + 1.18) / 0.13, (z - 1.60) / 0.13) * (s.n[..., 1] > 0.7) * (y > 2.0), [0.86, 0.83, 0.74], 31)
+        s.dust(0.50)
+        s.save("tiger_body", orm_size=2048)
+
+    def turret():
+        s = surface("turret", 4096)
+        paint(s)
+        s.dust(0.40)
+        s.save("tiger_turret", orm_size=2048)
+
+    def chassis():
+        s = surface("chassis", 4096)
+        # Ruedas y eslabones comparten la imagen: los eslabones quedan en acero, salvo donde el original es del color del casco.
+        r, b = s.color[..., 0], s.color[..., 2]
+        steel = smoothstep(0.035, 0.012, r - b) * smoothstep(0.55, 0.45, s.color.mean(-1))
+        rolled = Surface.__new__(Surface)
+        rolled.__dict__ = {**s.__dict__, "color": s.color.copy(), "rough": s.rough.copy(), "metal": s.metal.copy()}
+        paint(s, wear=1.3)
+        paint_tracks(rolled, rubber=False)
+        s.color, s.rough, s.metal = (mix(getattr(s, k), getattr(rolled, k), steel) for k in ("color", "rough", "metal"))
+        s.dust(0.50)
+        s.save("tiger_chassis", orm_size=2048)
+
+    return [body, turret, chassis]
+
+
 def sherman():
     def surface(name):
         if name == "Turret":
@@ -420,7 +492,7 @@ def compress(png):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    jobs = {"panzer_ii": panzer_ii, "sherman": sherman, "sherman_wreck": sherman_wreck, "m1a2": m1a2}[MODEL]()
+    jobs = {"panzer_ii": panzer_ii, "tiger": tiger, "sherman": sherman, "sherman_wreck": sherman_wreck, "m1a2": m1a2}[MODEL]()
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(lambda job: job(), jobs))
     if "--sin-comprimir" not in sys.argv:

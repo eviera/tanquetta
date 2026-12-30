@@ -6,7 +6,7 @@ posición, normal y oclusión en espacio de tanque, que usa `tools/textures/pain
 Uso (una carpeta por modelo, con `source/` y `textures/`, tal como los baja Sketchfab):
     blender -b --factory-startup --python tools/blender/build_tanks.py -- MODELO CARPETA_MODELO CARPETA_HORNEADO [--sin-hornear]
 
-MODELO: panzer_ii | sherman | sherman_wreck | m1a2
+MODELO: panzer_ii | tiger | sherman | sherman_wreck | m1a2
 
 El del Abrams viene en glTF: en su carpeta va directamente lo que trae el .zip.
 
@@ -165,6 +165,55 @@ def panzer_ii():
     to_game = Matrix(((0, width, 0, -middle * width), (-scale, 0, 0, 0), (0, 0, scale, -ground * scale), (0, 0, 0, 1)))
     pivots = {"Turret": (-0.10, 0.02, 0.34), "Gun": (-0.60, 0.02, 0.52)}
     return assemble(final, pivots, {"Gun": "Turret"}, to_game)
+
+
+def tiger():
+    """Tiger I tardío. Original: frente a −Y, derecha a −X, en tres objetos: rodaje, torreta y casco. Casi a escala real."""
+    center_x, middle_y = 0.03, -0.12
+    # Ejes de un lado: (y, z, radio). Motriz, ocho ruedas y tensora.
+    hubs = [(-2.71, 0.78, 0.465)] + [(y, 0.47, 0.42) for y in (-2.01, -1.45, -0.91, -0.37, 0.15, 0.68, 1.24, 1.77)] + [(2.48, 0.51, 0.32)]
+    names = ["Sprocket_{}"] + [f"Wheel_{{}}{i}" for i in range(8)] + ["Idler_{}"]
+    parts = split_loose(load())
+    # Cuerpo de cada eslabón: marca por dónde pasa la oruga.
+    path = np.array([c[1:] for o, m, lo, hi, c in parts if m == "chassis" and len(o.data.vertices) == 20 and hi[0] - lo[0] > 0.7])
+    groups = collections.defaultdict(list)
+    for o, material, lo, hi, c in parts:
+        side = "R" if c[0] < center_x else "L"
+        out = abs(c[0] - center_x)
+        if material == "turret":
+            gun = c[1] < -1.30 and out < 0.80 and lo[2] > 1.90
+            key = "Gun" if gun else "Turret"
+        elif material == "body":
+            key = "Hull"
+        elif lo[2] > 1.90:
+            key = "Turret"  # eslabones de repuesto en los costados
+        elif out < 1.0:
+            key = "Hull"  # y los del frente
+        else:
+            reach = [np.hypot(c[1] - y, c[2] - z) / r for y, z, r in hubs]
+            # Las dos chapitas que guían a cada eslabón pasan entre los discos de las ruedas.
+            guide = len(o.data.vertices) == 12 and hi[0] - lo[0] < 0.0075 and hi[1] - lo[1] > 0.09
+            if guide or min(reach) > 0.9 and np.linalg.norm(path - c[1:], axis=1).min() < 0.12:
+                key = f"Track_{side}"
+            else:
+                # Las ruedas están encimadas: un bulón es de la que tiene un disco a esa distancia del centro. Las impares van adentro.
+                inner = 1.17 < out < 1.44
+                near = [i for i, d in enumerate(reach) if d < 0.9 and (d < 0.3 or i in (0, 9) or (i % 2 == 1) == inner)]
+                key = names[min(near or range(10), key=lambda i: reach[i])].format(side)
+        groups[key].append(o)
+    print("PIEZAS", {k: len(v) for k, v in sorted(groups.items())})
+
+    # Con esta escala quedan el largo con el cañón (8,45 m), el ancho (3,70 m) y las ruedas (80 cm) reales, a 1 % cada uno.
+    s = 0.955
+    ground = np.concatenate([coords(o) for o in groups["Track_L"]])[:, 2].min()
+    everything = np.concatenate([coords(o) for v in groups.values() for o in v if o.dimensions[2] < 1.6])
+    print("ESCALA", s, "medidas", (everything.max(0) - everything.min(0)) * s)
+    to_game = Matrix(((-s, 0, 0, center_x * s), (0, -s, 0, middle_y * s), (0, 0, s, -ground * s), (0, 0, 0, 1)))
+    pivots = {"Turret": (0.025, -0.12, 1.85), "Gun": (0.035, -1.25, 2.265)}
+    for side, x in (("L", 1.36), ("R", -1.30)):
+        for name, (y, z, _) in zip(names, hubs):
+            pivots[name.format(side)] = (x, y, z)
+    return assemble(groups, pivots, {"Gun": "Turret"}, to_game)
 
 
 def sherman():
@@ -398,7 +447,7 @@ def split_track(track, variants=4):
         link.matrix_world = frame(i)
 
 
-parts = {"panzer_ii": panzer_ii, "sherman": sherman, "sherman_wreck": sherman_wreck, "m1a2": m1a2}[NAME]()
+parts = {"panzer_ii": panzer_ii, "tiger": tiger, "sherman": sherman, "sherman_wreck": sherman_wreck, "m1a2": m1a2}[NAME]()
 for name, o in sorted(parts.items()):
     o.data.calc_loop_triangles()
     print("PIEZA", name, len(o.data.loop_triangles), [round(v, 2) for v in o.matrix_world.translation], [round(v, 2) for v in o.dimensions])

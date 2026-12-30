@@ -19,7 +19,7 @@
 //! `--sky hora,nubes,luna` cambia el cielo del mapa: hora de 0 a 24, nubes de 0 a 100 y la luna como en los archivos (`Full`, `None`…).
 //! `--sun rumbo,altura,exposición` pone el sol en otro lado, en grados: así se sacó la imagen de la presentación.
 //! `--menu` empieza en la presentación y `--keys cuadro:tecla,cuadro:tecla` aprieta teclas, con los nombres de Bevy.
-//! `--player modelo` le da otro tanque al jugador: `PanzerII`, `Sherman` o `Abrams`.
+//! `--player modelo` le da otro tanque al jugador: `PanzerII`, `Tiger`, `Sherman` o `Abrams`.
 //! `--truce` deja a los enemigos sin ver al jugador, para mirar algo con calma.
 //! `--interval cuadros` cambia el tiempo entre vistas y `--colliders` dibuja las formas de choque.
 
@@ -171,6 +171,7 @@ fn parse_key(text: &str) -> Option<(u32, KeyCode)> {
         KeyCode::Enter,
         KeyCode::Escape,
         KeyCode::Tab,
+        KeyCode::KeyC,
         KeyCode::ArrowUp,
         KeyCode::ArrowDown,
         KeyCode::Space,

@@ -2,8 +2,8 @@
 //!
 //! En las dos primeras la imagen está fija al cañón, así que se mueve a la velocidad de la torreta. Hay tres clases:
 //!
-//! - **De disco** (`Reticle::Dial`, la TZF 4 del Panzer II). El jugador lleva el triángulo al blanco y pone la distancia: al
-//!   aumentarla el triángulo baja y el cañón sube lo que dice la tabla de tiro.
+//! - **De disco** (`Reticle::Dial`, la TZF 4 del Panzer II y la TZF 9c del Tiger). El jugador lleva el triángulo al blanco y pone la
+//!   distancia: al aumentarla el triángulo baja y el cañón sube lo que dice la tabla de tiro. La del Tiger tiene dos aumentos.
 //! - **De rayas** (`Reticle::Lines`, el telescopio del Sherman). No hay nada que girar: la cruz es el eje del cañón y debajo hay una
 //!   raya cada 400 yardas. El jugador levanta el cañón hasta que la raya de la distancia queda sobre el blanco.
 //! - **Con láser y computadora** (`Reticle::Laser`, la del Abrams). La imagen está estabilizada: se lleva el punto al blanco y listo. El
@@ -38,8 +38,10 @@ use crate::{
 
 /// Parte del alto de la pantalla que ocupa el campo de visión.
 const FIELD: f32 = 0.95;
-/// Un punto del dial, en metros.
+/// Un punto del dial, en metros: en las escalas largas, el doble.
 const STEP: f32 = 50.0;
+/// Desde qué distancia máxima una escala es larga. El disco de la TZF 9 está marcado cada 100 metros.
+const LONG: f32 = 2000.0;
 /// Cuánto puede adelantarse el pedido del jugador a la torreta, en radianes. Así, al soltar el stick se detiene enseguida.
 const LEAD: f32 = 0.026;
 /// Campo de visión para el que están elegidas las velocidades del stick y del mouse, en grados.
@@ -68,8 +70,9 @@ pub struct Sight {
     /// Cuánto está bajado el triángulo respecto del eje del cañón, en radianes, y giro del disco, en grados.
     drop: f32,
     dial: f32,
-    /// Lo de la mira con láser: aumento menor, segundos hasta el próximo pulso, tanque al que le pegó y si el cañón ya está en su lugar.
+    /// Aumento menor, en las que tienen dos.
     pub wide: bool,
+    /// Lo de la mira con láser: segundos hasta el próximo pulso, tanque al que le pegó y si el cañón ya está en su lugar.
     pulse: f32,
     mark: Option<Entity>,
     pub ready: bool,
@@ -111,6 +114,18 @@ impl Default for Sight {
             mark: None,
             ready: false,
         }
+    }
+}
+
+impl SightSpec {
+    /// Metros que se mueve el disco con cada toque.
+    fn step(&self) -> f32 {
+        if self.reticle == Reticle::Dial && self.max_range > LONG { 2.0 * STEP } else { STEP }
+    }
+
+    /// Hasta dónde llega la escala del arma elegida.
+    fn reach(&self, armament: &Armament) -> f32 {
+        self.coaxial_range.filter(|_| armament.on_coaxial()).unwrap_or(self.max_range)
     }
 }
 
@@ -160,8 +175,9 @@ pub fn toggle(
         let target = turret.target.unwrap_or(eye.translation + eye.forward() * sight.range) - eye.translation;
         (sight.yaw, sight.pitch) = angles(target);
         sight.slope = hull_slope(place.rotation, sight.yaw);
-        (sight.pulse, sight.mark, sight.wide) = (0.0, None, false);
-        sight.range = ((target.length() / STEP).round() * STEP).clamp(STEP, spec.max_range);
+        // La de disco arranca con el aumento menor, que es para buscar; la de láser, con el mayor.
+        (sight.pulse, sight.mark, sight.wide) = (0.0, None, spec.reticle == Reticle::Dial && spec.wide.is_some());
+        sight.range = ((target.length() / spec.step()).round() * spec.step()).clamp(STEP, spec.reach(&armament));
         if spec.reticle == Reticle::Lines {
             // El cañón no se mueve: ya estaba levantado para esa distancia, y ahora lo que manda es su eje.
             sight.pitch += elevation(&armament, target.length());
@@ -231,9 +247,12 @@ pub fn look_through(
     let Some((eye, spec)) = lens(tank, &turret.between_steps(fixed.overstep_fraction()), *place) else { return };
     let ease = |rate: f32| 1.0 - (-dt * rate).exp();
 
+    if input.recenter && spec.wide.is_some() {
+        sight.wide = !sight.wide;
+    }
     let raised = match spec.reticle {
         Reticle::Dial => {
-            sight.range = (sight.range + input.range as f32 * STEP).clamp(0.0, spec.max_range);
+            sight.range = (sight.range + input.range as f32 * spec.step()).clamp(0.0, spec.reach(&armament));
             armament.sight = Some(sight.range as f64);
             elevation(&armament, sight.range)
         }
@@ -354,7 +373,9 @@ impl Plugin for SightHudPlugin {
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Glass {
     Tube,
+    /// El disco de distancias, y el de la escala larga.
     Plate,
+    LongPlate,
     Marks,
     Pointer,
     /// Retícula de rayas: abarca todo el campo.
@@ -385,6 +406,7 @@ fn spawn_reticle(mut commands: Commands, assets: Res<AssetServer>) {
         ))
         .with_children(|glass| {
             glass.spawn((Glass::Plate, image("plate"), free.clone()));
+            glass.spawn((Glass::LongPlate, image("plate_long"), free.clone()));
             glass.spawn((Glass::Marks, image("marks"), free.clone()));
             glass.spawn((Glass::Lines, image("lines"), free.clone()));
             glass.spawn((Glass::Laser, image("laser"), free.clone()));
@@ -426,7 +448,9 @@ fn draw_reticle(
     let marks = scale * (MARKS_SPAN * std::f32::consts::TAU / 6400.0).tan();
     for (part, mut node, mut turn, text) in &mut parts {
         let own = match part {
-            Glass::Plate | Glass::Marks | Glass::Pointer => spec.reticle == Reticle::Dial,
+            Glass::Plate => spec.reticle == Reticle::Dial && spec.max_range <= LONG,
+            Glass::LongPlate => spec.reticle == Reticle::Dial && spec.max_range > LONG,
+            Glass::Marks | Glass::Pointer => spec.reticle == Reticle::Dial,
             Glass::Lines => spec.reticle == Reticle::Lines,
             Glass::Laser | Glass::Digits => spec.reticle == Reticle::Laser,
             Glass::Ready => spec.reticle == Reticle::Laser && sight.ready,
@@ -435,7 +459,7 @@ fn draw_reticle(
         node.display = if own { Display::Flex } else { Display::None };
         let (middle, size) = match part {
             Glass::Tube | Glass::Lines | Glass::Laser => (center, Vec2::splat(side)),
-            Glass::Plate => {
+            Glass::Plate | Glass::LongPlate => {
                 turn.rotation = Rot2::degrees(-sight.dial);
                 (center, Vec2::splat(side))
             }
@@ -452,7 +476,14 @@ fn draw_reticle(
             Glass::Reading => {
                 if let Some(mut text) = text {
                     text.set_if_neq(Text(match spec.reticle {
-                        Reticle::Dial => format!("{}\n{:.0} m", lang.of(("Range", "Distancia")), sight.range),
+                        Reticle::Dial => {
+                            let zoom = match (spec.wide.is_some(), sight.wide) {
+                                (false, _) => "",
+                                (true, true) => lang.of(("\n2.5×", "\n2,5×")),
+                                (true, false) => "\n5×",
+                            };
+                            format!("{}\n{:.0} m{zoom}", lang.of(("Range", "Distancia")), sight.range)
+                        }
                         Reticle::Laser => {
                             let zoom = if sight.wide { 3 } else { 10 };
                             format!("{}\n{:.0} m\n{zoom}×", lang.of(("Laser range", "Distancia por láser")), sight.range)

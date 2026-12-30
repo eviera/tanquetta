@@ -377,6 +377,39 @@ def m240():
         save(f"m240_{i + 1}", drive(band(layers, 80), 1.7))
 
 
+def eighty_eight():
+    """88 mm KwK 36: entre el 75 y el 120, con un latigazo marcado, porque el proyectil sale a más del doble de la velocidad del sonido."""
+    rumble = load("fs/675613.mp3", 3.32, 4.4)
+    for i, start in enumerate([3.55, 16.33, 29.12]):
+        body = pitch(onset(load("fs/438508.mp3", start, 2.4)), 0.72)
+        slam = onset(load("bangs/" + ["cannon_02", "cannon_04", "cannon_01"][i] + ".ogg"))
+        crack = onset(load(f"{ARMS}/Mosin Nagant/M_21P.wav", [1.0, 4.98, 9.12][i], 0.8))
+        for name, tone, bite in [("gun88", 1.0, 0.72), ("gun88he", 0.93, 0.50)]:
+            layers = mix(
+                (fade(pitch(body, tone), 0.50), 1.0, 0),
+                (fade(pitch(slam, 0.60 * tone), 0.30), 0.65, 0),
+                (fade(pitch(crack, 0.62 * tone), 0.08), bite, 0),
+                (thump(100 * tone, 31, 1.2, 0.28), 1.05, 0),
+                (fade(pitch(onset(rumble), 0.76 * tone), 0.95), 0.38, 0.04),
+            )
+            save(f"{name}_{i + 1}", drive(band(layers, 26), 2.4))
+
+
+def tiger():
+    """No apareció una grabación libre de un Maybach de doce cilindros: es el M4 real más grave, con el T-26 por debajo.
+
+    La nota queda en unos 111 Hz, que en un doce cilindros son 1.100 vueltas; suena a motor grande y lento.
+    """
+    m4, t26 = load("fs/438120.mp3", 36.0, 7.6), load("fs/329800.mp3", 2.6, 6.8)
+    low, rough = pitch(m4, 0.85), pitch(t26, 0.76)
+    size = min(len(low), len(rough))
+    run = unit(low[:size]) + 0.55 * unit(band(rough[:size], 30, 900))
+    save_loop("tiger_run_1", band(run, 30, 1400))
+    save_loop("tiger_idle_1", idle(run, 0.52, 58.0, 21))
+    # Las orugas más anchas y pesadas de los cuatro: las de acero del Panzer, más graves, y el golpe de cada eslabón.
+    save_loop("tiger_tracks_1", band(pitch(load("fs/121531.mp3", 3.6, 5.6), 0.80), 260))
+
+
 def fires():
     flames = load("fs/674901.mp3", 6.0, 14.0)
     save_loop("fire_1", band(flames, 40, 3000))
@@ -386,7 +419,7 @@ def fires():
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-steps = (cannon, machine_gun, handling, impacts, track_break, explosions, engines, fires, tank_gun, browning, breech, abrams, smoothbore, m240)
+steps = (cannon, machine_gun, handling, impacts, track_break, explosions, engines, fires, tank_gun, browning, breech, abrams, smoothbore, m240, eighty_eight, tiger)
 # Con nombres después de la carpeta, hace solo esos.
 for step in [step for step in steps if not sys.argv[2:] or step.__name__ in sys.argv[2:]]:
     step()

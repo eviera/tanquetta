@@ -46,6 +46,7 @@ impl TankModel {
     fn file(self) -> &'static str {
         match (self.model, self.wreck) {
             (Model::PanzerII, _) => "panzer_ii",
+            (Model::Tiger, _) => "tiger",
             (Model::Sherman, false) => "sherman",
             (Model::Sherman, true) => "sherman_wreck",
             (Model::Abrams, _) => "m1a2",
@@ -66,6 +67,7 @@ impl TankModel {
     pub fn footprint(self) -> f32 {
         match self.model {
             Model::PanzerII => 1.4,
+            Model::Tiger => 1.9,
             Model::Sherman => 1.8,
             Model::Abrams => 2.4,
         }

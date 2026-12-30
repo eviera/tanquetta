@@ -78,9 +78,14 @@ impl Weapon {
         parse("kwk_30.ron", include_str!("../../../assets/data/ammo/kwk_30.ron"))
     }
 
-    /// Ametralladora coaxial del Panzer II.
+    /// Ametralladora coaxial del Panzer II y del Tiger.
     pub fn mg_34() -> Self {
         parse("mg_34.ron", include_str!("../../../assets/data/ammo/mg_34.ron"))
+    }
+
+    /// Cañón de 88 mm del Tiger.
+    pub fn kwk_36() -> Self {
+        parse("kwk_36.ron", include_str!("../../../assets/data/ammo/kwk_36.ron"))
     }
 
     /// Cañón de 75 mm del Sherman.

@@ -158,6 +158,10 @@ pub struct Wear {
 }
 
 impl Armor {
+    pub fn tiger() -> Self {
+        parse("tiger_e.ron", include_str!("../../../assets/data/armor/tiger_e.ron"))
+    }
+
     pub fn sherman() -> Self {
         parse("sherman_m4a1.ron", include_str!("../../../assets/data/armor/sherman_m4a1.ron"))
     }

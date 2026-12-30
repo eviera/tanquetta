@@ -38,7 +38,7 @@
         moon: Random,
     ),
     player: (
-        model: PanzerII,
+        model: Tiger,
         at: (136.3, 183.2),
         heading: 346.0,
         turret: 22.0,

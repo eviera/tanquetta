@@ -1,0 +1,64 @@
+// Cañón 8,8 cm KwK 36 L/56 del Tiger I. Unidades SI salvo donde se aclara.
+//
+// Fuentes:
+//   [1] https://en.wikipedia.org/wiki/8.8_cm_KwK_36 (masas, velocidades, explosivo, cadencia, perforación a 30° y aciertos contra un
+//       blanco de 2,5 × 2 m; cita el libro de Jentz y el manual H.Dv. 481/60)
+//   [2] https://wiki.warthunder.com/KwK36_(88_mm) (velocidad de la explosiva: es un dato de otro juego, y el mismo que se le atribuye al
+//       8,8 cm Flak)
+//   [3] https://id3486.securedata.net/fprado/armorsite/tiger1.htm (la Pzgr. 40 era rara: se llevaban pocas)
+//   Factores de forma: calculados para reproducir la perforación publicada entre 500 y 2.000 m con la ley de De Marre: los cuatro puntos
+//   de cada munición dan a menos de 2 mm. A 100 m la fuente da 132 mm para la Pzgr. 39, que no sigue la misma curva: acá da 118.
+//   El de la explosiva se toma igual al de la Pzgr. 39.
+(
+    name: "88 mm KwK 36",
+    // Máxima [1]. Es de a un tiro: en la práctica manda la recarga.
+    fire_rate: 10,
+    magazine: 1,
+    reload: 7.0, // ESTIMADO: algo más que los 6 s de la cadencia máxima
+    tracer_every: 1,
+    // milirradianes. Calculada: a 2.000 m, en el polígono, 87 de cada 100 tiros pegaban en el blanco de [1].
+    dispersion: 0.3,
+    table_range: 4000,
+    rounds: [
+        (
+            // Perforante con capuchón, ojiva postiza y una carga chica que explota adentro.
+            name: "88 mm Pzgr. 39",
+            kind: Solid,
+            mass: 10.2, // [1]
+            caliber: 0.088,
+            muzzle_velocity: 773, // [1]
+            form_factor: 0.60,
+            penetration: [(500, 110), (1000, 99), (1500, 91), (2000, 83)], // [1]
+            explosive: 0, // los 59 g de [1] explotan adentro: su efecto ya está en las esquirlas del impacto
+            tracer_range: Some(2000), // ESTIMADO
+            self_destruct: None,
+            magazines: 40, // ESTIMADO
+        ),
+        (
+            name: "88 mm Pzgr. 40",
+            kind: TungstenCore,
+            mass: 7.3, // [1]
+            caliber: 0.088,
+            muzzle_velocity: 930, // [1]
+            form_factor: 0.57,
+            penetration: [(500, 156), (1000, 138), (1500, 123), (2000, 110)], // [1]
+            explosive: 0,
+            tracer_range: Some(2000), // ESTIMADO
+            self_destruct: None,
+            magazines: 6, // ESTIMADO [3]
+        ),
+        (
+            name: "88 mm Sprgr.",
+            kind: Explosive,
+            mass: 9.0, // [1]
+            caliber: 0.088,
+            muzzle_velocity: 820, // [2]
+            form_factor: 0.60,
+            penetration: [],
+            explosive: 900, // gramos [1]
+            tracer_range: None,
+            self_destruct: None,
+            magazines: 46, // ESTIMADO: la mitad
+        ),
+    ],
+)

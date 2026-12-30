@@ -222,3 +222,22 @@ fn a_dart_keeps_its_speed() {
     let table = FiringTable::new(&round, &environment, Weapon::m256_120mm().table_range);
     assert!(table.max_range() >= 4000.0 && table.at(2000.0).unwrap().elevation.to_degrees() < 0.35);
 }
+
+/// El 88 del Tiger pierde perforación con la distancia igual que en las tablas de la época, a menos de 2 mm.
+#[test]
+fn the_88_keeps_its_published_penetration() {
+    let gun = Weapon::kwk_36();
+    let environment = Environment::default();
+    for round in gun.rounds.iter().filter(|round| !round.penetration.is_empty()) {
+        let speed = |range| fire(round, &environment, range).velocity.length();
+        let (near, thick) = round.penetration[0];
+        for &(range, published) in &round.penetration {
+            let predicted = thick * (speed(range) / speed(near)).powf(1.43);
+            println!("{} a {range} m: {predicted:.0} mm, publicados {published}", round.name);
+            assert!((predicted - published).abs() < 2.0);
+        }
+        // La mira llega a 4.000 m.
+        assert!(FiringTable::new(round, &environment, gun.table_range).max_range() >= 4000.0);
+    }
+    assert_eq!(gun.rounds.iter().map(|round| round.magazines).sum::<u32>(), 92);
+}

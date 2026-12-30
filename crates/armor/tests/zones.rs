@@ -15,10 +15,18 @@ impl Rng {
 }
 
 fn round(name: &str) -> ballistics::Round {
-    [Weapon::kwk_30(), Weapon::mg_34(), Weapon::m3_75mm(), Weapon::m1919a4(), Weapon::m256_120mm(), Weapon::m240()]
-        .iter()
-        .find_map(|weapon| weapon.round(name).cloned())
-        .expect("munición")
+    [
+        Weapon::kwk_30(),
+        Weapon::mg_34(),
+        Weapon::kwk_36(),
+        Weapon::m3_75mm(),
+        Weapon::m1919a4(),
+        Weapon::m256_120mm(),
+        Weapon::m240(),
+    ]
+    .iter()
+    .find_map(|weapon| weapon.round(name).cloned())
+    .expect("munición")
 }
 
 fn speed(name: &str, range: f64) -> f64 {
@@ -416,4 +424,42 @@ fn an_abrams_vents_its_ammunition() {
         println!("{name}: {vented} de 200 ardieron por los paneles, {exploded} explotaron");
         assert!(vented > 60 && exploded == 0);
     }
+}
+
+/// Lo que hacía temible al Tiger: el 88 destruye a un Sherman de frente y de lejos, y el 75 no puede devolvérselo.
+#[test]
+fn the_tiger_outguns_and_outlasts_a_sherman() {
+    let (tiger, sherman) = (Armor::tiger(), Armor::sherman());
+    let rate = |armor, name, target, range| {
+        let (through, shots) = duel(armor, name, target, range);
+        println!("{name} a {range} m: perfora {:.0} %, {shots} tiros", 100.0 * through);
+        (through, shots)
+    };
+    let slope = (Part::Hull, DVec3::new(0.3, 1.5, -2.3), DVec3::new(0.0, 0.7, -0.7));
+    let flank = (Part::Hull, DVec3::new(1.3, 1.4, 0.2), DVec3::X);
+    for name in ["88 mm Pzgr. 39", "88 mm Pzgr. 40"] {
+        for (target, range) in [(slope, 500.0), (slope, 1000.0), (flank, 2000.0)] {
+            let (through, shots) = rate(&sherman, name, target, range);
+            assert!(through > 0.95 && shots <= 2, "{name} a {range} m");
+        }
+    }
+    let front = (Part::Hull, DVec3::new(0.3, 1.5, -2.4), DVec3::new(0.0, 0.16, -1.0));
+    let mantlet = (Part::Gun, DVec3::new(0.4, 2.2, -1.1), DVec3::NEG_Z);
+    let side = (Part::Hull, DVec3::new(1.57, 1.5, 0.2), DVec3::X);
+    let behind = (Part::Hull, DVec3::new(0.3, 1.4, 2.9), DVec3::Z);
+    // De frente, la única del Sherman que puede es la M72, y tiene que estar encima: a menos de unos 200 m.
+    for (name, range) in [("M61", 100.0), ("M72", 500.0), ("M48", 100.0), ("Pzgr. 40", 100.0)] {
+        for target in [front, mantlet] {
+            let (through, shots) = rate(&tiger, name, target, range);
+            assert!(through < 0.02 && shots > 15, "{name}: {:?}, {shots} tiros", target.1);
+        }
+    }
+    // De costado y de atrás el 75 sí puede, pero solo de cerca. El Panzer II, nunca.
+    for target in [side, behind] {
+        assert!(rate(&tiger, "M72", target, 100.0).0 > 0.5 && rate(&tiger, "M61", target, 1000.0).0 < 0.05);
+        assert_eq!(rate(&tiger, "Pzgr. 40", target, 100.0).0, 0.0);
+    }
+    // Entre dos Tiger, de frente, a 1.000 m todavía se perforan; y contra el Abrams el 88 no puede de frente.
+    assert!(rate(&tiger, "88 mm Pzgr. 39", front, 500.0).0 > 0.5);
+    assert_eq!(rate(&Armor::m1a2(), "88 mm Pzgr. 40", CHEEK, 500.0).0, 0.0);
 }

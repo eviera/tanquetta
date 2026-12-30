@@ -617,3 +617,45 @@ fn the_range_buttons_zoom_the_abrams_sight() {
         assert_eq!(range.app.world().resource::<Sight>().wide, wide);
     }
 }
+
+/// La mira del Tiger: la misma idea que la del Panzer II, con el disco cada 100 m y hasta mucho más lejos.
+#[test]
+fn the_tiger_hits_with_the_right_range() {
+    for (round, name) in ["88 mm Pzgr. 39", "88 mm Pzgr. 40", "88 mm Sprgr.", "MG 34"].into_iter().enumerate() {
+        for distance in [100.0, 800.0, 1900.0] {
+            if round == 3 && distance > 1200.0 {
+                continue;
+            }
+            let (mut range, target) = at_the_sight(Model::Tiger, distance, round, 0.0);
+            range.run(3.0);
+            let mut miss = range.shoot().point - target;
+            println!("{name} a {distance} m: {:+.2} m de costado y {:+.2} m de alto", miss.x, miss.y);
+            // La mira está a la izquierda del cañón, y la ametralladora, a la derecha: los tiros van paralelos. El resto es dispersión.
+            miss.x -= if round == 3 { 1.0 } else { 0.54 };
+            assert!(miss.xy().length() < 0.3 + distance * 0.0010, "{name} a {distance} m: {miss}");
+        }
+    }
+}
+
+/// Con el mismo botón que afuera acomoda la cámara se cambia el aumento, y los de la distancia mueven el disco de a 100 m.
+#[test]
+fn the_tiger_sight_has_two_zooms_and_a_long_scale() {
+    let (mut range, _) = at_the_sight(Model::Tiger, 800.0, 0, 0.0);
+    let mut press = |input: CameraInput| {
+        range.app.insert_resource(input);
+        range.app.update();
+        range.app.insert_resource(CameraInput::default());
+        range.run(0.1);
+        let sight = range.app.world().resource::<Sight>();
+        (sight.wide, sight.range)
+    };
+    assert_eq!(press(CameraInput { recenter: true, ..default() }), (false, 800.0));
+    assert_eq!(press(CameraInput { recenter: true, ..default() }), (true, 800.0));
+    assert_eq!(press(CameraInput { range: 2, ..default() }), (true, 1000.0));
+    assert_eq!(press(CameraInput { range: 90, ..default() }), (true, 4000.0));
+    // Con la ametralladora elegida, la escala termina antes.
+    let (mut range, _) = at_the_sight(Model::Tiger, 800.0, 3, 0.0);
+    range.app.insert_resource(CameraInput { range: 90, ..default() });
+    range.app.update();
+    assert_eq!(range.app.world().resource::<Sight>().range, 1200.0);
+}

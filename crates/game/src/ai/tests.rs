@@ -96,6 +96,7 @@ impl Field {
         self.app.world_mut().flush();
         let armor = match model {
             Model::PanzerII => Armor::panzer_ii(),
+            Model::Tiger => Armor::tiger(),
             Model::Sherman => Armor::sherman(),
             Model::Abrams => Armor::m1a2(),
         };

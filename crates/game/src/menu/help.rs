@@ -254,7 +254,7 @@ const CALLOUTS: [Callout; 10] = [
     callout("pad_rt", Trigger::Pad(GamepadButton::RightTrigger2), Topic::Fire, true, 72.0, ("RT   Fire", "RT   Disparar"), ("whatever is selected", "lo que esté elegido")),
     callout("pad_rb", Trigger::Pad(GamepadButton::RightTrigger), Topic::Fire, true, 194.0, ("RB   Machine gun", "RB   Ametralladora"), ("without selecting it", "sin tener que elegirla")),
     callout("pad_x", Trigger::Pad(GamepadButton::West), Topic::Ammo, true, 560.0, ("Reload", "Recargar"), same("")),
-    callout("pad_right_stick", Trigger::RightStick, Topic::View, true, 650.0, ("Camera and turret", "Cámara y torreta"), ("press it: camera back in place", "apretarlo: cámara a su lugar")),
+    callout("pad_right_stick", Trigger::RightStick, Topic::View, true, 650.0, ("Camera and turret", "Cámara y torreta"), ("press it: camera back in place,\nor zoom through the gunsight", "apretarlo: cámara a su lugar,\no aumento por la mira")),
 ];
 
 /// Ancho del diseño: lo que entra en la pantalla más angosta.

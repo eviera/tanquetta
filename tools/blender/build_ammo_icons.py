@@ -7,7 +7,7 @@ Genera `assets/textures/hud/*.png` con fondo transparente. Las medidas de vainas
 explosiva (https://forum.warthunder.com/t/german-ww2-spaag-flaks-20-50mm-and-their-ammunition/833); punta negra para la SmK con
 trazadora (https://en.wikipedia.org/wiki/K_bullet). Las del Sherman: 75 × 350 mm R y 7,62 × 63 mm; negras las perforantes y verde
 oliva con ojiva de espoleta la explosiva, que eran los colores del ejército de Estados Unidos en 1943. La M61 lleva capuchón y ojiva
-postiza; la M72 es maciza. Las del Abrams: 120 × 570 mm, con vaina que se quema y culote de acero; la flecha asoma de su casquillo y la
+postiza; la M72 es maciza. Las del Tiger: 88 × 571 mm R, con los mismos colores que las otras alemanas. Las del Abrams: 120 × 570 mm, con vaina que se quema y culote de acero; la flecha asoma de su casquillo y la
 M830A1 termina en una punta fina. La forma exacta de los proyectiles es ESTIMADA.
 
 Con nombres después de `--` dibuja solo esos: ... -- m829a1 m830a1 m240
@@ -166,6 +166,42 @@ def shell_round():
     gun_round(nose, OLIVE)
 
 
+def eighty_eight(nose, paint):
+    """Vaina de 88 × 571 mm R, con cuello, y la parte del proyectil que es igual en las tres."""
+    lathe([(0, 53), (1, 55.9), (5, 55.9), (6, 51.6), (10, 51.6), (462, 47.0), (505, 45.6), (571, 45.2), (571, 44.0)], BRASS)
+    lathe([(570, 43.6), (574, 43.6)], paint)
+    for at in (574, 594):
+        lathe([(at, 45.3), (at + 14, 45.3)], COPPER)
+    lathe([(588, 43.7), (594, 43.7)], paint)
+    lathe([(608, 43.7), (690, 43.7)], paint)
+    nose()
+
+
+def capped_88():
+    def nose():
+        lathe([(690, 43.7), (716, 43.7), (717, 44.0), (738, 42.2)], BLACK)
+        lathe([(738, 42.2)] + ogive(740, 890, 41.2, 2.5), BLACK)
+
+    eighty_eight(nose, BLACK)
+
+
+def tungsten_88():
+    def nose():
+        point = ogive(700, 868, 43.7, 1.5)
+        lathe([(690, 43.7)] + point[:10], BLACK)
+        lathe(point[9:], PALE)
+
+    eighty_eight(nose, BLACK)
+
+
+def shell_88():
+    def nose():
+        lathe([(690, 43.7), (772, 43.7)] + ogive(774, 925, 43.7, 20.0)[:-3], YELLOW)
+        lathe([(896, 28.0), (900, 28.6), (906, 28.0), (940, 15.0), (948, 12.0), (950, 9.0)], STEEL)
+
+    eighty_eight(nose, YELLOW)
+
+
 def cloth_belt():
     """Cinta de tela de la Browning, con cartuchos de 7,62 × 63 mm."""
     pitch = 15.2
@@ -314,6 +350,9 @@ render("m61.png", scaled(capped_round, 0.33), 0.33 * 327, 222, 8)
 render("m72.png", scaled(shot_round, 0.33), 0.33 * 327, 222, 8)
 render("m48.png", scaled(shell_round, 0.33), 0.33 * 327, 222, 8)
 render("m1919a4.png", cloth_belt, 42.4, 236, 90)
+render("88_pzgr_39.png", scaled(capped_88, 0.222), 0.222 * 475, 222, 8)
+render("88_pzgr_40.png", scaled(tungsten_88, 0.222), 0.222 * 475, 222, 8)
+render("88_sprgr.png", scaled(shell_88, 0.222), 0.222 * 475, 222, 8)
 render("m829a1.png", scaled(dart_round, 0.215), 0.215 * 487, 222, 8)
 render("m830a1.png", scaled(spiked_round, 0.215), 0.215 * 487, 222, 8)
 render("m240.png", linked_belt, 35.5, 236, 90)

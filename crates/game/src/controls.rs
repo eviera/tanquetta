@@ -25,6 +25,7 @@ pub struct Player;
 pub struct CameraInput {
     /// Giro (positivo a la izquierda) y elevación (positivo hacia abajo), en radianes.
     pub look: Vec2,
+    /// Afuera, devuelve la cámara a su lugar; por la mira, cambia el aumento.
     pub recenter: bool,
     /// Entra o sale de la mira.
     pub sight: bool,

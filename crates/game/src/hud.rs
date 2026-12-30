@@ -46,9 +46,9 @@ Camera and turret: mouse or arrows / right stick
 Fire the selected weapon: click or Space / RT     Reload: R / X
 Select: 1, 2, 3, 4 / LB or D-pad ← →
 Machine gun, without selecting it: F / RB
-Gunsight: right click or Q / LT (on and off)     Range (Panzer II) or zoom (Abrams): wheel or Z / X, D-pad ↑ ↓
+Gunsight: right click or Q / LT (on and off)     Range (Panzer II, Tiger) or zoom (Abrams): wheel or Z / X, D-pad ↑ ↓
 White dot: where you want to aim. Circle: where the shot will land
-Camera back in place: C / press the right stick
+Camera back in place: C / press the right stick     Through the gunsight (Tiger, Abrams): zoom
 Set upright if you roll over: Backspace / View button     Restart: F5 / hold Menu
 Minimap: M / hold D-pad ↑     Radar: N / hold D-pad ↓     (on and off; not through the gunsight)
 Pause: Esc / tap Menu     Graphics level: G     Show collision shapes: F3",
@@ -59,20 +59,23 @@ Cámara y torreta: mouse o flechas / stick derecho
 Disparar lo elegido: clic o Espacio / RT     Recargar: R / X
 Elegir: 1, 2, 3, 4 / LB o cruceta ← →
 Ametralladora sin elegirla: F / RB
-Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II) o aumento (Abrams): cruceta ↑ ↓, rueda o Z / X
+Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II, Tiger) o aumento (Abrams): cruceta ↑ ↓, rueda o Z / X
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
-Cámara a su lugar: C / apretar stick derecho
+Cámara a su lugar: C / apretar stick derecho     Por la mira (Tiger, Abrams): aumento
 Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
 Minimapa: M / mantener cruceta ↑     Radar: N / mantener cruceta ↓     (prender y apagar; no por la mira)
 Pausa: Esc / tocar Menú     Nivel gráfico: G     Ver las formas de choque: F3",
 );
 
 /// Munición, su imagen y el icono de lo que hace. En la última opción de un tanque, que es la ametralladora, va el nombre del arma.
-const PICTURES: [(&str, &str, Option<&str>); 11] = [
+const PICTURES: [(&str, &str, Option<&str>); 14] = [
     ("Pzgr. 39", "pzgr_39", Some("piercing")),
     ("Pzgr. 40", "pzgr_40", Some("tungsten")),
     ("Sprgr. 39", "sprgr_39", Some("explosive")),
     ("MG 34", "mg_34", None),
+    ("88 mm Pzgr. 39", "88_pzgr_39", Some("piercing")),
+    ("88 mm Pzgr. 40", "88_pzgr_40", Some("tungsten")),
+    ("88 mm Sprgr.", "88_sprgr", Some("explosive")),
     ("M61", "m61", Some("piercing")),
     ("M72", "m72", Some("piercing")),
     ("M48", "m48", Some("explosive")),
@@ -82,9 +85,10 @@ const PICTURES: [(&str, &str, Option<&str>); 11] = [
     ("M240", "m240", None),
 ];
 
-/// Nombre que entra en el recuadro junto a la cantidad: el de la ametralladora del Sherman va sin la variante.
+/// Nombre que entra en el recuadro junto a la cantidad: el de la ametralladora del Sherman va sin la variante, y los del Tiger, sin el
+/// calibre.
 fn short(name: &str) -> &str {
-    name.strip_suffix("A4").unwrap_or(name)
+    name.strip_suffix("A4").or(name.strip_prefix("88 mm ")).unwrap_or(name)
 }
 
 /// Lo que dice cada recuadro de un tanque.

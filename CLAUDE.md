@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 y el pueblo (fase 11) aprobados por Emi; falta que apruebe a los enemigos que disparan y el pueblo agrandado, con carreteras.** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8 y el pueblo (fase 11) aprobados por Emi; falta que apruebe a los enemigos que disparan, el pueblo agrandado, con carreteras, y el Tiger.** Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -46,7 +46,8 @@ Pedido explícitamente:
 - Sonido realista: motor y orugas de todos los tanques, y disparos distintos según arma y munición.
 
 **Después de la demo, pedido por Emi:** el jugador puede manejar cualquier tanque y los enemigos pueden ser cualquiera; se elige en el
-editor. Hay tres: Panzer II, Sherman y Abrams M1A2 (pedido de Emi). `maps/sidi-bou-zid-sherman.ron` y `sidi-bou-zid-abrams.ron` son para
+editor. Hay cuatro: Panzer II, Tiger, Sherman y Abrams M1A2 (los dos últimos agregados, Abrams y Tiger, a pedido de Emi). **La partida
+inicial (`maps/sidi-bou-zid.ron`) se juega con el Tiger**; las pruebas y `demo.ron` siguen con el Panzer II. `maps/sidi-bou-zid-sherman.ron` y `sidi-bou-zid-abrams.ron` son para
 probarlos. **Los enemigos disparan si descubren al jugador**, con cinco niveles de tripulación, y uno que no pelea, que se eligen en el editor (sección 9).
 
 Fuera de alcance: multijugador, progresión, aviación, menús elaborados. La infantería quedó anotada para después (sección 10).
@@ -122,7 +123,7 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
     # --menu empieza en la presentación (sin esto, directo al mapa) y --keys 300:ArrowDown,330:Enter aprieta teclas en esos cuadros
     # --truce deja a los enemigos sin ver al jugador
-    # --lang en o es elige el idioma; --player Sherman (PanzerII o Abrams) cambia el tanque del jugador
+    # --lang en o es elige el idioma; --player Sherman (PanzerII, Tiger o Abrams) cambia el tanque del jugador
     # --sky hora,nubes,luna cambia el cielo del mapa (--sky 21.5,30,Full); --sun rumbo,altura,exposición mueve solo el sol
     # --record archivo guarda lo que saldría por los parlantes (f32 estéreo), para buscar chasquidos sin escuchar
     # RUST_LOG=warn,tanquetta=debug lista cada sonido con su distancia, volumen y retardo
@@ -169,6 +170,29 @@ modelo las tiene. Son **dos placas**, no una de 34,5 mm: tratarlas por separado 
 - La tabla de origen asigna trazadora a otras variantes de 148 g y no a la «Pzgr. 39». En el juego lleva
   trazadora para que el tiro se vea.
 - Dotación propuesta: 9 cargadores de Pzgr. 39, 3 de Pzgr. 40 y 6 de Sprgr. `ESTIMADO`
+
+### Tiger I Ausf. E, producción tardía
+
+57 t · 8,45 × 3,70 × 2,89 m con el cañón · HL 230 de 700 CV, que no debía pasar de 2.600 rpm · 38 km/h en ruta y 24 `ESTIMADOS` en arena ·
+5 tripulantes · torreta hidráulica, 19°/s · cañón de −8° a +15° · **gira en el lugar** · ocho ejes por lado, con las ruedas encimadas.
+
+Emi pidió «la versión mejorcita»: el cañón y el blindaje son iguales en todos, pero el tardío tiene más motor, torreta tres veces más rápida
+y mira de dos aumentos. En Sidi Bou Zid pelearon Tiger de los primeros (batallón 501): es una licencia.
+
+Blindaje (mm): frente del casco 100, torreta 100, mantelete 120 (de 70 a 145), costado 80 arriba y 60 detrás de las ruedas, atrás 80, techo 25 y
+el de la torreta 40. Casi todo vertical.
+
+**Cañón KwK 36 L/56 de 88 mm** (`ammo/kwk_36.ron`), 92 proyectiles, de a uno: recarga de 7 s `ESTIMADA`. MG 34 coaxial. La de proa no está.
+
+| Munición | Tipo | Masa | V₀ | Perforación a 30°, 500 / 2.000 m | Dotación `ESTIMADA` |
+|---|---|---|---|---|---|
+| 88 mm Pzgr. 39 | Perforante con capuchón | 10,2 kg | 773 m/s | 110 / 83 mm | 40 |
+| 88 mm Pzgr. 40 | Núcleo de tungsteno | 7,3 kg | 930 m/s | 156 / 110 mm | 6 |
+| 88 mm Sprgr. | Explosiva, 900 g | 9 kg | 820 m/s | – | 46 |
+
+- Destruye a un Sherman de un tiro, de frente a 1.000 m y de costado a 2.000 m. A él, de frente, solo le entra la M72 a menos de unos 200 m;
+  de costado y de atrás, el 75 mm de cerca. El Panzer II, nunca. Al Abrams no lo perfora de frente.
+- Lo que no perfora casi no lo gasta (`wear`), como al Abrams.
 
 ### Sherman M4A1, producción temprana (enemigo)
 
@@ -355,9 +379,13 @@ agrega un nivel extra opcional que no sea el predeterminado.
 yardas); se levanta el cañón hasta que la raya de la distancia queda sobre el blanco. Al entrar, el cañón ya viene levantado para lo que
 se apuntaba. Las rayas son para la M61. Una prueba las compara con la tabla de tiro.
 
+**Mira del Tiger, TZF 9c** (`Reticle::Dial` con `wide`): igual que la del Panzer II, con el disco hasta 4.000 m, de a 100, y dos aumentos: 2,5 y 5.
+Se entra con el menor y se cambia con C o R3, porque los botones de la distancia están ocupados. La ametralladora llega a 1.200 m
+(`coaxial_range`). El campo de 25° y 14° es el de la TZF 9d, de la misma familia. La retícula es una reconstrucción.
+
 **Mira del Abrams** (`Reticle::Laser`): se lleva el punto al blanco y se tira. El láser mide una vez por segundo, y el cañón se corre solo por
 la caída, por el movimiento del blanco y el propio, y porque la mira va en otro lado. El cuadradito avisa que el cañón ya está en su lugar.
-Tiene 10 y 3 aumentos, que se cambian con los botones de la distancia. La retícula es una reconstrucción `ESTIMADA`.
+Tiene 10 y 3 aumentos, que se cambian con los botones de la distancia o con C y R3. La retícula es una reconstrucción `ESTIMADA`.
 
 **Torreta fija al doblar:** aunque el casco gire, sigue apuntando al mismo lugar. Es una ayuda de juego pedida por Emi, no
 histórica (`holds_aim` en la ficha). Para llegar a un blanco nuevo sí gira a su velocidad real.
@@ -380,7 +408,7 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Recargar | R | X |
 | Distancia de la mira (Panzer II) o aumento (Abrams) | Rueda, o Z / X | Cruceta ↑ ↓ |
 | Frenar | Tecla contraria a la marcha (S si avanza); si se mantiene, retrocede | Stick izquierdo, igual |
-| Cámara a su posición original | C | R3 |
+| Cámara a su posición original; por la mira, aumento (Tiger y Abrams) | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
 | Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
 | Ayuda / formas de choque / nivel gráfico | H / F3 / G | – |
@@ -552,7 +580,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 `map::Model` es la clave: al sumar uno, el compilador señala cada `match` por completar (ficha, blindaje, armas, modelo 3D y sonidos del motor).
 Además hacen falta sus datos en `tanks/`, `armor/`, `ammo/` y `units.ron`, sus imágenes de munición (`PICTURES` en `hud.rs`) y
 sus sonidos de disparo (`REPORTS` en `audio/mod.rs`); las pruebas avisan si falta alguno. Las municiones se identifican por el nombre. El que no tiene
-carcasa propia, como el Panzer II, usa su mismo modelo quemado y con la torreta corrida. Los fogonazos, explosiones y marcas crecen
+carcasa propia, como el Panzer II o el Tiger, usa su mismo modelo quemado y con la torreta corrida. Los fogonazos, explosiones y marcas crecen
 con el calibre y el explosivo.
 
 ### Assets
@@ -561,6 +589,7 @@ Los tanques salen de modelos CC-BY de Sketchfab, separados en piezas y repintado
 suelos son CC0 de Poly Haven; las chumberas las generan nuestros scripts. Los sonidos, CC0 o CC-BY. No usar modelos extraídos de otros juegos, aunque digan CC-BY.
 Marcas: cruz alemana y palmera del DAK **sin la esvástica**; estrella estadounidense en los Sherman.
 
+- **Tiger:** el original ya es el tardío. Va pintado de arena como el Panzer II, con cruz y palmera. Sin carcasa propia.
 - **Abrams:** M1A2, con su pintura arena original. No tiene carcasa propia. `build_tanks.py` acepta también descargas en glTF.
 - **Panzer II:** Ausf. C, con escotilla partida, sin cúpula y con las chapas frontales agregadas.
 - **Sherman:** es un M4A1E9, de casco fundido como el M4A1. Se le plegaron los faldones de posguerra. Hay una carcasa
@@ -634,6 +663,7 @@ Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 - [x] ~~Minimapa y radar.~~
 - [x] ~~Escenario urbano de la Segunda Guerra.~~
 - [x] ~~En el editor, elegir con una foto dónde es un mapa nuevo: desierto, pueblo o campo verde.~~
+- [x] ~~Otro tanque alemán de la Segunda Guerra: el Tiger.~~
 - [ ] Destrucción de las casas: que se agujereen y se derrumben con los tiros o al atropellarlas.
 - [ ] Escenario urbano: pueblo en las afueras de Kandahar.
 - [ ] Tanque ruso moderno (T-80).
@@ -675,6 +705,8 @@ Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 - Miras alemanas (TM-E 30-451, 1945): <https://lonesentry.com/blog/german-tank-and-armored-car-sights.html>
 - Retícula: <https://panzerworld.com/german-armor-optics> y, sobre la TZF 5b,
   <https://lonesentry.com/articles/ttt08/coaxial-sighting-telescope.html>
+- Tiger I: <https://panzerworld.com/pz-kpfw-tiger-ausf-e>, <https://id3486.securedata.net/fprado/armorsite/tiger1.htm>,
+  <https://en.wikipedia.org/wiki/Tiger_I> y <https://en.wikipedia.org/wiki/8.8_cm_KwK_36>
 - Sherman M4A1: <https://afvdatabase.com/usa/m4sherman.html>
 - Abrams M1A2: <https://afvdatabase.com/usa/m1abrams.html> y <https://www.globalsecurity.org/military/systems/ground/m1-specs.htm>
 - Munición de 120 mm: <https://en.wikipedia.org/wiki/M829>,

@@ -144,15 +144,17 @@ pub struct SightSpec {
     /// Campo del aumento menor, si tiene dos.
     #[serde(default)]
     pub wide: Option<f32>,
-    /// Hasta dónde llega la escala, en metros.
+    /// Hasta dónde llega la escala, en metros, y la de la ametralladora, si es más corta.
     pub max_range: f32,
+    #[serde(default)]
+    pub coaxial_range: Option<f32>,
     pub reticle: Reticle,
 }
 
 /// Cómo se le da la distancia a una mira.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reticle {
-    /// Se pone en un disco, que baja la marca con la que se apunta. Alemana, TZF 4.
+    /// Se pone en un disco, que baja la marca con la que se apunta. Alemanas, TZF 4 y TZF 9c.
     Dial,
     /// La retícula está fija y tiene una raya para cada distancia: se levanta el cañón hasta que la raya queda sobre el blanco.
     /// Estadounidense, M55 y M70F.
@@ -197,6 +199,7 @@ impl TankSpec {
     pub fn of(model: Model) -> Self {
         match model {
             Model::PanzerII => Self::panzer_ii(),
+            Model::Tiger => Self::tiger(),
             Model::Sherman => Self::sherman(),
             Model::Abrams => Self::m1a2(),
         }
@@ -204,6 +207,10 @@ impl TankSpec {
 
     pub fn panzer_ii() -> Self {
         parse("panzer_ii_c.ron", include_str!("../../../../assets/data/tanks/panzer_ii_c.ron"))
+    }
+
+    pub fn tiger() -> Self {
+        parse("tiger_e.ron", include_str!("../../../../assets/data/tanks/tiger_e.ron"))
     }
 
     pub fn sherman() -> Self {

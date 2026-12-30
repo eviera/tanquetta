@@ -23,10 +23,14 @@ def triangles(mesh):
 
 # Se pueden pedir solo algunos: ... -- m1a2
 asked = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-for name in asked or ("panzer_ii", "sherman", "sherman_wreck", "m1a2"):
+for name in asked or ("panzer_ii", "tiger", "sherman", "sherman_wreck", "m1a2"):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=f"{REPO}/assets/models/{name}.glb")
     meshes = sorted({o.data for o in bpy.data.objects if o.type == "MESH"}, key=lambda mesh: mesh.name)
+    # A veces Blender repite un material al leer el archivo («tiger_chassis.001»), y el juego los busca por el nombre.
+    for mesh in meshes:
+        for i, material in enumerate(mesh.materials):
+            mesh.materials[i] = bpy.data.materials[material.name.split(".")[0]]
     names = [mesh.name for mesh in meshes]
     totals = [0] * (len(LEVELS) + 1)
     made = []

@@ -62,6 +62,7 @@ impl Damage {
 fn armor_of(model: Model) -> Armor {
     match model {
         Model::PanzerII => Armor::panzer_ii(),
+        Model::Tiger => Armor::tiger(),
         Model::Sherman => Armor::sherman(),
         Model::Abrams => Armor::m1a2(),
     }

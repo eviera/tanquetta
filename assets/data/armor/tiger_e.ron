@@ -1,0 +1,65 @@
+// Blindaje e interior del Tiger I Ausf. E, producción tardía. Mismas unidades y ejes que sherman_m4a1.ron.
+//
+// Fuentes:
+//   [1] https://id3486.securedata.net/fprado/armorsite/tiger1.htm (espesores y ángulos de cada placa; cita «Germany's Tiger Tanks»,
+//       de T. Jentz)
+//   [2] https://panzerworld.com/pz-kpfw-tiger-ausf-e (techo del casco, piso, mantelete, tripulación; cita «Panzer Tracts No. 6»)
+//   [3] https://en.wikipedia.org/wiki/Tiger_I (disposición general)
+//   Las posiciones y medidas de las piezas internas, su resistencia y su peso en la integridad son ESTIMADOS.
+(
+    plates: [
+        // Casi todo es vertical: lo que detiene los tiros es el espesor.
+        (name: "frente superior", part: Hull, face: Front, y: (1.25, 9), layers: [100]), // [1]
+        // El tramo casi acostado que une las dos chapas del frente [1].
+        (name: "frente superior", part: Hull, face: Top, y: (0, 1.45), z: (-9, -2.35), layers: [60]),
+        (name: "frente inferior", part: Hull, face: Front, layers: [100]), // [1]
+        (name: "costado superior", part: Hull, face: Side, y: (1.15, 9), layers: [80]), // [1]
+        (name: "costado inferior", part: Hull, face: Side, layers: [60]), // [1]: detrás de las ruedas
+        (name: "parte trasera", part: Hull, face: Rear, layers: [80]), // [1]
+        (name: "techo del casco", part: Hull, face: Top, layers: [25]), // [2]
+        (name: "piso", part: Hull, face: Bottom, layers: [25]), // [2]
+        (name: "frente de la torreta", part: Turret, face: Front, layers: [100]), // [1]
+        (name: "costado de la torreta", part: Turret, face: Side, layers: [80]), // [1]
+        (name: "parte trasera de la torreta", part: Turret, face: Rear, layers: [80]), // [1]
+        (name: "techo de la torreta", part: Turret, layers: [40]), // [1]: 25 mm hasta marzo de 1944
+        (name: "cañón", part: Gun, z: (-9, -1.70), layers: [45]), // pared del tubo, ESTIMADO
+        (name: "mantelete", part: Gun, layers: [120]), // [1]; según el punto iba de 70 a 145 mm [2]
+        (name: "oruga", part: Track, layers: [25]), // ESTIMADO
+        (name: "rueda", part: Wheel, layers: [30]), // ESTIMADO
+    ],
+    components: [
+        (name: "conductor", kind: Crew, mount: Hull, center: (-0.60, 1.15, -1.70), size: (0.50, 1.00, 0.60), toughness: 3, weight: 10),
+        (name: "radioperador", kind: Crew, mount: Hull, center: (0.60, 1.15, -1.70), size: (0.50, 1.00, 0.60), toughness: 3, weight: 7),
+        // Al revés que en el Sherman: artillero y comandante a la izquierda del cañón, cargador a la derecha.
+        (name: "artillero", kind: Crew, mount: Turret, center: (-0.50, 0.05, -0.45), size: (0.45, 1.00, 0.50), toughness: 3, weight: 10),
+        (name: "comandante", kind: Crew, mount: Turret, center: (-0.48, 0.15, 0.40), size: (0.45, 1.10, 0.50), toughness: 3, weight: 10),
+        (name: "cargador", kind: Crew, mount: Turret, center: (0.50, 0.05, 0.05), size: (0.45, 1.10, 0.60), toughness: 3, weight: 8),
+        // La mayor parte de los tiros va en los costados, sobre las orugas.
+        (name: "munición izquierda", kind: Ammo, mount: Hull, center: (-1.20, 1.45, -0.10), size: (0.45, 0.50, 2.20), toughness: 10, weight: 25),
+        (name: "munición derecha", kind: Ammo, mount: Hull, center: (1.20, 1.45, -0.10), size: (0.45, 0.50, 2.20), toughness: 10, weight: 25),
+        (name: "munición del piso", kind: Ammo, mount: Hull, center: (0.00, 0.72, -0.40), size: (1.20, 0.30, 1.00), toughness: 10, weight: 20),
+        (name: "tanque de nafta izquierdo", kind: Fuel, mount: Hull, center: (-1.10, 1.30, 1.95), size: (0.55, 0.60, 1.10), toughness: 14, weight: 14),
+        (name: "tanque de nafta derecho", kind: Fuel, mount: Hull, center: (1.10, 1.30, 1.95), size: (0.55, 0.60, 1.10), toughness: 14, weight: 14),
+        (name: "motor", kind: Engine, mount: Hull, center: (0.00, 1.10, 1.95), size: (1.00, 1.00, 1.30), toughness: 55, weight: 30),
+        (name: "transmisión", kind: Transmission, mount: Hull, center: (0.00, 0.95, -2.25), size: (1.10, 0.60, 0.90), toughness: 70, weight: 18),
+        (name: "cierre del cañón", kind: Gun, mount: Turret, center: (0.00, 0.35, -0.40), size: (0.35, 0.40, 1.10), toughness: 60, weight: 14),
+        (name: "anillo de la torreta", kind: TurretRing, mount: Turret, center: (0.00, -0.06, 0.00), size: (1.80, 0.06, 1.80), toughness: 50, weight: 10),
+        (name: "radio", kind: Radio, mount: Hull, center: (0.05, 1.45, -1.75), size: (0.45, 0.35, 0.45), toughness: 5, weight: 3),
+        // Afuera del blindaje.
+        (name: "tubo del cañón", kind: Gun, mount: Turret, center: (0.00, 0.36, -3.20), size: (0.20, 0.22, 3.40), toughness: 170, weight: 12, exposed: true),
+        (name: "mira del artillero", kind: Optics, mount: Turret, center: (-0.54, 0.46, -1.35), size: (0.30, 0.22, 0.12), toughness: 14, weight: 6, exposed: true),
+        (name: "visor del conductor", kind: Optics, mount: Hull, center: (-0.60, 1.58, -2.42), size: (0.45, 0.22, 0.20), toughness: 35, weight: 5, exposed: true),
+        (name: "rejilla del motor", kind: Engine, mount: Hull, center: (0.00, 1.80, 2.10), size: (2.40, 0.15, 1.20), toughness: 90, weight: 18, exposed: true),
+        (name: "oruga izquierda", kind: Track(Left), mount: Hull, center: (-1.42, 0.55, 0.0), size: (0.75, 1.1, 6.0), toughness: 220, weight: 12, exposed: true),
+        (name: "oruga derecha", kind: Track(Right), mount: Hull, center: (1.42, 0.55, 0.0), size: (0.75, 1.1, 6.0), toughness: 220, weight: 12, exposed: true),
+    ],
+    // Entre el Sherman y el Abrams: lo que no perfora lo gasta poco. ESTIMADO
+    wear: (ricochet: 0.08, stopped: 0.3, partial: 1.0, penetrated: 3.0, burst: 0.2),
+    hatches: [
+        (mount: Turret, at: (-0.55, 1.10, 0.53)),
+        (mount: Turret, at: (0.68, 0.95, 0.23)),
+        (mount: Hull, at: (-0.75, 1.80, -1.85)),
+        (mount: Hull, at: (0.75, 1.80, -1.85)),
+    ],
+    deck: (mount: Hull, at: (0.0, 1.80, 2.05)),
+)

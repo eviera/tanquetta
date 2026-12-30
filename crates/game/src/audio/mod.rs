@@ -55,6 +55,9 @@ pub enum Clip {
     Pzgr40,
     Sprgr39,
     Mg34,
+    /// Cañón de 88 mm del Tiger, con perforante y con explosiva.
+    Gun88,
+    Gun88He,
     /// Cañón de 75 mm del Sherman, con perforante y con explosiva.
     Gun75,
     Gun75He,
@@ -87,6 +90,9 @@ pub enum Clip {
     PanzerIdle,
     PanzerRun,
     PanzerTracks,
+    TigerIdle,
+    TigerRun,
+    TigerTracks,
     ShermanIdle,
     ShermanRun,
     ShermanTracks,
@@ -115,11 +121,13 @@ const fn recording(clip: Clip, file: &'static str, variants: usize, volume: f32,
     Recording { clip, file, variants, volume, reach, far }
 }
 
-const RECORDINGS: [Recording; 37] = [
+const RECORDINGS: [Recording; 42] = [
     recording(Clip::Pzgr39, "pzgr39", 3, 0.80, 60.0, false),
     recording(Clip::Pzgr40, "pzgr40", 3, 0.85, 60.0, false),
     recording(Clip::Sprgr39, "sprgr39", 3, 0.80, 60.0, false),
     recording(Clip::Mg34, "mg34", 4, 0.42, 60.0, false),
+    recording(Clip::Gun88, "gun88", 3, 1.00, 130.0, false),
+    recording(Clip::Gun88He, "gun88he", 3, 1.00, 130.0, false),
     recording(Clip::Gun75, "gun75", 3, 1.00, 110.0, false),
     recording(Clip::Gun75He, "gun75he", 3, 1.00, 110.0, false),
     recording(Clip::M1919, "m1919", 4, 0.42, 60.0, false),
@@ -144,6 +152,9 @@ const RECORDINGS: [Recording; 37] = [
     recording(Clip::PanzerIdle, "panzer_idle", 1, 0.60, 16.0, false),
     recording(Clip::PanzerRun, "panzer_run", 1, 0.85, 18.0, false),
     recording(Clip::PanzerTracks, "panzer_tracks", 1, 0.60, 14.0, false),
+    recording(Clip::TigerIdle, "tiger_idle", 1, 0.85, 22.0, false),
+    recording(Clip::TigerRun, "tiger_run", 1, 1.20, 28.0, false),
+    recording(Clip::TigerTracks, "tiger_tracks", 1, 0.95, 24.0, false),
     recording(Clip::ShermanIdle, "sherman_idle", 1, 0.80, 20.0, false),
     recording(Clip::ShermanRun, "sherman_run", 1, 1.20, 26.0, false),
     recording(Clip::ShermanTracks, "sherman_tracks", 1, 0.90, 22.0, false),
@@ -377,11 +388,14 @@ fn hush(mut commands: Commands, mut echoes: ResMut<Echoes>, voices: Query<Entity
 }
 
 /// Qué suena al disparar cada munición, por su nombre.
-const REPORTS: [(&str, Clip); 11] = [
+const REPORTS: [(&str, Clip); 14] = [
     ("Pzgr. 39", Clip::Pzgr39),
     ("Pzgr. 40", Clip::Pzgr40),
     ("Sprgr. 39", Clip::Sprgr39),
     ("SmK", Clip::Mg34),
+    ("88 mm Pzgr. 39", Clip::Gun88),
+    ("88 mm Pzgr. 40", Clip::Gun88),
+    ("88 mm Sprgr.", Clip::Gun88He),
     ("M61", Clip::Gun75),
     ("M72", Clip::Gun75),
     ("M48", Clip::Gun75He),
@@ -493,6 +507,7 @@ struct Hum {
 
 /// Régimen del motor en cada grabación: el que da la misma cantidad de explosiones por segundo.
 const PANZER_RPM: (f32, f32) = (600.0, 1560.0);
+const TIGER_RPM: (f32, f32) = (700.0, 1700.0);
 const SHERMAN_RPM: (f32, f32) = (600.0, 1750.0);
 /// En la turbina no hay explosiones que contar: la grabación acelerada es la misma, subida de tono. ESTIMADO.
 const ABRAMS_RPM: (f32, f32) = (900.0, 2300.0);
@@ -504,6 +519,7 @@ fn start_hums(mut commands: Commands, tanks: Query<(Entity, &TankModel), (Added<
     for (tank, model) in &tanks {
         let own = match model.model {
             Model::PanzerII => [Clip::PanzerIdle, Clip::PanzerRun, Clip::PanzerTracks],
+            Model::Tiger => [Clip::TigerIdle, Clip::TigerRun, Clip::TigerTracks],
             Model::Sherman => [Clip::ShermanIdle, Clip::ShermanRun, Clip::ShermanTracks],
             Model::Abrams => [Clip::AbramsIdle, Clip::AbramsRun, Clip::AbramsTracks],
         };
@@ -540,6 +556,7 @@ fn run_hums(
         let running = dying.is_none() && damage.is_none_or(Damage::engine_runs);
         let engine = match model.model {
             Model::PanzerII => PANZER_RPM,
+            Model::Tiger => TIGER_RPM,
             Model::Sherman => SHERMAN_RPM,
             Model::Abrams => ABRAMS_RPM,
         };
@@ -552,9 +569,9 @@ fn run_hums(
             // La turbina gira casi siempre igual de rápido: cambia poco de tono.
             Clip::AbramsIdle => (idle * running as u32 as f32, 1.0 + 0.25 * (rpm / engine.0 - 1.0)),
             Clip::AbramsRun => (run * load * running as u32 as f32, 1.0 + 0.35 * (rpm / engine.1 - 1.0)),
-            Clip::PanzerIdle | Clip::ShermanIdle => (idle * running as u32 as f32, rpm / engine.0),
-            Clip::PanzerRun | Clip::ShermanRun => (run * load * running as u32 as f32, rpm / engine.1),
-            Clip::PanzerTracks | Clip::ShermanTracks | Clip::AbramsTracks => {
+            Clip::PanzerIdle | Clip::TigerIdle | Clip::ShermanIdle => (idle * running as u32 as f32, rpm / engine.0),
+            Clip::PanzerRun | Clip::TigerRun | Clip::ShermanRun => (run * load * running as u32 as f32, rpm / engine.1),
+            Clip::PanzerTracks | Clip::TigerTracks | Clip::ShermanTracks | Clip::AbramsTracks => {
                 ((tracks / 6.0).powf(0.7).min(1.2), 0.55 + 0.45 * tracks / TRACKS_SPEED)
             }
             Clip::Jet => {
