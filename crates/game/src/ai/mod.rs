@@ -6,8 +6,8 @@
 mod drive;
 mod gunner;
 #[cfg(test)]
-mod tests;
-mod watch;
+pub mod tests;
+pub mod watch;
 
 use bevy::prelude::*;
 use map::Unit;

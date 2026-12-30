@@ -8,18 +8,22 @@ use super::{
     Choice, Menu, Page, Press, help,
     maps::{self, MapName},
 };
-use crate::lang::Lang;
+use crate::{commander::Talk, lang::Lang};
 
 /// Alto de la pantalla en las unidades del diseño.
 const DESIGN: f32 = 900.0;
 /// Las palabras dibujadas: `textures/menu/label_*_en.png` y `_es.png`.
-const LABELS: [&str; 18] = [
+const LABELS: [&str; 22] = [
     "new_game",
     "load_map",
     "settings",
     "language",
     "english",
     "spanish",
+    "commander",
+    "talk_always",
+    "talk_asked",
+    "talk_never",
     "back",
     "help",
     "quit",
@@ -164,9 +168,9 @@ fn label(parent: &mut ChildSpawnerCommands, image: Handle<Image>, height: f32, c
     });
 }
 
-/// Lo que define una pantalla: cuál es, idioma, si está la presentación, si se usa el control, qué aparato muestra la ayuda y desde
+/// Lo que define una pantalla: cuál es, idioma, cuándo habla el comandante, si está la presentación, si se usa el control, qué aparato muestra la ayuda y desde
 /// dónde se ve la lista de mapas.
-type Shown = (Page, Lang, bool, bool, bool, usize);
+type Shown = (Page, Lang, Talk, bool, bool, bool, usize);
 
 /// Arma la pantalla que corresponde cada vez que cambia.
 fn change_page(
@@ -176,13 +180,13 @@ fn change_page(
     stage: Single<Entity, With<Stage>>,
     mut shown: Local<Option<Shown>>,
 ) {
-    let wanted = menu.page().map(|page| (page, menu.lang, menu.on_title(), menu.pad, menu.help_pad, menu.first));
+    let wanted = menu.page().map(|page| (page, menu.lang, menu.talk, menu.on_title(), menu.pad, menu.help_pad, menu.first));
     if *shown == wanted {
         return;
     }
     *shown = wanted;
     commands.entity(*stage).despawn_related::<Children>();
-    let Some((page, lang, on_title, pad, help_pad, _)) = wanted else { return };
+    let Some((page, lang, talk, on_title, pad, help_pad, _)) = wanted else { return };
     let name = |name: &str| assets.load(label_file(name, lang));
     commands.entity(*stage).with_children(|stage| {
         if page == Page::Help {
@@ -227,7 +231,7 @@ fn change_page(
                     .spawn((Item { index, glow: (index == menu.cursor()) as u32 as f32 }, Press::Choice(index), row))
                     .with_children(|row| {
                         label(row, name(choice.label()), 58.0, CREAM, ItemLabel(index));
-                        if *choice == Choice::Language(lang) {
+                        if [Choice::Language(lang), Choice::Talk(talk)].contains(choice) {
                             // El que se está usando.
                             let node = Node { height: u(30.0), margin: UiRect::left(u(16.0)), ..default() };
                             row.spawn((picture(&assets, "check").with_color(AMBER), node));
@@ -287,7 +291,7 @@ fn dim(
     let wanted = match menu.page() {
         None | Some(Page::Main) => 0.0,
         Some(Page::Help) => 0.80,
-        Some(Page::Quit | Page::Settings) => 0.35,
+        Some(Page::Quit | Page::Settings | Page::Commander) => 0.35,
         // Los nombres van en letra chica, sobre el paisaje.
         Some(Page::Maps) => 0.62,
         Some(Page::Pause | Page::Leave) => 0.55,
@@ -335,7 +339,7 @@ mod tests {
         for file in LABELS.iter().flat_map(|name| Lang::ALL.map(|lang| label_file(name, lang))) {
             assert!(std::path::Path::new(folder).join(&file).exists(), "falta {file}");
         }
-        for page in [Page::Main, Page::Pause, Page::Maps, Page::Settings, Page::Help, Page::Quit, Page::Leave] {
+        for page in [Page::Main, Page::Pause, Page::Maps, Page::Settings, Page::Commander, Page::Help, Page::Quit, Page::Leave] {
             let choices = page.choices().iter().map(|choice| choice.label());
             for name in choices.chain(page.heading()) {
                 assert!(LABELS.contains(&name), "{name}");

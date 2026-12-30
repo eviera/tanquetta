@@ -46,6 +46,10 @@ pub enum Switch {
     Radar,
 }
 
+/// Llama al comandante para que diga lo que ve.
+#[derive(Message)]
+pub struct AskCommander;
+
 pub struct ControlsPlugin;
 
 impl Plugin for ControlsPlugin {
@@ -54,9 +58,10 @@ impl Plugin for ControlsPlugin {
             .add_message::<ResetTank>()
             .add_message::<Restart>()
             .add_message::<Switch>()
+            .add_message::<AskCommander>()
             .add_systems(
                 PreUpdate,
-                (drive, look, use_sight, shoot, grab_cursor, ask_restart, switch)
+                (drive, look, use_sight, shoot, grab_cursor, ask_restart, switch, ask_commander)
                     .chain()
                     .after(bevy::input::InputSystems)
                     .run_if(playing),
@@ -243,6 +248,13 @@ fn switch(
         if keys.just_pressed(key) || (before < SWITCH_HOLD && (SWITCH_HOLD..f32::INFINITY).contains(held)) {
             switches.write(switch);
         }
+    }
+}
+
+/// T, o el botón A del control.
+fn ask_commander(keys: Res<ButtonInput<KeyCode>>, gamepads: Query<&Gamepad>, mut asks: MessageWriter<AskCommander>) {
+    if keys.just_pressed(KeyCode::KeyT) || gamepads.iter().any(|gamepad| gamepad.just_pressed(GamepadButton::South)) {
+        asks.write(AskCommander);
     }
 }
 

@@ -31,14 +31,19 @@ struct Log {
     landed: Vec<(f32, bool)>,
 }
 
-struct Field {
-    app: App,
-    player: Entity,
+pub struct Field {
+    pub app: App,
+    pub player: Entity,
 }
 
 impl Field {
     /// El jugador en el origen, mirando al norte, con un tanque de este modelo.
     fn new(model: Model, seed: u64) -> Self {
+        Self::with(model, seed, |_| {})
+    }
+
+    /// Lo mismo, con algo más.
+    pub fn with(model: Model, seed: u64, add: impl FnOnce(&mut App)) -> Self {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin))
             .add_plugins((PhysicsCorePlugin, VehiclePlugin, WeaponsPlugin, DamagePlugin, AiPlugin))
@@ -58,6 +63,7 @@ impl Field {
                 },
             )
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / TICK_RATE)));
+        add(&mut app);
         // Hay muchas pruebas a la vez: cada una en un solo hilo termina antes.
         for label in
             [First.intern(), PreUpdate.intern(), RunFixedMainLoop.intern(), Update.intern(), PostUpdate.intern(), Last.intern()]
@@ -79,7 +85,7 @@ impl Field {
         field
     }
 
-    fn block(&mut self, at: Vec3, size: Vec3) {
+    pub fn block(&mut self, at: Vec3, size: Vec3) {
         let shape = Collider::cuboid(size.x, size.y, size.z);
         self.app.world_mut().spawn((
             RigidBody::Static,
@@ -90,7 +96,7 @@ impl Field {
         ));
     }
 
-    fn body(&mut self, model: Model, x: f32, z: f32, heading: f32) -> Entity {
+    pub fn body(&mut self, model: Model, x: f32, z: f32, heading: f32) -> Entity {
         let place = Transform::from_xyz(x, 0.05, z).with_rotation(Quat::from_rotation_y(-heading.to_radians()));
         let tank = spawn_body(&mut self.app.world_mut().commands(), Arc::new(TankSpec::of(model)), place, 0.0);
         self.app.world_mut().flush();
@@ -105,7 +111,7 @@ impl Field {
     }
 
     /// Un enemigo a `distance` metros al norte, corrido `x`, con ese rumbo.
-    fn enemy(&mut self, model: Model, skill: Skill, x: f32, distance: f32, heading: f32) -> Entity {
+    pub fn enemy(&mut self, model: Model, skill: Skill, x: f32, distance: f32, heading: f32) -> Entity {
         let tank = self.body(model, x, -distance, heading);
         let unit = Unit { skill, ..Unit::new(model, Vec2::ZERO, 0.0) };
         man(&mut self.app.world_mut().commands().entity(tank), &unit);
@@ -113,7 +119,7 @@ impl Field {
         tank
     }
 
-    fn run(&mut self, seconds: f64) {
+    pub fn run(&mut self, seconds: f64) {
         (0..(seconds * TICK_RATE) as usize).for_each(|_| self.app.update());
     }
 

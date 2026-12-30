@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 y el pueblo (fase 11) aprobados por Emi; falta que apruebe a los enemigos que disparan, el pueblo agrandado, con carreteras, y el Tiger.** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8, el pueblo (fase 11) y el Tiger aprobados por Emi; falta que apruebe a los enemigos que disparan, el pueblo agrandado, con carreteras, y el comandante que canta los blancos.** Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -412,6 +412,7 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Enderezar el tanque | Retroceso | Vista |
 | Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
 | Ayuda / formas de choque / nivel gráfico | H / F3 / G | – |
+| Llamar al comandante | T | A |
 | Prender y apagar el minimapa / el radar | M / N | Mantener cruceta ↑ / ↓ (por la mira ponen la distancia) |
 | Pausa | Esc | Tocar Menú |
 
@@ -509,6 +510,20 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - Las casas y tapias devuelven el pulso y tapan lo de atrás: se calculan por su planta (`Layout::solids`). Lo sólido que no sea del pueblo
   tiene que llevar `Reflector` para devolver eco.
 
+### El comandante (`commander/`, pedido de Emi)
+
+- Canta cada tanque enemigo **una sola vez**, la primera que lo ve («Sherman! Elf Uhr! Neunhundert Meter!»), y contesta cuando se lo llama. A los que
+  están juntos los canta juntos. La única otra cosa que dice solo es que les tiran desde donde no veía a nadie.
+- Ve como una tripulación veterana, con las reglas de `ai/watch.rs`: **nada que esté fuera de su vista**. Si lo hieren, se calla.
+- Al llamarlo: si se le apunta a un tanque, contesta por ese; si no, hasta tres grupos, del más peligroso (el que apunta o tiró, el que puede
+  perforar, el más cercano) al menos.
+- Horas del reloj, con las 12 adelante **del casco**, como el radar. Distancia a ojo, con error (`ESTIMADO`); en el Abrams, la del láser.
+- Habla en el idioma de la tripulación (`Tongue`) y abajo sale lo que gritó con la traducción. El Sherman, en yardas, como su mira.
+- **Dos voces por idioma**, elegidas por Emi: se sortea una en cada partida y no cambia hasta la siguiente.
+- Las voces las inventa Qwen3-TTS (`tools/audio/build_commander.py`), en partes que el juego une. Los números y textos de cada parte están en
+  `audio/commander_*.ron`: no se editan a mano. Un tanque o una distancia nueva se agrega en el script y en `speech.rs`; la prueba
+  `everything_it_can_say_is_recorded` avisa si falta algo. Falta el ruso, para el T-80.
+
 ### Pueblo (`map::town` y `town/` en el juego, pedido de Emi)
 
 - **Receta** (`Town`, dentro de `Land`): lugar, número, giro, calles en cada sentido (13 × 16, normalmente: unos 800 × 870 m y 2.400 casas; de 2 a
@@ -545,9 +560,9 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 - **Cambio de mapa con el juego abierto** (`ChangeMap`, en `world.rs`): lo que depende del mapa se arma en `LayOut` y se marca `Scenery`, que se
   saca al poner otro. Todo lo nuevo que dependa del terreno va ahí, no en `Startup`. En pausa los mensajes viejos no se borran: no usar si
   están vacíos para saber si algo terminó.
-- **Pausa** (Esc o tocar Menú): seguir, empezar de nuevo, ayuda y volver a la presentación. Con un menú abierto no corre el tiempo
+- **Pausa** (Esc o tocar Menú): seguir, empezar de nuevo, configuración, ayuda y volver a la presentación. Con un menú abierto no corre el tiempo
   del juego (`Time<Virtual>`), no se oye la partida y los controles no llegan al tanque (`menu::playing`).
-- **Configuración:** por ahora, el idioma (`crates/common`): inglés, que es el inicial, o español. Se recuerda como el nivel gráfico.
+- **Configuración**, también desde la pausa: cuándo habla el comandante, y el idioma (`crates/common`): inglés, que es el inicial, o español. Se recuerda como el nivel gráfico.
   Los nombres de chapas y piezas están en español en los datos y se traducen en `PARTS`; un test avisa si falta alguno. El idioma
   es uno solo para el juego y el editor (menú «Language»): al cambiarlo en uno, el otro abre igual.
 - **Ayuda:** solo el contorno del control, el teclado y el mouse, en gris y sin relleno (pedido de Emi); lo que se usa lleva el color de
@@ -579,7 +594,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 `map::Model` es la clave: al sumar uno, el compilador señala cada `match` por completar (ficha, blindaje, armas, modelo 3D y sonidos del motor).
 Además hacen falta sus datos en `tanks/`, `armor/`, `ammo/` y `units.ron`, sus imágenes de munición (`PICTURES` en `hud.rs`) y
-sus sonidos de disparo (`REPORTS` en `audio/mod.rs`); las pruebas avisan si falta alguno. Las municiones se identifican por el nombre. El que no tiene
+sus sonidos de disparo (`REPORTS` en `audio/mod.rs`) y su nombre en las voces del comandante; las pruebas avisan si falta alguno. Las municiones se identifican por el nombre. El que no tiene
 carcasa propia, como el Panzer II o el Tiger, usa su mismo modelo quemado y con la torreta corrida. Los fogonazos, explosiones y marcas crecen
 con el calibre y el explosivo.
 
@@ -620,6 +635,7 @@ python tools/textures/build_title.py FOTO TIPOGRAFÍAS      # cómo sacar la fot
 python tools/textures/build_controls.py DIAGRAMA_DE_XELU
 python tools/audio/build_audio.py DESCARGAS_DE_SONIDO [PASOS]
 python tools/audio/build_wind.py
+python tools/audio/build_commander.py TRABAJO [VOZ...]      # solo en una Mac con Apple Silicon; qué instalar, en el script
 ```
 
 ## 10. Plan de trabajo
@@ -664,6 +680,7 @@ Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 - [x] ~~Escenario urbano de la Segunda Guerra.~~
 - [x] ~~En el editor, elegir con una foto dónde es un mapa nuevo: desierto, pueblo o campo verde.~~
 - [x] ~~Otro tanque alemán de la Segunda Guerra: el Tiger.~~
+- [x] ~~Un comandante que cante los tanques enemigos en su idioma, con la traducción en pantalla.~~
 - [ ] Destrucción de las casas: que se agujereen y se derrumben con los tiros o al atropellarlas.
 - [ ] Escenario urbano: pueblo en las afueras de Kandahar.
 - [ ] Tanque ruso moderno (T-80).

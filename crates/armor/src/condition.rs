@@ -202,6 +202,15 @@ impl Condition {
             })
     }
 
+    /// Si un tripulante sigue en condiciones de hacer lo suyo. El que no figura en los datos, sí.
+    pub fn crewman_well(&self, armor: &Armor, name: &str) -> bool {
+        armor
+            .components
+            .iter()
+            .zip(&self.health)
+            .all(|(part, &health)| part.kind != Kind::Crew || part.name != name || health > 0.0)
+    }
+
     /// Le rompieron alguna mira de la torreta: ve y apunta peor.
     pub fn half_blind(&self, armor: &Armor) -> bool {
         let mut parts = armor.components.iter().zip(&self.health);

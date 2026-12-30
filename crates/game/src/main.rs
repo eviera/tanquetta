@@ -4,6 +4,7 @@ mod ai;
 mod audio;
 mod camera;
 mod capture;
+mod commander;
 mod controls;
 mod damage;
 mod dust;
@@ -145,6 +146,10 @@ fn main() {
     app.add_plugins(lang::LangPlugin {
         forced: capture.as_ref().and_then(|capture| capture.lang.clone()),
         remember: capture.is_none(),
+    });
+    app.add_plugins(commander::CommanderPlugin {
+        remember: capture.is_none(),
+        subtitles: capture.as_ref().is_none_or(|capture| capture.shows_game()),
     });
     app.add_plugins(graphics::GraphicsPlugin {
         forced: capture.as_ref().and_then(|capture| capture.graphics.clone()),

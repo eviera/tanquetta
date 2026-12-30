@@ -20,6 +20,7 @@ use bevy::{
 
 use crate::{
     camera::Orbit,
+    commander::Talk,
     controls::{CameraInput, RESTART_HOLD},
     lang::Lang,
     mission::Mission,
@@ -35,6 +36,8 @@ pub enum Page {
     /// La lista de mapas.
     Maps,
     Settings,
+    /// Cuándo habla el comandante.
+    Commander,
     Help,
     /// ¿Salir del juego?
     Quit,
@@ -50,6 +53,8 @@ enum Choice {
     Map(usize),
     Settings,
     Language(Lang),
+    Commander,
+    Talk(Talk),
     Back,
     Help,
     Quit,
@@ -69,6 +74,10 @@ impl Choice {
             Self::LoadMap | Self::Map(_) => "load_map",
             Self::Settings => "settings",
             Self::Language(lang) => lang.of(("english", "spanish")),
+            Self::Commander => "commander",
+            Self::Talk(Talk::Always) => "talk_always",
+            Self::Talk(Talk::Asked) => "talk_asked",
+            Self::Talk(Talk::Never) => "talk_never",
             Self::Back => "back",
             Self::Help => "help",
             Self::Quit => "quit",
@@ -86,8 +95,11 @@ impl Page {
     fn choices(self) -> &'static [Choice] {
         match self {
             Self::Main => &[Choice::NewGame, Choice::LoadMap, Choice::Settings, Choice::Help, Choice::Quit],
-            Self::Pause => &[Choice::Resume, Choice::Restart, Choice::Help, Choice::MainMenu],
-            Self::Settings => &[Choice::Language(Lang::English), Choice::Language(Lang::Spanish), Choice::Back],
+            Self::Pause => &[Choice::Resume, Choice::Restart, Choice::Settings, Choice::Help, Choice::MainMenu],
+            Self::Settings => {
+                &[Choice::Language(Lang::English), Choice::Language(Lang::Spanish), Choice::Commander, Choice::Back]
+            }
+            Self::Commander => &[Choice::Talk(Talk::Always), Choice::Talk(Talk::Asked), Choice::Talk(Talk::Never), Choice::Back],
             Self::Help | Self::Maps => &[],
             Self::Quit | Self::Leave => &[Choice::Yes, Choice::No],
         }
@@ -99,6 +111,7 @@ impl Page {
             Self::Pause => Some("pause"),
             Self::Maps => Some("load_map"),
             Self::Settings => Some("settings"),
+            Self::Commander => Some("commander"),
             Self::Help => Some("help"),
             Self::Quit => Some("ask_quit"),
             Self::Leave => Some("ask_leave"),
@@ -143,8 +156,9 @@ pub struct Menu {
     library: fn() -> Vec<maps::Entry>,
     /// Las pantallas abiertas, una encima de la otra, con la opción elegida en cada una. Sin ninguna, se está jugando.
     pages: Vec<(Page, usize)>,
-    /// Idioma elegido.
+    /// Idioma elegido, y cuándo habla el comandante.
     lang: Lang,
+    talk: Talk,
     order: Option<Order>,
     /// Lo último que se tocó fue el control.
     pad: bool,
@@ -172,6 +186,7 @@ impl Menu {
             library: maps::library,
             pages,
             lang,
+            talk: Talk::default(),
             order: None,
             pad: false,
             help_pad: false,
@@ -211,6 +226,7 @@ impl Menu {
             // En las preguntas viene elegido el «No»: un toque de más no hace perder nada.
             Page::Quit | Page::Leave => 1,
             Page::Settings => self.lang as usize,
+            Page::Commander => self.talk as usize,
             // Viene marcado el que está puesto.
             Page::Maps => self.maps.iter().position(|entry| entry.map.as_ref() == Ok(&self.map)).unwrap_or(0),
             _ => 0,
@@ -273,6 +289,8 @@ impl Menu {
             Choice::Settings => self.show(Page::Settings),
             // Se queda en la pantalla, que ya aparece en ese idioma.
             Choice::Language(lang) => self.lang = *lang,
+            Choice::Commander => self.show(Page::Commander),
+            Choice::Talk(talk) => self.talk = *talk,
             Choice::Help => self.show(Page::Help),
             Choice::Quit => self.show(Page::Quit),
             Choice::MainMenu => self.show(Page::Leave),
@@ -287,7 +305,7 @@ impl Menu {
         match page {
             Page::Main => self.show(Page::Quit),
             Page::Pause => self.order = Some(Order::Resume),
-            Page::Maps | Page::Settings | Page::Help | Page::Quit | Page::Leave => _ = self.pages.pop(),
+            Page::Maps | Page::Settings | Page::Commander | Page::Help | Page::Quit | Page::Leave => _ = self.pages.pop(),
         }
         Some(Blip::Back)
     }
@@ -326,7 +344,8 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         let lang = app.world().get_resource::<Lang>().copied().unwrap_or_default();
         let map = app.world().resource::<Scenario>().0.clone();
-        app.insert_resource(Menu::new(self.on_title, lang, map))
+        let talk = app.world().get_resource::<Talk>().copied().unwrap_or_default();
+        app.insert_resource(Menu { talk, ..Menu::new(self.on_title, lang, map) })
             .insert_resource(Scripted(self.scripted))
             .init_resource::<Compiling>()
             .add_message::<Blip>()
@@ -335,7 +354,7 @@ impl Plugin for MenuPlugin {
                     time.pause();
                 }
             })
-            .add_systems(Update, (watch_loading, steer, change_language, carry_out).chain())
+            .add_systems(Update, (watch_loading, steer, change_settings, carry_out).chain())
             .add_plugins(view::ViewPlugin);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(ExtractSchedule, |mut main: ResMut<MainWorld>, cache: Res<PipelineCache>| {
@@ -524,8 +543,11 @@ fn steer(
     }
 }
 
-fn change_language(menu: Res<Menu>, mut lang: ResMut<Lang>) {
+fn change_settings(menu: Res<Menu>, mut lang: ResMut<Lang>, talk: Option<ResMut<Talk>>) {
     lang.set_if_neq(menu.lang);
+    if let Some(mut talk) = talk {
+        talk.set_if_neq(menu.talk);
+    }
 }
 
 /// Segundos que tarda en irse a negro y en volver.
@@ -653,12 +675,33 @@ mod tests {
         menu.step(1);
         assert_eq!(menu.accept(), Some(Blip::Accept));
         assert_eq!((menu.lang, menu.page()), (Lang::Spanish, Some(Page::Settings)));
-        menu.step(1);
+        menu.step(2);
         assert_eq!(menu.accept(), Some(Blip::Back));
         assert_eq!((menu.page(), menu.cursor()), (Some(Page::Main), 2));
         // Al volver a entrar, viene marcado el que se usa.
         menu.accept();
         assert_eq!(menu.cursor(), 1);
+    }
+
+    #[test]
+    fn the_commander_can_be_silenced_from_the_pause() {
+        let mut menu = Menu::new(false, Lang::English, Map::demo());
+        menu.show(Page::Pause);
+        menu.point(2);
+        menu.accept();
+        menu.point(2);
+        menu.accept();
+        // Viene marcado cómo está.
+        assert_eq!((menu.page(), menu.cursor(), menu.talk), (Some(Page::Commander), 0, Talk::Always));
+        menu.step(2);
+        assert_eq!(menu.accept(), Some(Blip::Accept));
+        assert_eq!((menu.page(), menu.talk), (Some(Page::Commander), Talk::Never));
+        menu.back();
+        menu.accept();
+        assert_eq!(menu.cursor(), 2);
+        menu.back();
+        menu.back();
+        assert_eq!(menu.page(), Some(Page::Pause));
     }
 
     #[test]
@@ -692,12 +735,12 @@ mod tests {
         let mut menu = Menu::new(false, Lang::English, Map::demo());
         assert!(!menu.open());
         menu.show(Page::Pause);
-        menu.point(3);
+        menu.point(4);
         menu.accept();
         assert_eq!(menu.page(), Some(Page::Leave));
         menu.back();
-        assert_eq!((menu.page(), menu.cursor()), (Some(Page::Pause), 3));
-        menu.point(2);
+        assert_eq!((menu.page(), menu.cursor()), (Some(Page::Pause), 4));
+        menu.point(3);
         menu.accept();
         assert_eq!(menu.page(), Some(Page::Help));
         assert_eq!((menu.step(1), menu.accept()), (None, None));

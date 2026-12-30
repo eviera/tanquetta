@@ -3,7 +3,7 @@
     python tools/textures/build_controls.py DIAGRAMA
 
 DIAGRAMA es `Others/Xbox One/XboxOne_Diagram.png`, del paquete CC0 de Xelu (https://thoseawesomeguys.com/prompts/). Se le borra el
-logo de Xbox, que es una marca registrada. El mouse es un dibujo propio, con el mismo trazo. Genera en `assets/textures/menu/`:
+logo de Xbox, que es una marca registrada. También sirve el `gamepad.png` ya hecho, que es ese diagrama sin el logo. El mouse es un dibujo propio, con el mismo trazo. Genera en `assets/textures/menu/`:
 
 - `gamepad.png` y `mouse.png`: los aparatos enteros, en blanco. El juego los pone grises.
 - `pad_*.png` y `mouse_*.png`: el contorno de cada botón que se usa, para darle color.
@@ -31,6 +31,7 @@ PAD = {
     "pad_view": [(610, 397)],
     "pad_menu": [(812, 397)],
     "pad_x": [(964, 410)],
+    "pad_a": [(1057, 493)],
 }
 LOGO = (731.5, 274.5, 49)
 # El mouse se dibuja al cuádruple y se achica, para que el trazo quede suave.

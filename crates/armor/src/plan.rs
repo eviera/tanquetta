@@ -180,6 +180,12 @@ impl Armor {
         self
     }
 
+    /// La chapa más fina del casco y de la torreta hacia un lado, en milímetros. Es lo que mira quien calcula un peligro.
+    pub fn thinnest(&self, face: Face) -> f64 {
+        let plates = self.plates.iter().filter(|plate| matches!(plate.part, Part::Hull | Part::Turret) && plate.face == face);
+        plates.map(|plate| plate.layers.iter().sum()).fold(f64::INFINITY, f64::min)
+    }
+
     /// Placa que corresponde a un punto. `point` y `normal` van en los ejes de la pieza: casco o torreta.
     pub fn plate(&self, part: Part, point: DVec3, normal: DVec3) -> Option<&Plate> {
         let face = Face::of(normal);

@@ -76,4 +76,7 @@ cargador están en su mayor parte sintetizados en ese script.
 - Contorno del control de Xbox (`textures/menu/gamepad.png` y `pad_*.png`): de
   [Xelu's FREE Controller Prompts](https://thoseawesomeguys.com/prompts/), de Nicolae (Xelu) Berbece. CC0. Se separó en piezas y se le
   quitó el logo de Xbox.
+- Voces del comandante (`audio/commander_*`): generadas para el juego con `tools/audio/build_commander.py` y
+  [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign), de Alibaba, con licencia Apache 2.0. No imitan a nadie: cada
+  una se inventó a partir de una descripción. El modelo no se incluye.
 - Viento (`audio/wind_1.ogg`): sintetizado con `tools/audio/build_wind.py`. CC0.

@@ -30,7 +30,8 @@ use crate::{
     world::{Restart, Restarting},
 };
 pub use mixer::Recorder;
-use mixer::{Desk, Hearing, Knobs, Output, Tape};
+pub use mixer::{Desk, Knobs, Tape};
+use mixer::{Hearing, Output};
 
 /// Velocidad del sonido en el aire, en m/s.
 const SPEED_OF_SOUND: f32 = 340.0;
@@ -306,6 +307,11 @@ fn hear(away: Vec3, gain: f32, pitch: f32) -> Hearing {
         echo: 0.45 * gain * distance / (distance + 150.0),
         pitch,
     }
+}
+
+/// Lo que llega por los auriculares: igual en los dos oídos, sin espacio alrededor.
+pub fn by_radio(volume: f32) -> Hearing {
+    Hearing { volume: [volume * 0.5; 2], cutoff: [9_000.0; 2], lag: 0.0, echo: 0.0, pitch: 1.0 }
 }
 
 /// Un punto del mapa visto desde la cámara.

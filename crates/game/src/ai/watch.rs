@@ -1,4 +1,4 @@
-//! El vigía: qué ve cada tripulación enemiga y qué sabe del jugador.
+//! El vigía: qué ve cada tripulación enemiga y qué sabe del jugador. El comandante del jugador ve con las mismas reglas.
 //!
 //! Mira varios puntos del tanque desde la escotilla del comandante, así que un cerro, una roca, una chumbera o una carcasa lo tapan de
 //! verdad. La sospecha crece de a poco: más rápido de cerca, de frente y a la vista. Con la sospecha llena, lo descubrió.
@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// Segundos entre una mirada y la siguiente.
-const GLANCE: f32 = 0.15;
+pub const GLANCE: f32 = 0.15;
 /// Con esta sospecha, el artillero ya gira hacia lo que cree haber visto.
 const UNEASY: f32 = 0.55;
 /// Metros a los que un tiro que pega en el suelo pone en alerta.
@@ -29,7 +29,7 @@ const CLOSE_CALL: f32 = 30.0;
 /// Metros a los que llega el aviso por radio. ESTIMADO.
 const RADIO: f32 = 1200.0;
 /// Segundos que se sigue notando un disparo, por el humo y la tierra que levanta.
-const AFTERGLOW: f32 = 2.5;
+pub const AFTERGLOW: f32 = 2.5;
 
 /// Un enemigo que ya descubrió.
 #[derive(Clone, Copy, Debug)]
@@ -104,7 +104,8 @@ impl Lines<'_, '_> {
         self.spatial.cast_ray_predicate(from, direction, length, true, &filter, &counts).is_none()
     }
 
-    fn sees(&self, from: Vec3, to: Vec3, pair: [Entity; 2]) -> bool {
+    /// Si se ve: ni lo sólido ni las chumberas lo tapan.
+    pub fn sees(&self, from: Vec3, to: Vec3, pair: [Entity; 2]) -> bool {
         self.free(from, to, pair) && !self.shrubs.as_ref().is_some_and(|shrubs| shrubs.hide(from, to))
     }
 }
@@ -131,7 +132,7 @@ pub fn eyes(spec: &TankSpec, place: Transform) -> Vec3 {
 }
 
 /// Cuánto se ve de noche respecto del día, de 0 a 1. ESTIMADO.
-fn light(daylight: &Daylight) -> f32 {
+pub fn light(daylight: &Daylight) -> f32 {
     let moon = daylight.moon.map_or(0.0, |moon| smoothstep(0.0, 0.3, moon.y)) * daylight.phase.glow();
     1.0 - daylight.night * (0.86 - 0.24 * moon)
 }
