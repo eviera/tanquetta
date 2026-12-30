@@ -525,7 +525,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ### Minimapa y radar (`instruments/`, pedido de Emi)
 
-- Los dos abarcan **800 m** (`RANGE`), y **200 m entre las casas** (`TOWN_RANGE`; cambia solo, porque a 800 una casa mide un punto). Vienen prendidos, se apagan por separado y se recuerda. Por la mira y en la pausa no se ven.
+- Los dos abarcan **800 m** (`RANGE`), y **200 m entre las casas** (`TOWN_RANGE`; cambia solo, porque a 800 una casa mide un punto). El radar viene prendido y el minimapa, **apagado** (pedido de Emi); se cambian por separado y se recuerda. En las capturas, `--keys 300:KeyM` lo prende. Por la mira y en la pausa no se ven.
 - **Minimapa** (`minimap.rs`): abajo a la izquierda, norte arriba, el tanque propio en el centro. Muestra a todos los enemigos, aunque no se los
   vea, salvo a los que están en un pueblo: esos aparecen 8 s cuando se los ve o los marca el radar (`search`), así hay que buscarlos. El dibujo del relieve es el del editor (`map::chart`): cambiarlo ahí cambia los dos.
 - **Radar** (`radar.rs`, la antena; `scope.rs` y `radar.wesl`, la pantalla): abajo a la derecha, mira hacia adelante **del casco**, 90° para cada

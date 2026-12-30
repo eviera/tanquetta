@@ -1,4 +1,5 @@
-//! El minimapa y el radar. Los dos abarcan lo mismo, vienen prendidos y se pueden apagar: lo elegido se recuerda.
+//! El minimapa y el radar. Los dos abarcan lo mismo y se prenden y apagan por separado: lo elegido se recuerda. De entrada viene
+//! prendido solo el radar.
 //!
 //! Son ayudas de juego, pedidas por Emi: ningún tanque de 1943 llevaba radar.
 
@@ -38,6 +39,10 @@ impl Default for Reach {
     }
 }
 
+/// Cómo se recuerda que el minimapa está prendido. Antes venía prendido y se anotaba «mapa»: esa palabra ya no cuenta, para que a quien
+/// jugaba con aquello también le arranque apagado.
+const MAP: &str = "minimapa";
+
 /// Cuáles están prendidos.
 #[derive(Resource, Debug)]
 struct Instruments {
@@ -50,8 +55,8 @@ struct Instruments {
 impl Instruments {
     fn new(file: Option<PathBuf>) -> Self {
         let saved = prefs::read(file.as_deref());
-        let on = |name: &str| saved.as_ref().is_none_or(|text| text.split_whitespace().any(|word| word == name));
-        Self { map: on("mapa"), radar: on("radar"), file }
+        let on = |name: &str, usual: bool| saved.as_ref().map_or(usual, |text| text.split_whitespace().any(|word| word == name));
+        Self { map: on(MAP, false), radar: on("radar", true), file }
     }
 
     fn flip(&mut self, switch: Switch) {
@@ -61,7 +66,7 @@ impl Instruments {
         };
         *on = !*on;
         let names: Vec<_> =
-            [("mapa", self.map), ("radar", self.radar)].iter().filter(|(_, on)| *on).map(|(name, _)| *name).collect();
+            [(MAP, self.map), ("radar", self.radar)].iter().filter(|(_, on)| *on).map(|(name, _)| *name).collect();
         let text = if names.is_empty() { "ninguno".into() } else { names.join(" ") };
         if let Err(error) = prefs::write(self.file.as_deref(), &text) {
             warn!("{error}");
@@ -127,19 +132,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn they_start_on_and_the_choice_is_remembered() {
+    fn only_the_radar_starts_on_and_the_choice_is_remembered() {
         let file = std::env::temp_dir().join(format!("tanquetta-instrumentos-{}/instrumentos.txt", std::process::id()));
         let state = || {
             let saved = Instruments::new(Some(file.clone()));
             (saved.map, saved.radar)
         };
-        assert_eq!(state(), (true, true));
+        assert_eq!(state(), (false, true));
         let mut instruments = Instruments::new(Some(file.clone()));
+        instruments.flip(Switch::Map);
+        assert_eq!(state(), (true, true));
         instruments.flip(Switch::Radar);
         assert_eq!(state(), (true, false));
         instruments.flip(Switch::Map);
         assert_eq!(state(), (false, false));
-        instruments.flip(Switch::Radar);
+        // Lo que se guardaba cuando el minimapa venía prendido.
+        prefs::write(Some(&file), "mapa radar").unwrap();
         assert_eq!(state(), (false, true));
         let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
