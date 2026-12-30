@@ -3,7 +3,7 @@
 //!
 //! Es una escena aparte, con su propia cámara y en su propia capa. Solo trabaja mientras el recuadro está a la vista.
 
-use armor::{Armor, Component as Module, Kind, Mount};
+use armor::{Armor, Component as Module, Kind, Mount, Part, Side};
 use bevy::{
     camera::{ImageRenderTarget, RenderTarget, visibility::RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
@@ -44,7 +44,7 @@ const REHEARSAL: u32 = 90;
 /// Renglones de daño, como mucho.
 const LINES: usize = 4;
 
-const GHOST: LinearRgba = LinearRgba::new(0.42, 0.62, 0.72, 0.42);
+pub(super) const GHOST: LinearRgba = LinearRgba::new(0.42, 0.62, 0.72, 0.42);
 const ENTRY_COLOR: LinearRgba = LinearRgba::new(1.0, 0.80, 0.35, 1.0);
 const SPLINTER_COLOR: LinearRgba = LinearRgba::new(1.0, 0.42, 0.10, 0.75);
 
@@ -61,22 +61,22 @@ impl Plugin for HitcamPlugin {
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 #[bind_group_data(XrayKey)]
-struct XrayMaterial {
+pub(super) struct XrayMaterial {
     #[uniform(0)]
-    look: XrayLook,
+    pub look: XrayLook,
     /// Se ve aunque haya algo adelante.
     overlay: bool,
 }
 
 #[derive(ShaderType, Clone)]
-struct XrayLook {
-    color: LinearRgba,
+pub(super) struct XrayLook {
+    pub color: LinearRgba,
     hollow: f32,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct XrayKey {
+pub(super) struct XrayKey {
     overlay: bool,
 }
 
@@ -87,7 +87,7 @@ impl From<&XrayMaterial> for XrayKey {
 }
 
 impl XrayMaterial {
-    fn new(color: LinearRgba, hollow: f32, overlay: bool) -> Self {
+    pub fn new(color: LinearRgba, hollow: f32, overlay: bool) -> Self {
         Self { look: XrayLook { color, hollow }, overlay }
     }
 }
@@ -275,7 +275,7 @@ fn prop(commands: &mut Commands, mesh: Handle<Mesh>, material: Handle<XrayMateri
 }
 
 /// Color de una pieza según su estado: gris si está sana, de amarillo a naranja si está dañada y rojo si quedó inutilizada.
-fn tint(health: f32) -> LinearRgba {
+pub(super) fn tint(health: f32) -> LinearRgba {
     let healthy = Vec3::new(0.36, 0.40, 0.42);
     let (light, serious, lost) = (Vec3::new(1.0, 0.72, 0.08), Vec3::new(1.0, 0.24, 0.02), Vec3::new(0.80, 0.015, 0.015));
     let color = if health >= 0.995 {
@@ -327,7 +327,7 @@ fn stage(
             let inverse = place.affine().inverse();
             for entity in children.iter_descendants(hit.tank) {
                 let Ok((mesh, at)) = parts.get(entity) else { continue };
-                if !belongs(entity, &names) {
+                if piece(entity, &names).is_none() {
                     continue;
                 }
                 // De la versión liviana sobra detalle para un recuadro chico.
@@ -399,18 +399,15 @@ fn stage(
     }
 }
 
-/// Si es una pieza del tanque, y no una luz, una marca u otra cosa que lleve encima.
-fn belongs(mut entity: Entity, names: &Query<(&Name, Option<&ChildOf>)>) -> bool {
-    while let Ok((name, parent)) = names.get(entity) {
-        if part_of(name).is_some() {
-            return true;
+/// De qué pieza del tanque es parte. `None` si es una luz, una marca u otra cosa que lleve encima.
+pub(super) fn piece(mut entity: Entity, names: &Query<(&Name, Option<&ChildOf>)>) -> Option<(Part, Option<Side>)> {
+    loop {
+        let (name, parent) = names.get(entity).ok()?;
+        if let Some(part) = part_of(name) {
+            return Some(part);
         }
-        match parent {
-            Some(ChildOf(parent)) => entity = *parent,
-            None => return false,
-        }
+        entity = parent?.0;
     }
-    false
 }
 
 /// Título y renglones: qué chapa pasó y qué rompió adentro.
@@ -419,17 +416,27 @@ fn summary(armor: &Armor, hit: &Pierced, before: &[f32], lang: Lang) -> Vec<Stri
     let (pierced, away) = lang.of((("Penetrated", "at"), ("Perforó", "a")));
     let plate = lang.part(&report.plate);
     let mut lines = vec![format!("{pierced}: {plate}, {:.0} mm, {away} {:.0} m", report.thickness, hit.travelled)];
-    let mut hurt: Vec<(f32, usize)> = (0..armor.components.len()).map(|i| (before[i] - hit.after[i], i)).collect();
-    hurt.retain(|&(lost, _)| lost > 0.005);
-    hurt.sort_by(|a, b| b.0.total_cmp(&a.0));
     if let Some(ending) = hit.ending {
         lines.push(ending.into());
     }
-    let room = LINES + 1 - lines.len();
+    let hurt = hurt_lines(armor, before, &hit.after, LINES + 1 - lines.len(), lang);
+    if hurt.is_empty() && hit.ending.is_none() {
+        lines.push(lang.of(("Hit nothing vital", "No alcanzó nada importante")).into());
+    }
+    lines.extend(hurt);
+    lines
+}
+
+/// Un renglón por cada pieza que quedó peor, de la que más perdió a la que menos.
+pub(super) fn hurt_lines(armor: &Armor, before: &[f32], after: &[f32], room: usize, lang: Lang) -> Vec<String> {
+    let mut hurt: Vec<(f32, usize)> = (0..armor.components.len()).map(|i| (before[i] - after[i], i)).collect();
+    hurt.retain(|&(lost, _)| lost > 0.005);
+    hurt.sort_by(|a, b| b.0.total_cmp(&a.0));
     // Si no entran todas, el último renglón cuenta las que faltan.
     let shown = if hurt.len() > room { room - 1 } else { hurt.len() };
+    let mut lines: Vec<String> = Vec::new();
     lines.extend(hurt[..shown].iter().map(|&(_, i)| {
-        let (module, health) = (&armor.components[i], hit.after[i]);
+        let (module, health) = (&armor.components[i], after[i]);
         let mut name = lang.part(&module.name).to_string();
         if let Some(first) = name.get(..1) {
             name = first.to_uppercase() + &name[1..];
@@ -447,9 +454,6 @@ fn summary(armor: &Armor, hit: &Pierced, before: &[f32], lang: Lang) -> Vec<Stri
     if hurt.len() > shown {
         let rest = hurt.len() - shown;
         lines.push(lang.of((format!("and {rest} more"), format!("y {rest} más"))));
-    }
-    if hurt.is_empty() && hit.ending.is_none() {
-        lines.push(lang.of(("Hit nothing vital", "No alcanzó nada importante")).into());
     }
     lines
 }
@@ -529,7 +533,7 @@ fn play(
 }
 
 /// Forma reconocible de cada pieza interna, dentro de la caja que ocupa en los cálculos.
-fn shape(module: &Module) -> Mesh {
+pub(super) fn shape(module: &Module) -> Mesh {
     let size = Vec3::new(module.size.0 as f32, module.size.1 as f32, module.size.2 as f32);
     let half = size / 2.0;
     let tube = |radius: f32, length: f32| Cylinder::new(radius, length).mesh().resolution(14).build();
@@ -581,6 +585,14 @@ fn shape(module: &Module) -> Mesh {
             join(&mut first, rounds);
             first
         }
+        // La rejilla, con sus listones.
+        Kind::Engine if module.exposed => {
+            let slat = Vec3::new(size.x, size.y, size.z / 11.0);
+            let mut slats = (0..6).map(|i| block(slat).translated_by(Vec3::Z * (2 * i - 5) as f32 * slat.z)).collect::<Vec<_>>();
+            let mut grille = slats.remove(0);
+            join(&mut grille, slats);
+            grille
+        }
         // Radial, con sus nueve cilindros.
         Kind::Engine => {
             let radius = half.x.min(half.y);
@@ -617,7 +629,7 @@ fn join(mesh: &mut Mesh, parts: Vec<Mesh>) {
 
 #[cfg(test)]
 mod tests {
-    use armor::{Hit, Part, Penetrator, Verdict, strike};
+    use armor::{Hit, Penetrator, Verdict, strike};
     use bevy::{camera::primitives::MeshAabb, math::DVec3};
 
     use super::*;

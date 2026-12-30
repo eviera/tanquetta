@@ -8,7 +8,7 @@ mod penetrator;
 mod plan;
 mod strike;
 
-pub use condition::{Condition, Event, Fate};
+pub use condition::{Condition, Event, Fate, HARMLESS};
 pub use penetrator::Penetrator;
 pub use plan::{Armor, Component, Face, Kind, Mount, Part, Plate, Side, Vent, Wear};
 pub use strike::{Hit, Report, Turret, Verdict, strike};

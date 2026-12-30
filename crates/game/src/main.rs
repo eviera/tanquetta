@@ -142,6 +142,7 @@ fn main() {
             (sight::SightHudPlugin, binoculars::BinocularsHudPlugin),
             damage::bar::BarPlugin,
             damage::hitcam::HitcamPlugin,
+            damage::chart::ChartPlugin,
         ));
     }
     app.add_plugins(lang::LangPlugin {

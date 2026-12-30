@@ -1,4 +1,6 @@
-use crate::{Armor, Kind, Mount, Report, Verdict};
+use glam::{DQuat, DVec3};
+
+use crate::{Armor, Component, Kind, Mount, Report, Turret, Verdict};
 
 /// Energía de un impacto típico de 2 cm, en joules: la escala de `Wear`.
 const TYPICAL: f64 = 30_000.0;
@@ -6,6 +8,31 @@ const TYPICAL: f64 = 30_000.0;
 const FIRE: f64 = 5.0;
 /// Segundos que tarda en arder la munición que está detrás de paneles. ESTIMADO.
 const VENTING: f64 = 9.0;
+
+/// Choques, todo ESTIMADO. Joules por kilo de tanque: hasta el primero no pasa nada, y de ahí al segundo se destroza lo que tocó. Contra
+/// una roca son unos 9 y unos 27 km/h.
+pub const HARMLESS: f64 = 3.0;
+const WRECKING: f64 = 28.0;
+/// Metros en los que el golpe se siente adentro del tanque, y puntos de integridad que cuesta uno que destroza.
+const JOLT: f64 = 0.5;
+const DENT: f64 = 6.0;
+
+/// Cuánto sufre una pieza un golpe que le da de lleno.
+fn frailty(part: &Component) -> f64 {
+    match part.kind {
+        Kind::Track(_) => 1.1,
+        Kind::Gun if part.exposed => 1.1,
+        Kind::Gun => 0.15,
+        Kind::Optics => 0.8,
+        Kind::Transmission => 0.6,
+        Kind::Engine => 0.4,
+        Kind::TurretRing | Kind::Radio => 0.5,
+        Kind::Fuel => 0.3,
+        Kind::Crew => 0.35,
+        // Los estantes aguantan.
+        Kind::Ammo => 0.0,
+    }
+}
 
 /// Nombre del artillero en los datos.
 const GUNNER: &str = "artillero";
@@ -144,6 +171,44 @@ impl Condition {
         }
         if let Some(fate) = ending {
             events.push(self.doom(fate));
+        }
+        events
+    }
+
+    /// Un choque de `severity` joules por kilo, que tocó al tanque en `points`, en sus ejes. Lastima lo que está cerca, y si es muy
+    /// fuerte sacude a toda la tripulación. No prende fuego: si agota el tanque, queda tirado.
+    pub fn crash(
+        &mut self,
+        armor: &Armor,
+        turret: &Turret,
+        points: &[DVec3],
+        severity: f64,
+        roll: &mut dyn FnMut() -> f64,
+    ) -> Vec<Event> {
+        let mut events = Vec::new();
+        let force = (severity - HARMLESS) / (WRECKING - HARMLESS);
+        if self.fate.is_some() || force <= 0.0 {
+            return events;
+        }
+        let spin = DQuat::from_rotation_y(-turret.yaw);
+        for (i, part) in armor.components.iter().enumerate() {
+            let own = |point: &DVec3| if part.mount == Mount::Turret { spin * (*point - turret.pivot) } else { *point };
+            let away = points.iter().map(|point| part.distance(own(point))).fold(f64::INFINITY, f64::min);
+            let shaken = if part.kind == Kind::Crew { 0.12 * (force - 1.0).max(0.0) } else { 0.0 };
+            let hurt = (force * (-away / JOLT).exp() * frailty(part) + shaken) * (0.85 + 0.3 * roll());
+            let before = self.health[i];
+            // Lo que apenas se movió no cuenta.
+            let after = if hurt < 0.03 { before } else { (before - hurt).max(0.0) };
+            self.health[i] = after;
+            self.integrity -= part.weight * (before - after);
+            if before > 0.0 && after == 0.0 {
+                events.push(Event::Broken(i));
+            }
+        }
+        self.integrity -= DENT * force;
+        let mut crew = armor.components.iter().zip(&self.health).filter(|(part, _)| part.kind == Kind::Crew);
+        if self.integrity <= 0.0 || crew.all(|(_, &health)| health == 0.0) {
+            events.push(self.doom(Fate::KnockedOut));
         }
         events
     }

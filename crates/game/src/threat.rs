@@ -6,7 +6,7 @@ use bevy::{math::Rot2, prelude::*};
 use crate::{
     camera::{CameraSet, Orbit, Shake},
     controls::{Player, Switch},
-    damage::{Damage, Dying, TankHit, faults::Repairs},
+    damage::{Damage, Dying, TankHit, crash::Crash, faults::Repairs},
     instruments::{MINIMAP_TOP, Panel},
     lang::Lang,
     menu::Menu,
@@ -167,6 +167,7 @@ fn spawn(mut commands: Commands) {
 fn notice(
     mut impacts: MessageReader<Impact>,
     mut hits: MessageReader<TankHit>,
+    mut crashes: MessageReader<Crash>,
     mut shake: ResMut<Shake>,
     player: Query<Entity, With<Player>>,
     mut report: Single<(&mut Report, &mut Text)>,
@@ -192,6 +193,9 @@ fn notice(
             };
             *pointer = Pointer { toward, age: 0.0, color };
         }
+    }
+    for crash in crashes.read().filter(|crash| crash.tank == player) {
+        shake.0 = shake.0.max(0.05 * crash.severity.sqrt()).min(0.4);
     }
     for hit in hits.read().filter(|hit| hit.tank == player) {
         let (since, text) = &mut *report;

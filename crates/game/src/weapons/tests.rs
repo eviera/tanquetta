@@ -11,9 +11,11 @@ use super::{projectile::ricochet, *};
 use crate::{
     camera::{Follow, Orbit, Shake, aim_direction},
     controls::{CameraInput, Player},
-    damage::{Damage, DamagePlugin, Dying, faults::Repairs, part_of},
+    damage::{Damage, DamagePlugin, Dying, crash::Crash, faults::Repairs, part_of},
     physics::{PhysicsCorePlugin, TICK_RATE, ground_layers},
+    scatter::Rock,
     sight::{Sight, lase, look_through, toggle},
+    town::Masonry,
     vehicle::{Driver, VehiclePlugin, spawn_body},
 };
 
@@ -734,4 +736,83 @@ fn broken_parts_stop_working_until_the_crew_fixes_them() {
     range.run(1.0);
     assert!(reloading(&range), "el cañón no volvió a tirar");
     assert!(range.app.world().get::<Repairs>(range.tank).unwrap().jobs.is_empty());
+}
+
+/// Choca a `speed` km/h contra una pared de lo que sea, con la torreta hacia adelante o hacia atrás, y devuelve los golpes y cómo quedó.
+fn ram(model: Model, wall: impl Bundle, speed: f32, backwards: bool) -> (Vec<Crash>, Damage) {
+    #[derive(Resource, Default)]
+    struct Blows(Vec<Crash>);
+    let mut range = Range::with(model, 90.0, 0.0);
+    range.app.init_resource::<Blows>().add_systems(Update, |mut crashes: MessageReader<Crash>, mut blows: ResMut<Blows>| {
+        blows.0.extend(crashes.read().cloned());
+    });
+    let armor = match model {
+        Model::PanzerII => Armor::panzer_ii(),
+        Model::Tiger => Armor::tiger(),
+        Model::Sherman => Armor::sherman(),
+        Model::Abrams => Armor::m1a2(),
+    };
+    range.app.world_mut().entity_mut(range.tank).insert(Damage::new(Arc::new(armor)));
+    if backwards {
+        range.app.world_mut().get_mut::<Turret>(range.tank).unwrap().yaw = std::f32::consts::PI;
+    }
+    range.run(1.0);
+    let world = range.app.world_mut();
+    // Bien cerca: nadie acelera, y el tanque frena solo.
+    let spec = TankSpec::of(model);
+    let muzzle = spec.turret.barrel.1 - spec.turret.pivot.2 - spec.turret.gun_pivot.2;
+    let reach = if backwards { spec.length() / 2.0 } else { muzzle.max(spec.length() / 2.0) };
+    let place = Transform::from_xyz(0.0, 2.0, world.get::<Position>(range.tank).unwrap().z - reach - 0.8);
+    world.spawn((RigidBody::Static, Collider::cuboid(12.0, 4.0, 1.0), place, ground_layers(), wall));
+    world.get_mut::<LinearVelocity>(range.tank).unwrap().0 = Vec3::NEG_Z * speed / 3.6;
+    range.run(1.5);
+    let world = range.app.world_mut();
+    let blows = std::mem::take(&mut world.resource_mut::<Blows>().0);
+    (blows, world.entity_mut(range.tank).take::<Damage>().unwrap())
+}
+
+/// De a poco no pasa nada; a fondo contra una roca se rompe el tren de rodaje; una pared duele menos, y el borde del mapa, nada.
+#[test]
+fn crashes_hurt_according_to_their_energy() {
+    let worst = |damage: &Damage, kind: fn(armor::Kind) -> bool| {
+        let parts = damage.armor.components.iter().zip(&damage.condition.health);
+        parts.filter(|(part, _)| part.exposed && kind(part.kind)).map(|(_, &health)| health).fold(1.0, f64::min)
+    };
+    let tracks = |damage: &Damage| worst(damage, |kind| matches!(kind, armor::Kind::Track(_)));
+    let gun = |damage: &Damage| worst(damage, |kind| kind == armor::Kind::Gun);
+    for (model, fast) in [(Model::PanzerII, 27.0), (Model::Tiger, 24.0), (Model::Sherman, 25.0), (Model::Abrams, 48.0)] {
+        let (slow, unharmed) = ram(model, Rock, 6.0, true);
+        assert!(unharmed.condition.health.iter().all(|&health| health == 1.0), "{model:?} despacio: {slow:?}");
+        let (blows, rock) = ram(model, Rock, fast, true);
+        let (soft, wall) = ram(model, Masonry, fast, true);
+        let (_, poked) = ram(model, Rock, fast, false);
+        println!(
+            "{model:?} a {fast} km/h: roca {:.0?} J/kg, oruga {:.2}, integridad {:.0}; pared {:.0?} J/kg, oruga {:.2}, integridad {:.0}; con el cañón adelante {:.2}, integridad {:.0}",
+            blows.iter().map(|blow| blow.severity).collect::<Vec<_>>(),
+            tracks(&rock),
+            rock.condition.integrity,
+            soft.iter().map(|blow| blow.severity).collect::<Vec<_>>(),
+            tracks(&wall),
+            wall.condition.integrity,
+            gun(&poked),
+            poked.condition.integrity,
+        );
+        assert_eq!(blows.len(), 1, "{model:?}: un choque es un solo golpe");
+        assert!(tracks(&rock) < 0.6 && tracks(&wall) > tracks(&rock));
+        assert!(rock.condition.fate.is_none() && rock.condition.integrity > 25.0);
+        // Al Panzer II el cañón no le sobresale.
+        assert!(model == Model::PanzerII || gun(&poked) < 0.65);
+        assert!(ram(model, (), fast, true).0.is_empty());
+    }
+}
+
+/// En un choque entre dos tanques, el liviano la pasa mucho peor.
+#[test]
+fn the_light_tank_gets_the_worst_of_it() {
+    let (mut range, sherman) = with_sherman(4.4);
+    range.app.world_mut().get_mut::<LinearVelocity>(range.tank).unwrap().0 = Vec3::NEG_Z * 7.5;
+    range.run(1.5);
+    let (panzer, other) = (range.integrity(range.tank), range.integrity(sherman));
+    println!("a fondo contra el costado de un Sherman: Panzer II {panzer:.1}, Sherman {other:.1}");
+    assert!(panzer < 97.0 && other > 98.0);
 }

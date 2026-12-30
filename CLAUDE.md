@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8, el pueblo (fase 11), el Tiger, el comandante, los enemigos que disparan, los binoculares y las averías aprobados por Emi.** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8, el pueblo (fase 11), el Tiger, el comandante, los enemigos que disparan, los binoculares y las averías aprobados por Emi.** Falta que pruebe el daño por choque y el recuadro de averías. Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -346,6 +346,14 @@ jugador se destruye igual que los demás.
 - Los enemigos no reparan: dejarlos quietos es una manera de ganarles.
 - Se ven en una lista arriba del minimapa (`threat.rs`) y las canta el comandante.
 
+**Daño por choque** (`damage/crash.rs`, `Condition::crash`; pedido de Emi), para todos los tanques, con todos los valores `ESTIMADOS`:
+
+- La energía sale de las masas y de la velocidad con la que se cierran en el punto de contacto. Daña según la energía **por kilo propio**: el
+  liviano la pasa mucho peor. Contra una roca, hasta unos 9 km/h no pasa nada, y a unos 27 se destroza lo que tocó.
+- Se lastima lo que está cerca del golpe: orugas, mira, transmisión y, si es muy fuerte, la tripulación. **Si el cañón sobresale, pega primero y se
+  daña él.** Una pared duele algo más de la mitad que una roca. Las caídas también cuentan (`FALL`); el borde invisible del mapa, no.
+- No prende fuego: si agota el tanque, queda fuera de combate sin explotar.
+
 **Marcas** (`marks.rs`): raspón si rebotó, abolladura si no pasó, agujero negro si perforó y hollín en estrella si explotó. Son
 recortes de la malla golpeada, así que siguen la curva de la chapa. El negro es solo para lo que perforó.
 
@@ -362,6 +370,10 @@ en rayos X, visto desde el lado del que vino el tiro, con el recorrido del proye
 con los tiros que perforan el blindaje**: ni rebotes, ni abolladuras, ni orugas. Los tiros de una ráfaga se suman en el mismo
 recuadro, que se va a los 5 s del último. Las formas de las piezas salen de sus cajas en los datos (`shape`). Es una escena aparte, con
 su cámara y su capa, que solo trabaja mientras se ve; por eso la cámara del jugador se busca con `With<Orbit>` y no con `With<Camera3d>`.
+
+**Recuadro de averías** (`chart.rs`, pedido de Emi, como en iRacing): arriba a la izquierda, el tanque del jugador **visto desde arriba**, con el frente
+hacia arriba. Sale cada vez que algo queda peor, por un tiro o por un choque, y se va a los 5 s. Los colores son los de los rayos X; lo recién dañado
+titila, y un anillo marca dónde fue el golpe. La torreta se dibuja siempre hacia adelante, y las miras, más grandes de lo que son.
 
 ## 8. Cámara, mira y controles
 
@@ -452,7 +464,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   marcha y vueltas solo alimentan los indicadores y el sonido. Los tests `stick_ride_*` manejan con un pulgar tembloroso
   simulado y fallan si hay tirones o cabeceo de más: correrlos ante cualquier cambio de manejo.
 - **Choques:** casco, orugas, torreta y cañón son sólidos, igual que las rocas, los tanques y la carcasa. Las piedras
-  chicas no frenan y los arbustos se aplastan. El daño por choque queda para más adelante.
+  chicas no frenan y los arbustos se aplastan. Los golpes fuertes lastiman (sección 7).
 - **Disparo** (`weapons/`): `gun.rs` lleva cargadores y cadencia, `projectile.rs` el vuelo, los choques y los rebotes, y
   `effects.rs` lo que se ve. Cada impacto sale como mensaje `Impact`, con la pieza golpeada y el resultado.
   Los tiros muy rasantes rebotan en arena y roca (ángulos `ESTIMADOS`); en los tanques lo decide el blindaje.
@@ -712,7 +724,7 @@ Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 - [ ] En el editor, poder limitar el mapa a la Segunda Guerra, a la guerra moderna, o dejarlo mixto.
 - [x] ~~Binoculares con aumento variable, que miran para donde canta el comandante.~~
 - [x] ~~Que las averías del tanque del jugador afecten su manejo: oruga cortada, motor o transmisión rotos, torreta trabada, etc.~~
-- [ ] Daño por choque.
+- [x] ~~Daño por choque, y un recuadro con el tanque propio visto desde arriba que muestra qué se dañó.~~
 - [ ] Que la hora avance durante la partida, con un multiplicador de velocidad configurable en el editor.
 
 ## 11. Riesgos

@@ -493,6 +493,7 @@ mod tests {
     use super::*;
     use crate::{
         ai::AiPlugin,
+        damage::crash::{self, Crash},
         physics::{GroundPlugin, PhysicsCorePlugin, TICK_RATE},
         vehicle::{VehiclePlugin, spawn_body, spec::TankSpec},
     };
@@ -596,6 +597,15 @@ mod tests {
         }
     }
 
+    /// Los choques que lastiman: joules por kilo, y contra qué.
+    #[derive(Resource, Default)]
+    struct Bumps(Vec<(f32, crate::weapons::projectile::Surface)>);
+
+    fn count_bumps(mut crashes: MessageReader<Crash>, mut bumps: ResMut<Bumps>) {
+        let hard = crashes.read().filter(|crash| crash.severity as f64 > armor::HARMLESS);
+        bumps.0.extend(hard.map(|crash| (crash.severity, crash.against)));
+    }
+
     /// Metros recorridos y la parada más larga de cada tanque.
     fn stroll(seed: u32, seconds: f64) -> Vec<(f32, f32)> {
         use map::{Climate, Land, Town};
@@ -608,6 +618,8 @@ mod tests {
             app.world_mut().query_filtered::<Entity, With<crate::world::Scenery>>().iter(app.world()).collect();
         old.into_iter().for_each(|entity| _ = app.world_mut().despawn(entity));
         app.world_mut().run_schedule(crate::world::LayOut);
+        app.add_message::<Crash>().init_resource::<crash::Recent>().init_resource::<Bumps>();
+        app.add_systems(FixedPostUpdate, (crash::feel, count_bumps).chain().after(avian3d::prelude::PhysicsSystems::Last));
         let bodies = crate::town::solids(app.world().resource::<Terrain>());
         app.world_mut().spawn_batch(bodies);
         let starts: Vec<Vec2> = {
@@ -659,6 +671,10 @@ mod tests {
                 }
             }
         }
+        let bumps = &app.world().resource::<Bumps>().0;
+        println!("pueblo {seed}: choques que lastiman: {bumps:.1?}");
+        // Cinco tanques, tres minutos: alguno puede pasar, pero que no se destrocen solos.
+        assert!(bumps.len() <= 5 && bumps.iter().all(|bump| bump.0 < 12.0), "chocan demasiado: {bumps:.1?}");
         notes.into_iter().map(|(travelled, longest, ..)| (travelled, longest)).collect()
     }
 }

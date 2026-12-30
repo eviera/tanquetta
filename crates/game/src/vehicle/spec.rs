@@ -258,6 +258,12 @@ impl TankSpec {
         )
     }
 
+    /// Largo del casco, sin el cañón.
+    pub fn length(&self) -> f32 {
+        let ends = self.hull.iter().flat_map(|prism| prism.profile.iter().map(|point| point.1.abs()));
+        2.0 * ends.fold(0.0, f32::max)
+    }
+
     /// Extremos de la oruga, el de adelante y el de atrás.
     pub fn track_ends(&self) -> [(f32, f32, f32, f32); 2] {
         let TrackSpec { sprocket, idler, .. } = self.track;

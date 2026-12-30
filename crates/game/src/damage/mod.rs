@@ -1,6 +1,8 @@
 //! Daño de los tanques: qué hace cada impacto, marcas, fuego, explosiones y barra de integridad.
 
 pub mod bar;
+pub mod chart;
+pub mod crash;
 pub mod fate;
 pub mod faults;
 pub mod hitcam;
@@ -9,6 +11,7 @@ pub mod marks;
 use std::sync::Arc;
 
 use armor::{Armor, Condition, Event, Fate, Hit, Kind, Part, Penetrator, Report, Side, Verdict, strike};
+use avian3d::prelude::PhysicsSystems;
 use bevy::prelude::*;
 use map::{Model, Unit};
 
@@ -28,6 +31,10 @@ impl Plugin for DamagePlugin {
             .add_message::<TankHit>()
             .add_message::<Pierced>()
             .add_message::<faults::FaultNews>()
+            .add_message::<crash::Crash>()
+            .init_resource::<crash::Recent>()
+            // Después de mover los cuerpos: ahí se sabe a qué velocidad se tocaron.
+            .add_systems(FixedPostUpdate, (crash::feel, crash::hurt).chain().after(PhysicsSystems::Last))
             .add_systems(FixedUpdate, (apply, burn, faults::tend).chain().after(projectile::fly));
     }
 }

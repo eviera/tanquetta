@@ -22,7 +22,7 @@ use map::Model;
 use crate::{
     camera::{self, Orbit},
     controls::Player,
-    damage::{Damage, Dying, TankHit},
+    damage::{Damage, Dying, TankHit, crash::Crash},
     menu::{Blip, Menu},
     tank::TankModel,
     vehicle::{Driver, Tank, VehicleState},
@@ -230,7 +230,7 @@ impl Plugin for AudioPlugin {
                 Update,
                 (
                     hush.after(Restarting).run_if(on_message::<Restart>),
-                    (hear_shots, hear_impacts, hear_reloads),
+                    (hear_shots, hear_impacts, hear_crashes, hear_reloads),
                     arrive,
                     (start_hums, run_hums),
                     steer_voices,
@@ -466,6 +466,24 @@ fn hear_impacts(
         if let (Some((_, at)), Ok(place)) = (hit.broken_track, places.get(hit.tank)) {
             sounds.write(Sound::new(Clip::TrackBreak, place.transform_point(at)).after(0.05));
         }
+    }
+}
+
+/// Chapa contra chapa, contra piedra o contra el suelo.
+fn hear_crashes(mut crashes: MessageReader<Crash>, mut sounds: MessageWriter<Sound>) {
+    let mut last = None;
+    for crash in crashes.read() {
+        // Entre dos tanques hay un aviso por cada uno, y es un solo ruido.
+        if last.replace(crash.place).is_some_and(|last: Vec3| last.distance(crash.place) < 0.5) {
+            continue;
+        }
+        let force = (crash.energy / 150_000.0).powf(0.3).clamp(0.25, 1.2);
+        let clips: &[Clip] = match crash.against {
+            Surface::Rock | Surface::Masonry => &[Clip::Clang, Clip::Rock],
+            Surface::Sand => &[Clip::Sand],
+            _ => &[Clip::Clang],
+        };
+        sounds.write_batch(clips.iter().map(|&clip| Sound::new(clip, crash.place).gain(force)));
     }
 }
 
