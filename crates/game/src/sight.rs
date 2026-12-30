@@ -20,6 +20,7 @@ use bevy::{anti_alias::taa::TemporalAntiAliasing, light::CascadeShadowConfig, pr
 use map::noise::fbm;
 
 use crate::{
+    binoculars::Eyepiece,
     camera::{self, FixedView, Follow, Orbit, Shake, hull_slope, orbit_towards},
     controls::{CameraInput, Player},
     damage::Dying,
@@ -93,9 +94,14 @@ impl Sight {
     /// Sale de la mira y devuelve el lente de la cámara.
     pub fn leave(&mut self, projection: &mut Projection) {
         self.active = false;
-        if let Projection::Perspective(lens) = projection {
-            lens.fov = FRAC_PI_4;
-        }
+        bare_eye(projection);
+    }
+}
+
+/// El lente de la tercera persona.
+pub fn bare_eye(projection: &mut Projection) {
+    if let Projection::Perspective(lens) = projection {
+        lens.fov = FRAC_PI_4;
     }
 }
 
@@ -129,7 +135,7 @@ impl SightSpec {
     }
 }
 
-fn direction(yaw: f32, pitch: f32) -> Vec3 {
+pub fn direction(yaw: f32, pitch: f32) -> Vec3 {
     Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0) * Vec3::NEG_Z
 }
 
@@ -338,26 +344,27 @@ pub fn look_through(
 }
 
 /// Lado del cuadrado que ocupa el campo de visión, en puntos.
-fn field(screen: Vec2) -> f32 {
+pub fn field(screen: Vec2) -> f32 {
     screen.min_element() * FIELD
 }
 
 /// Tangente de la mitad del ángulo vertical de la cámara, para que el círculo abarque el campo real de la mira.
-fn half_height(degrees: f32, screen: Vec2) -> f32 {
+pub fn half_height(degrees: f32, screen: Vec2) -> f32 {
     (degrees.to_radians() / 2.0).tan() * screen.y / field(screen)
 }
 
-/// Por la mira se ve lejos: las sombras tienen que llegar hasta ahí. Y al cambiar de vista no sirve la imagen anterior.
+/// Por la mira y por los binoculares se ve lejos: las sombras tienen que llegar hasta ahí. Y al cambiar de vista no sirve la imagen anterior.
 fn adapt_view(
-    sight: Res<Sight>,
-    mut was: Local<bool>,
+    eyepiece: Eyepiece,
+    mut was: Local<(bool, bool)>,
     mut shadows: Query<&mut CascadeShadowConfig>,
     mut smoothing: Query<&mut TemporalAntiAliasing>,
 ) {
-    if std::mem::replace(&mut *was, sight.active) == sight.active {
+    let now = (eyepiece.sight.active, eyepiece.binoculars.active);
+    if std::mem::replace(&mut *was, now) == now {
         return;
     }
-    shadows.iter_mut().for_each(|mut shadows| *shadows = sun_shadows(sight.active));
+    shadows.iter_mut().for_each(|mut shadows| *shadows = sun_shadows(eyepiece.up()));
     smoothing.iter_mut().for_each(|mut smoothing| smoothing.reset = true);
 }
 

@@ -14,9 +14,9 @@ use bevy::prelude::*;
 use common::prefs;
 
 use crate::{
+    binoculars::Eyepiece,
     controls::{Player, Switch},
     menu::Menu,
-    sight::Sight,
     terrain::Terrain,
 };
 
@@ -99,9 +99,14 @@ fn choose_reach(terrain: Res<Terrain>, player: Query<&Transform, With<Player>>, 
     reach.set_if_neq(Reach(if among_houses { TOWN_RANGE } else { RANGE }));
 }
 
-/// Por la mira solo se ven los aparatos de puntería, y en la pausa se van para no pisarse con el menú.
-fn show(instruments: Res<Instruments>, sight: Res<Sight>, menu: Option<Res<Menu>>, mut panels: Query<(&Panel, &mut Visibility)>) {
-    let away = sight.active || menu.is_some_and(|menu| menu.open());
+/// Por la mira y por los binoculares solo se ven los aparatos de puntería, y en la pausa se van para no pisarse con el menú.
+fn show(
+    instruments: Res<Instruments>,
+    eyepiece: Eyepiece,
+    menu: Option<Res<Menu>>,
+    mut panels: Query<(&Panel, &mut Visibility)>,
+) {
+    let away = eyepiece.up() || menu.is_some_and(|menu| menu.open());
     for (panel, mut visibility) in &mut panels {
         let on = match panel.0 {
             Switch::Map => instruments.map,

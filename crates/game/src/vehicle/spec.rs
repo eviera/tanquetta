@@ -21,6 +21,7 @@ pub struct TankSpec {
     pub brake_force: f32,
     /// Cámara del jugador: altura del punto que mira y distancia, en metros.
     pub camera: (f32, f32),
+    pub binoculars: BinocularsSpec,
     pub handling: HandlingSpec,
     pub turret: TurretSpec,
     pub hull: Vec<Prism>,
@@ -131,6 +132,20 @@ pub struct TurretSpec {
     pub coaxial: Option<(f32, f32, f32)>,
     #[serde(default)]
     pub sight: Option<SightSpec>,
+}
+
+/// Binoculares del comandante.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct BinocularsSpec {
+    /// Campo aparente, en grados: el real es este dividido por el aumento.
+    pub apparent: f32,
+    /// Aumento menor y mayor, y con el que se empieza.
+    pub zoom: (f32, f32),
+    pub usual: f32,
+    /// Alcance del telémetro láser, en metros, si tienen.
+    #[serde(default)]
+    pub laser: Option<f32>,
 }
 
 /// Mira del artillero.

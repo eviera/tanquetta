@@ -37,6 +37,9 @@
     ),
     brake_force: 140000, // ESTIMADO
     camera: (2.75, 12.0),
+    // Binocular M3, 6x30: 8°30' de campo (dehilster.info/docs/PeterAbrahams/milusarm.txt). El aumento variable es una licencia de juego: los
+    // reales eran fijos.
+    binoculars: (apparent: 51, zoom: (4, 12), usual: 6),
     // Cómo maneja el conductor: en m/s², grados/s y grados/s². Todo ESTIMADO, elegido para que sea fluido.
     handling: (
         top_speed: 25,

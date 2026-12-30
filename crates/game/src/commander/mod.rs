@@ -81,6 +81,8 @@ const GRUDGE: f32 = 12.0;
 /// Segundos entre dos avisos de que les tiran, y los que vale uno.
 const ALARM_WAIT: f32 = 20.0;
 const ALARM_LASTS: f32 = 1.5;
+/// Segundos que sigue señalando para donde cantó, para el que se ponga los binoculares.
+const POINTING: f32 = 12.0;
 /// Metros a los que un tiro ajeno cuenta como que les tiran.
 const CLOSE_CALL: f32 = 25.0;
 /// Uno está apuntando si su cañón pasa a menos de esto, en radianes.
@@ -99,6 +101,8 @@ struct Sighting {
     known: bool,
     /// Segundos desde que no lo ve.
     unseen: f32,
+    /// Dónde lo vio por última vez.
+    place: Vec3,
     called: bool,
     /// Cuánto le erra a su distancia, de −1 a 1.
     slip: f32,
@@ -132,7 +136,16 @@ pub struct Commander {
     alarm_wait: f32,
     /// Lo que falta contestar.
     answers: VecDeque<Vec<Entity>>,
+    /// Lo último que cantó, y hace cuánto.
+    pointed: Option<(Toward, f32)>,
     dice: Dice,
+}
+
+/// Hacia dónde señala.
+#[derive(Clone, Copy, Debug)]
+enum Toward {
+    Tank(Entity),
+    Way(Vec3),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,12 +167,21 @@ impl Commander {
             alarm: None,
             alarm_wait: 0.0,
             answers: VecDeque::new(),
+            pointed: None,
             dice: Dice(seed),
         }
     }
 
     pub fn voice(&self) -> Option<Voice> {
         self.voice.map(|(_, voice)| voice)
+    }
+
+    /// El lugar de lo último que cantó, si fue recién. Vale una vez: después se mira para donde se quiera. Es donde lo vio, no donde esté.
+    pub fn pointing(&mut self, eye: Vec3) -> Option<Vec3> {
+        match self.pointed.take()?.0 {
+            Toward::Tank(tank) => self.sightings.get(&tank).map(|sighting| sighting.place + Vec3::Y * 1.3),
+            Toward::Way(way) => Some(eye + way.normalize_or_zero() * 1000.0),
+        }
     }
 
     /// Partida nueva: olvida todo y se sortea quién habla.
@@ -329,7 +351,7 @@ fn look(
             sighting.known = true;
             sighting.slip = commander.dice.range(-1.0, 1.0);
         }
-        sighting.unseen = 0.0;
+        (sighting.unseen, sighting.place) = (0.0, at.0);
     }
     if sweep {
         commander.sweep = Some(Sweep::Done);
@@ -429,6 +451,8 @@ fn decide(
         return;
     }
     commander.busy -= time.delta_secs();
+    commander.pointed =
+        commander.pointed.map(|(toward, age)| (toward, age + time.delta_secs())).filter(|&(_, age)| age < POINTING);
     if !is_well(damage) {
         commander.answers.clear();
         if asked && commander.busy <= 0.0 {
@@ -494,6 +518,7 @@ fn decide(
         return;
     } else if let Some((way, _)) = commander.alarm.take() {
         commander.alarm_wait = ALARM_WAIT;
+        commander.pointed = Some((Toward::Way(way), 0.0));
         commander.busy = say(Call::UnderFire { hour: hour(hull, way) }, &mut commander.dice);
         return;
     } else {
@@ -508,6 +533,7 @@ fn decide(
     };
     if let Some(call) = call(&group, &commander.sightings, spec, hull) {
         commander.busy = say(call, &mut commander.dice);
+        commander.pointed = group.first().map(|lead| (Toward::Tank(lead.tank), 0.0));
         for mark in &group {
             if let Some(sighting) = commander.sightings.get_mut(&mark.tank) {
                 sighting.called = true;

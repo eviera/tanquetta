@@ -7,6 +7,7 @@ use bevy::{
 };
 
 use crate::{
+    binoculars::Binoculars,
     damage::Dying,
     menu::playing,
     mission::Mission,
@@ -20,6 +21,14 @@ use crate::{
 #[derive(Component)]
 pub struct Player;
 
+/// Qué hacer con los binoculares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Raise {
+    Toggle,
+    Up,
+    Down,
+}
+
 /// Pedidos a la cámara en este cuadro.
 #[derive(Resource, Default)]
 pub struct CameraInput {
@@ -29,9 +38,10 @@ pub struct CameraInput {
     pub recenter: bool,
     /// Entra o sale de la mira.
     pub sight: bool,
+    pub binoculars: Option<Raise>,
     /// Lo mismo que `look`, a la velocidad que hace falta mirando por la mira.
     pub fine: Vec2,
-    /// Puntos que se mueve el dial de distancia.
+    /// Puntos que se mueve el dial de distancia, o el aumento de los binoculares.
     pub range: i32,
 }
 
@@ -61,7 +71,7 @@ impl Plugin for ControlsPlugin {
             .add_message::<AskCommander>()
             .add_systems(
                 PreUpdate,
-                (drive, look, use_sight, shoot, grab_cursor, ask_restart, switch, ask_commander)
+                (drive, look, use_sight, use_binoculars, shoot, grab_cursor, ask_restart, switch, ask_commander)
                     .chain()
                     .after(bevy::input::InputSystems)
                     .run_if(playing),
@@ -222,20 +232,49 @@ fn use_sight(
     *wheel = wheel.fract();
 }
 
+/// Segundos que hay que mantener LB para que sean los binoculares y no el cambio de munición.
+const RAISE_HOLD: f32 = 0.2;
+
+/// B los pone y los saca. En el control, LB: mientras se mantiene, se mira; un toque pasa a la munición siguiente. Va en ese botón porque
+/// deja libres los dos pulgares, para manejar y para mirar.
+fn use_binoculars(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    gamepads: Query<&Gamepad>,
+    mut held: Local<f32>,
+    mut camera: ResMut<CameraInput>,
+    mut player: Query<&mut Trigger, (With<Player>, Without<Dying>)>,
+) {
+    let before = *held;
+    let pressed = gamepads.iter().any(|gamepad| gamepad.pressed(GamepadButton::LeftTrigger));
+    *held = if pressed { before + time.delta_secs().max(1e-4) } else { 0.0 };
+    if before < RAISE_HOLD && *held >= RAISE_HOLD {
+        camera.binoculars = Some(Raise::Up);
+    } else if !pressed && before >= RAISE_HOLD {
+        camera.binoculars = Some(Raise::Down);
+    } else if !pressed && before > 0.0 {
+        player.iter_mut().for_each(|mut trigger| trigger.cycle = 1);
+    }
+    if keys.just_pressed(KeyCode::KeyB) {
+        camera.binoculars = Some(Raise::Toggle);
+    }
+}
+
 /// Segundos que hay que mantener la cruceta para prender o apagar algo.
 const SWITCH_HOLD: f32 = 0.45;
 
-/// Minimapa y radar: M y N, o mantener la cruceta hacia arriba o hacia abajo. Por la mira esas dos ponen la distancia, y ahí ninguno
-/// de los dos se ve: si se la apretó mirando, no cuenta.
+/// Minimapa y radar: M y N, o mantener la cruceta hacia arriba o hacia abajo. Por la mira esas dos ponen la distancia, y por
+/// los binoculares, el aumento; ahí ninguno de los dos se ve: si se la apretó mirando, no cuenta.
 fn switch(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
     sight: Option<Res<Sight>>,
+    binoculars: Option<Res<Binoculars>>,
     mut held: Local<[f32; 2]>,
     mut switches: MessageWriter<Switch>,
 ) {
-    let looking = sight.is_some_and(|sight| sight.active);
+    let looking = sight.is_some_and(|sight| sight.active) || binoculars.is_some_and(|binoculars| binoculars.active);
     let ways = [(KeyCode::KeyM, GamepadButton::DPadUp, Switch::Map), (KeyCode::KeyN, GamepadButton::DPadDown, Switch::Radar)];
     for ((key, button, switch), held) in ways.into_iter().zip(held.iter_mut()) {
         let before = *held;
@@ -285,6 +324,7 @@ pub fn shoot(
     buttons: Res<ButtonInput<MouseButton>>,
     gamepads: Query<&Gamepad>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
+    binoculars: Option<Res<Binoculars>>,
     mut armed: Local<bool>,
     mut player: Query<&mut Trigger, (With<Player>, Without<Dying>)>,
 ) {
@@ -294,17 +334,21 @@ pub fn shoot(
     }
     let pressed = |button| gamepads.iter().any(|gamepad| gamepad.pressed(button));
     let tapped = |button| gamepads.iter().any(|gamepad| gamepad.just_pressed(button));
+    // Con los binoculares puestos no se ve a dónde apunta el cañón: no se tira a ciegas.
+    let looking = binoculars.is_some_and(|binoculars| binoculars.active);
     for mut trigger in &mut player {
         trigger.main = keys.pressed(KeyCode::Space)
             || (*armed && buttons.pressed(MouseButton::Left))
             || pressed(GamepadButton::RightTrigger2);
+        trigger.main &= !looking;
         trigger.coaxial = keys.pressed(KeyCode::KeyF) || pressed(GamepadButton::RightTrigger);
+        trigger.coaxial &= !looking;
         for (round, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4].into_iter().enumerate() {
             if keys.just_pressed(key) {
                 trigger.select = Some(round);
             }
         }
-        if tapped(GamepadButton::LeftTrigger) || tapped(GamepadButton::DPadRight) {
+        if tapped(GamepadButton::DPadRight) {
             trigger.cycle = 1;
         } else if tapped(GamepadButton::DPadLeft) {
             trigger.cycle = -1;
@@ -387,7 +431,7 @@ mod tests {
         app.world_mut().entity_mut(tank).insert(Trigger::default());
         let mut gamepad = Gamepad::default();
         gamepad.digital_mut().press(GamepadButton::RightTrigger2);
-        gamepad.digital_mut().press(GamepadButton::LeftTrigger);
+        gamepad.digital_mut().press(GamepadButton::DPadRight);
         app.world_mut().spawn(gamepad);
         app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyF);
         // Un cuadro entero borraría el «recién apretado» del control simulado.
@@ -411,6 +455,29 @@ mod tests {
         app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().clear();
         app.world_mut().run_system_cached(use_sight).unwrap();
         assert!(!app.world().resource::<CameraInput>().sight);
+    }
+
+    /// Un toque de LB cambia la munición al soltarlo; mantenido, sube los binoculares y al soltarlo los baja.
+    #[test]
+    fn the_left_bumper_changes_ammunition_or_raises_the_binoculars() {
+        let (mut app, tank) = setup();
+        app.world_mut().entity_mut(tank).insert(Trigger::default());
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)));
+        let gamepad = app.world_mut().spawn(Gamepad::default()).id();
+        let mut hold = |frames: usize| {
+            app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().press(GamepadButton::LeftTrigger);
+            let mut asked = Vec::new();
+            for frame in 0..frames + 2 {
+                if frame == frames {
+                    app.world_mut().get_mut::<Gamepad>(gamepad).unwrap().digital_mut().release(GamepadButton::LeftTrigger);
+                }
+                app.update();
+                asked.extend(app.world().resource::<CameraInput>().binoculars);
+            }
+            (asked, std::mem::take(&mut app.world_mut().get_mut::<Trigger>(tank).unwrap().cycle))
+        };
+        assert_eq!(hold(2), (vec![], 1));
+        assert_eq!(hold(10), (vec![Raise::Up, Raise::Down], 0));
     }
 
     /// Hay que mantener la cruceta, y cada vez cambia una sola vez. Con el teclado alcanza un toque.

@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8, el pueblo (fase 11), el Tiger y el comandante aprobados por Emi; falta que apruebe a los enemigos que disparan y el pueblo agrandado, con carreteras.** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8, el pueblo (fase 11), el Tiger y el comandante aprobados por Emi; falta que apruebe a los enemigos que disparan, el pueblo agrandado, con carreteras, y los binoculares.** Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -387,6 +387,13 @@ Se entra con el menor y se cambia con C o R3, porque los botones de la distancia
 la caída, por el movimiento del blanco y el propio, y porque la mira va en otro lado. El cuadradito avisa que el cañón ya está en su lugar.
 Tiene 10 y 3 aumentos, que se cambian con los botones de la distancia o con C y R3. La retícula es una reconstrucción `ESTIMADA`.
 
+**Binoculares** (`binoculars.rs`, pedido de Emi): B, o mantener LB. Son del comandante: se mira para cualquier lado y el cañón sigue apuntando a
+donde estaba. Mientras tanto no se tira. Al ponérselos **miran para donde el comandante acaba de cantar** (`Commander::pointing`, hasta 12 s
+después y una sola vez); si no, para donde se apuntaba. Al bajarlos, la cámara queda en lo que se miraba; si se pide la mira, la torreta gira
+hacia ahí. El aumento es variable, de 4 a 12 (a 20 en el Abrams), y se recuerda: es una licencia pedida por Emi, los reales eran fijos,
+de 6 aumentos y unos 8,5° de campo. La escala está en milésimas: un Sherman de frente que ocupa 3 está a unos 900 m. El Abrams tiene láser.
+Lo que dependa de estar mirando por un ocular usa `Eyepiece::up`.
+
 **Torreta fija al doblar:** aunque el casco gire, sigue apuntando al mismo lugar. Es una ayuda de juego pedida por Emi, no
 histórica (`holds_aim` en la ficha). Para llegar a un blanco nuevo sí gira a su velocidad real.
 
@@ -404,16 +411,17 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Disparar lo elegido | Clic izquierdo o Espacio | RT |
 | Disparar la ametralladora sin elegirla | F | RB |
 | Entrar a la mira y salir | Clic derecho o Q | LT (L2) |
-| Elegir | 1 y 2 perforantes · 3 explosiva · 4 ametralladora (en el Abrams, 3 o 4) | LB (siguiente) o cruceta ← → |
+| Elegir | 1 y 2 perforantes · 3 explosiva · 4 ametralladora (en el Abrams, 3 o 4) | Tocar LB (siguiente) o cruceta ← → |
+| Binoculares | B (poner y sacar) | Mantener LB |
 | Recargar | R | X |
-| Distancia de la mira (Panzer II) o aumento (Abrams) | Rueda, o Z / X | Cruceta ↑ ↓ |
+| Distancia de la mira (Panzer II, Tiger) o aumento (Abrams, binoculares) | Rueda, o Z / X | Cruceta ↑ ↓ |
 | Frenar | Tecla contraria a la marcha (S si avanza); si se mantiene, retrocede | Stick izquierdo, igual |
 | Cámara a su posición original; por la mira, aumento (Tiger y Abrams) | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
 | Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
 | Ayuda / formas de choque / nivel gráfico | H / F3 / G | – |
 | Llamar al comandante | T | A |
-| Prender y apagar el minimapa / el radar | M / N | Mantener cruceta ↑ / ↓ (por la mira ponen la distancia) |
+| Prender y apagar el minimapa / el radar | M / N | Mantener cruceta ↑ / ↓ (por la mira y los binoculares ponen la distancia o el aumento) |
 | Pausa | Esc | Tocar Menú |
 
 La cámara en tercera persona **no tiene zoom**: el zoom es entrar a la mira, donde se ven solo los aparatos de puntería.
@@ -630,6 +638,7 @@ python -I tools/textures/build_town.py TEXTURAS_POLY_HAVEN RAMAS TRABAJO TIPOGRA
 blender -b --factory-startup --python tools/blender/build_ammo_icons.py      # con -- NOMBRES dibuja solo esos
 python tools/textures/build_hud_icons.py
 python tools/textures/build_sight.py
+python tools/textures/build_binoculars.py
 python -I tools/textures/build_sky.py CATÁLOGO_DE_YALE MAPA_DE_LA_LUNA
 python tools/textures/build_title.py FOTO TIPOGRAFÍAS      # cómo sacar la foto y qué tipografías: en el script; con - en vez de FOTO, solo las letras
 python tools/textures/build_controls.py DIAGRAMA_DE_XELU
@@ -690,8 +699,7 @@ Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 - [ ] Lluvia.
 - [ ] Infantería estadounidense, rusa o alemana.
 - [ ] En el editor, poder limitar el mapa a la Segunda Guerra, a la guerra moderna, o dejarlo mixto.
-- [ ] Binoculares: con el control, mientras se mantiene apretado un botón; con el teclado, la B los pone y los saca. De la misma época
-      que el tanque que se maneja: en el Abrams, por ejemplo, quizás con telémetro láser.
+- [x] ~~Binoculares con aumento variable, que miran para donde canta el comandante.~~
 - [ ] Que las averías del tanque del jugador afecten su manejo: oruga cortada, motor o transmisión rotos, torreta trabada, etc.
 - [ ] Daño por choque.
 - [ ] Que la hora avance durante la partida, con un multiplicador de velocidad configurable en el editor.
@@ -719,6 +727,8 @@ Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
   <https://en.wikipedia.org/wiki/Panzer_II>, <https://tank-afv.com/ww2/germany/Panzer-II.php>,
   <https://ww2-weapons.com/panzer-ii> (chapas agregadas) y <https://ww2db.com/vehicle_spec.php?q=c257> (techo y piso)
 - KwK 30, munición y perforación: <https://en.wikipedia.org/wiki/2_cm_KwK_30>
+- Binoculares: <https://ima-usa.com/products/original-german-wwii-hensoldt-wetzlar-6x30-dienstglass-binoculars>,
+  <https://www.dehilster.info/docs/PeterAbrahams/milusarm.txt> (M3) y <https://peo360portfolio.com/product-details/product/191> (M22)
 - Miras alemanas (TM-E 30-451, 1945): <https://lonesentry.com/blog/german-tank-and-armored-car-sights.html>
 - Retícula: <https://panzerworld.com/german-armor-optics> y, sobre la TZF 5b,
   <https://lonesentry.com/articles/ttt08/coaxial-sighting-telescope.html>

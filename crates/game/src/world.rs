@@ -19,6 +19,7 @@ use map::{Map, Motion, Who};
 
 use crate::{
     ai::{self, Patrol},
+    binoculars::Binoculars,
     camera::{Follow, Orbit, REST_PITCH, Shake, yaw_behind},
     controls::Player,
     damage::Damage,
@@ -140,6 +141,7 @@ fn clear_field(
     trails: Query<Entity, With<Trail>>,
     mut particles: ResMut<Particles>,
     mut sight: ResMut<Sight>,
+    mut binoculars: ResMut<Binoculars>,
     mut shake: ResMut<Shake>,
     camera: Single<(&mut Orbit, &mut Follow, &mut Projection)>,
 ) {
@@ -151,6 +153,7 @@ fn clear_field(
     let (mut orbit, mut follow, mut projection) = camera.into_inner();
     (*orbit, *follow) = (first_view(&scenario.0, &specs), Follow::default());
     sight.leave(&mut projection);
+    binoculars.lower(&mut projection);
 }
 
 fn spawn_sky_and_camera(

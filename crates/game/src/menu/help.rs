@@ -49,7 +49,7 @@ impl Topic {
             Self::View => ("CAMERA AND TURRET", "CÁMARA Y TORRETA"),
             Self::Fire => ("FIRING", "DISPARAR"),
             Self::Ammo => ("AMMUNITION", "MUNICIÓN"),
-            Self::Sight => ("GUNSIGHT", "MIRA"),
+            Self::Sight => ("GUNSIGHT AND BINOCULARS", "MIRA Y BINOCULARES"),
             Self::Game => ("GAME", "PARTIDA"),
             Self::Map => ("MAP, RADAR AND COMMANDER", "MAPA, RADAR Y COMANDANTE"),
         }
@@ -128,7 +128,8 @@ const ROWS: [&[Cap]; 6] = [
     ],
     &[
         off(2.25), key(1.0, "Z", KeyCode::KeyZ, Topic::Sight), key(1.0, "X", KeyCode::KeyX, Topic::Sight),
-        key(1.0, "C", KeyCode::KeyC, Topic::View), off(1.0), off(1.0), key(1.0, "N", KeyCode::KeyN, Topic::Map),
+        key(1.0, "C", KeyCode::KeyC, Topic::View), off(1.0),
+        key(1.0, "B", KeyCode::KeyB, Topic::Sight), key(1.0, "N", KeyCode::KeyN, Topic::Map),
         key(1.0, "M", KeyCode::KeyM, Topic::Map), off(1.0), off(1.0), off(1.0), off(2.75),
         gap(1.4), key(1.0, "↑", KeyCode::ArrowUp, Topic::View),
     ],
@@ -190,8 +191,9 @@ const NOTES: [(Topic, &[(Pair, Pair)]); 7] = [
     (
         Topic::Sight,
         &[
-            (("Right click or Q", "Clic derecho o Q"), ("on and off", "entrar y salir")),
-            (("Wheel, or Z  X", "Rueda, o Z  X"), ("set the range (Panzer II)", "poner la distancia (Panzer II)")),
+            (("Right click or Q", "Clic derecho o Q"), ("gunsight on and off", "entrar a la mira y salir")),
+            (same("B"), ("binoculars on and off", "ponerse y sacarse los binoculares")),
+            (("Wheel, or Z  X", "Rueda, o Z  X"), ("range or zoom", "distancia o aumento")),
         ],
     ),
     (
@@ -248,9 +250,9 @@ const CROSS: Pair = (
 #[rustfmt::skip]
 const CALLOUTS: [Callout; 11] = [
     callout("pad_lt", Trigger::Pad(GamepadButton::LeftTrigger2), Topic::Sight, false, 72.0, ("LT   Gunsight", "LT   Mira"), ("on and off", "entrar y salir")),
-    callout("pad_lb", Trigger::Pad(GamepadButton::LeftTrigger), Topic::Ammo, false, 194.0, ("LB   Next ammunition", "LB   Munición siguiente"), same("")),
+    callout("pad_lb", Trigger::Pad(GamepadButton::LeftTrigger), Topic::Ammo, false, 194.0, ("LB   Next ammunition", "LB   Munición siguiente"), ("hold: binoculars", "mantener: binoculares")),
     callout("pad_left_stick", Trigger::LeftStick, Topic::Drive, false, 423.0, ("Drive", "Manejar"), ("forward, reverse and turn", "avanzar, retroceder y girar")),
-    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 616.0, ("↑ ↓  Gunsight range or zoom", "↑ ↓  Distancia o aumento"), CROSS),
+    callout("pad_cross", Trigger::Cross, Topic::Sight, false, 616.0, ("↑ ↓  Range or zoom", "↑ ↓  Distancia o aumento"), CROSS),
     callout("pad_view", Trigger::Pad(GamepadButton::Select), Topic::Drive, false, -52.0, ("Set the tank upright", "Enderezar el tanque"), same("")),
     callout("pad_menu", Trigger::Pad(GamepadButton::Start), Topic::Game, true, -52.0, ("Pause", "Pausa"), ("hold: restart", "mantener: empezar de nuevo")),
     callout("pad_rt", Trigger::Pad(GamepadButton::RightTrigger2), Topic::Fire, true, 72.0, ("RT   Fire", "RT   Disparar"), ("whatever is selected", "lo que esté elegido")),

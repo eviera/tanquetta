@@ -66,6 +66,7 @@ cargador están en su mayor parte sintetizados en ese script.
   `tools/blender/build_cactus.py` y `tools/textures/build_cactus.py`. CC0.
 - Imágenes e iconos de las municiones (`textures/hud/*`): hechos para el juego con `tools/blender/build_ammo_icons.py` y
   `tools/textures/build_hud_icons.py`. CC0.
+- Binoculares (`textures/hud/binoculars_*`): dibujados para el juego con `tools/textures/build_binoculars.py`. CC0.
 - Miras (`textures/hud/sight_*`): dibujadas para el juego con `tools/textures/build_sight.py`. CC0. Fuentes en el script; la del
   Sherman reproduce la retícula del manual TM 9-759 del ejército de Estados Unidos, de dominio público. La del Abrams y las alemanas son reconstrucciones.
 - Fotos del editor para empezar un mapa (`textures/editor/*`): capturas del propio juego, recortadas.

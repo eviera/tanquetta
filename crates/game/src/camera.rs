@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use map::noise::fbm;
 
 use crate::{
+    binoculars::{self, Binoculars, Eyepiece},
     controls::{CameraInput, Player},
     damage::Dying,
     physics::Layer,
@@ -81,9 +82,21 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Shake>()
-            .init_resource::<Sight>()
-            .add_systems(Update, (sight::toggle, follow, aim, sight::lase, sight::look_through).chain().in_set(CameraSet));
+        app.init_resource::<Shake>().init_resource::<Sight>().init_resource::<Binoculars>().add_systems(
+            Update,
+            (
+                binoculars::raise,
+                sight::toggle,
+                follow,
+                aim,
+                sight::lase,
+                sight::look_through,
+                binoculars::measure,
+                binoculars::look_through,
+            )
+                .chain()
+                .in_set(CameraSet),
+        );
     }
 }
 
@@ -108,7 +121,7 @@ pub fn follow(
     time: Res<Time>,
     input: Res<CameraInput>,
     fixed: Option<Res<FixedView>>,
-    sight: Res<Sight>,
+    eyepiece: Eyepiece,
     terrain: Res<Terrain>,
     spatial: SpatialQuery,
     player: Query<(Entity, &VehicleState, Option<&Tank>), With<Player>>,
@@ -116,7 +129,7 @@ pub fn follow(
     mut shake: ResMut<Shake>,
     camera: Single<(&mut Orbit, &mut Follow, &mut Transform)>,
 ) {
-    if sight.active {
+    if eyepiece.up() {
         return;
     }
     let dt = time.delta_secs();
@@ -191,13 +204,13 @@ pub fn follow(
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 pub fn aim(
     fixed: Option<Res<FixedView>>,
-    sight: Res<Sight>,
+    eyepiece: Eyepiece,
     spatial: SpatialQuery,
     camera: Single<(&Transform, &Follow), With<Orbit>>,
     bodies: Query<&ColliderOf>,
     mut player: Query<(Entity, &mut Turret), (With<Player>, Without<Dying>)>,
 ) {
-    if fixed.is_some() || sight.active {
+    if fixed.is_some() || eyepiece.up() {
         return;
     }
     let (view, follow) = *camera;

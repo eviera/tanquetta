@@ -2,6 +2,7 @@
 
 mod ai;
 mod audio;
+mod binoculars;
 mod camera;
 mod capture;
 mod commander;
@@ -138,7 +139,7 @@ fn main() {
             threat::ThreatPlugin,
             instruments::InstrumentsPlugin { remember: capture.is_none() },
             mission::MissionHudPlugin,
-            sight::SightHudPlugin,
+            (sight::SightHudPlugin, binoculars::BinocularsHudPlugin),
             damage::bar::BarPlugin,
             damage::hitcam::HitcamPlugin,
         ));

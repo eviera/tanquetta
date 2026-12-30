@@ -171,6 +171,7 @@ fn parse_key(text: &str) -> Option<(u32, KeyCode)> {
         KeyCode::Enter,
         KeyCode::Escape,
         KeyCode::Tab,
+        KeyCode::KeyB,
         KeyCode::KeyC,
         KeyCode::ArrowUp,
         KeyCode::ArrowDown,

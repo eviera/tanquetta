@@ -48,6 +48,9 @@
     ),
     brake_force: 230000, // ESTIMADO
     camera: (2.9, 15.0),
+    // Binocular M22, 7x50: 7,5° de campo (peo360portfolio.com/product-details/product/191). El láser es de otros binoculares militares de
+    // la época. El aumento variable y el alcance son una licencia de juego. ESTIMADO.
+    binoculars: (apparent: 52.5, zoom: (4, 20), usual: 7, laser: Some(4000)),
     // En m/s², grados/s y grados/s². Todo ESTIMADO, salvo lo que se aclara.
     handling: (
         top_speed: 48, // a campo traviesa [2]

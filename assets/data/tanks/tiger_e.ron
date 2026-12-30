@@ -46,6 +46,9 @@
     ),
     brake_force: 220000, // ESTIMADO
     camera: (2.95, 14.0),
+    // Dienstglas 6x30: 6 aumentos y 150 m de campo a 1.000 m, unos 8,6° (reglamento de 1940, según ima-usa.com). El mayor de la época era de
+    // 10. El aumento variable es una licencia de juego: los reales eran fijos.
+    binoculars: (apparent: 51.5, zoom: (4, 12), usual: 6),
     // En m/s², grados/s y grados/s². Todo ESTIMADO, salvo lo que se aclara.
     handling: (
         top_speed: 24, // en arena: entre los 20 de promedio a campo traviesa y los 38 en ruta de [4]

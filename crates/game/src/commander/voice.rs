@@ -15,10 +15,10 @@ use super::{
 };
 use crate::{
     audio::{Desk, Knobs, Tape, by_radio},
+    binoculars::Eyepiece,
     lang::Lang,
     menu::Menu,
     mission::Mission,
-    sight::Sight,
     weapons::Dice,
     world::{Restart, Restarting},
 };
@@ -172,7 +172,7 @@ fn fade(
     time: Res<Time>,
     menu: Option<Res<Menu>>,
     mission: Option<Res<Mission>>,
-    sight: Res<Sight>,
+    eyepiece: Eyepiece,
     mut subtitle: Single<(&mut Subtitle, &mut Visibility, &mut Node)>,
     mut lines: Query<(&Line, &mut TextColor, &mut TextShadow)>,
 ) {
@@ -184,8 +184,8 @@ fn fade(
     if !shown {
         return;
     }
-    // Arriba de los recuadros de la munición. Por la mira, entre el blanco y los números de la escala.
-    let bottom = if sight.active { percent(21) } else { px(98) };
+    // Arriba de los recuadros de la munición. Por la mira y los binoculares, entre el blanco y los números de la escala.
+    let bottom = if eyepiece.up() { percent(21) } else { px(98) };
     if node.bottom != bottom {
         node.bottom = bottom;
     }

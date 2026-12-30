@@ -5,13 +5,13 @@ use ballistics::Shot;
 use bevy::prelude::*;
 
 use crate::{
+    binoculars::Eyepiece,
     camera::{CameraSet, Orbit, aim_direction},
     controls::Player,
     damage::Dying,
     lang::{Lang, Pair},
     menu::{Menu, playing},
     mission::Mission,
-    sight::Sight,
     vehicle::{Tank, Turret, VehicleState},
     weapons::{Armament, Weather, gun::Gun, muzzles, projectile::Scene},
 };
@@ -47,6 +47,7 @@ Fire the selected weapon: click or Space / RT     Reload: R / X
 Select: 1, 2, 3, 4 / LB or D-pad ← →
 Machine gun, without selecting it: F / RB
 Gunsight: right click or Q / LT (on and off)     Range (Panzer II, Tiger) or zoom (Abrams): wheel or Z / X, D-pad ↑ ↓
+Binoculars: B / hold LB     Zoom: wheel or Z / X, D-pad ↑ ↓     They look where the commander has just called
 White dot: where you want to aim. Circle: where the shot will land
 Camera back in place: C / press the right stick     Through the gunsight (Tiger, Abrams): zoom
 Set upright if you roll over: Backspace / View button     Restart: F5 / hold Menu
@@ -61,6 +62,7 @@ Disparar lo elegido: clic o Espacio / RT     Recargar: R / X
 Elegir: 1, 2, 3, 4 / LB o cruceta ← →
 Ametralladora sin elegirla: F / RB
 Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II, Tiger) o aumento (Abrams): cruceta ↑ ↓, rueda o Z / X
+Binoculares: B / mantener LB     Aumento: rueda o Z / X, cruceta ↑ ↓     Miran para donde el comandante acaba de cantar
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
 Cámara a su lugar: C / apretar stick derecho     Por la mira (Tiger, Abrams): aumento
 Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
@@ -191,29 +193,34 @@ fn toggle_help(keys: Res<ButtonInput<KeyCode>>, mut help: Single<&mut Visibility
     }
 }
 
-/// Por la mira solo quedan los aparatos de puntería: se va la ayuda y los recuadros pasan al costado, fuera del círculo. En la pausa
-/// se van los textos, que si no se pisan con el menú.
+/// Por la mira solo quedan los aparatos de puntería: se va la ayuda y los recuadros pasan al costado, fuera del círculo. Con los
+/// binoculares no se tira, así que tampoco van los recuadros. En la pausa se van los textos, que si no se pisan con el menú.
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 fn make_room(
-    sight: Res<Sight>,
+    eyepiece: Eyepiece,
     mission: Res<Mission>,
     menu: Option<Res<Menu>>,
     mut nodes: Query<(&mut Node, Has<SlotRow>, Has<Help>), Or<(With<SlotRow>, With<Help>, With<Dashboard>)>>,
 ) {
     let paused = menu.as_ref().is_some_and(|menu| menu.open());
-    if !sight.is_changed() && !mission.is_changed() && !menu.is_some_and(|menu| menu.is_changed()) {
+    if !eyepiece.sight.is_changed()
+        && !eyepiece.binoculars.is_changed()
+        && !mission.is_changed()
+        && !menu.is_some_and(|menu| menu.is_changed())
+    {
         return;
     }
     for (mut node, slots, help) in &mut nodes {
         let mut wanted = node.clone();
         if slots {
-            (wanted.flex_direction, wanted.width, wanted.right) = match sight.active {
+            (wanted.flex_direction, wanted.width, wanted.right) = match eyepiece.sight.active {
                 true => (FlexDirection::Column, auto(), px(14)),
                 false => (FlexDirection::Row, percent(100), auto()),
             };
             wanted.row_gap = px(6);
+            wanted.display = if eyepiece.binoculars.active { Display::None } else { Display::Flex };
         } else {
-            let hidden = paused || (help && (sight.active || mission.over()));
+            let hidden = paused || (help && (eyepiece.up() || mission.over()));
             wanted.display = if hidden { Display::None } else { Display::Flex };
         }
         node.set_if_neq(wanted);
@@ -224,14 +231,14 @@ fn make_room(
 #[expect(clippy::type_complexity, reason = "sistema de Bevy")]
 fn place_markers(
     fixed: Res<Time<Fixed>>,
-    sight: Res<Sight>,
+    eyepiece: Eyepiece,
     mut scene: Scene,
     weather: Res<Weather>,
     player: Query<(Entity, &Tank, &Turret, &Armament, &Transform, &LinearVelocity), (With<Player>, Without<Dying>)>,
     camera: Single<(&Camera, &Transform), With<Orbit>>,
     mut markers: Query<(&mut Node, &mut Visibility, Has<GunMarker>), Or<(With<GunMarker>, With<Crosshair>)>>,
 ) {
-    let Some((tank, Tank(spec), turret, armament, transform, velocity)) = player.single().ok().filter(|_| !sight.active) else {
+    let Some((tank, Tank(spec), turret, armament, transform, velocity)) = player.single().ok().filter(|_| !eyepiece.up()) else {
         markers.iter_mut().for_each(|(_, mut visibility, _)| *visibility = Visibility::Hidden);
         return;
     };

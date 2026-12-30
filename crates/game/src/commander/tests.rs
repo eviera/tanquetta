@@ -61,6 +61,23 @@ fn each_tank_is_called_out_once() {
     assert_eq!(told(calls[0]).2, 3);
 }
 
+/// Señala una sola vez el lugar de lo que acaba de cantar, y al rato ya no.
+#[test]
+fn it_points_at_what_it_has_just_called() {
+    let mut field = field(Model::Tiger, Talk::Asked);
+    let at = Vec3::new(150.0, 1.3, -300.0);
+    sherman(&mut field, at.x, -at.z);
+    field.run(4.0);
+    let pointing = |field: &mut Field| field.app.world_mut().resource_mut::<Commander>().pointing(Vec3::ZERO);
+    assert_eq!(pointing(&mut field), None);
+    assert_eq!(ask(&mut field, 2.0).len(), 1);
+    let place = pointing(&mut field).expect("acaba de cantarlo");
+    assert!(place.distance(at) < 2.0, "{place}");
+    assert_eq!(pointing(&mut field), None);
+    ask(&mut field, POINTING as f64 + 3.0);
+    assert_eq!(pointing(&mut field), None);
+}
+
 #[test]
 fn tanks_that_are_together_are_called_out_together() {
     let mut field = field(Model::Tiger, Talk::Always);

@@ -50,6 +50,9 @@
     // Fuerza máxima de frenado por oruga, en newtons. ESTIMADO: unos 6 m/s² de frenada.
     brake_force: 26000,
     camera: (2.1, 10.0),
+    // Dienstglas 6x30: 6 aumentos y 150 m de campo a 1.000 m, unos 8,6° (reglamento de 1940, según ima-usa.com). El mayor de la época era de
+    // 10. El aumento variable es una licencia de juego: los reales eran fijos.
+    binoculars: (apparent: 51.5, zoom: (4, 12), usual: 6),
     // Cómo maneja el conductor: en m/s², grados/s y grados/s². Todo ESTIMADO, elegido para que sea fluido.
     handling: (
         top_speed: 27, // km/h en arena; los 40 son en ruta
