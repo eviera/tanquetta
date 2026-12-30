@@ -2,6 +2,7 @@
 
 pub mod drivetrain;
 pub mod dynamics;
+mod fitness;
 pub mod spec;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ use bevy::prelude::*;
 
 pub use drivetrain::Driver;
 pub use dynamics::{Tank, VehicleState};
+pub use fitness::Fitness;
 use spec::{Soil, TankSpec};
 pub use turret::Turret;
 

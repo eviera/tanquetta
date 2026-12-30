@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use avian3d::prelude::*;
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 
-use super::{Driver, VehiclePlugin, VehicleState, spawn_body, spec::TankSpec};
+use super::{Driver, Fitness, VehiclePlugin, VehicleState, spawn_body, spec::TankSpec};
 use crate::physics::{PhysicsCorePlugin, TICK_RATE, ground_layers};
 
 fn headless() -> App {
@@ -608,4 +608,58 @@ fn stick_ride_on_flat_ground_with_a_tiger() {
 #[test]
 fn stick_ride_over_the_real_map_with_a_tiger() {
     map_ride(TankSpec::tiger());
+}
+
+/// Lo que se avanza y se gira en `seconds` con unas averías.
+fn crippled(spec: TankSpec, fitness: Fitness, (throttle, steer): (f32, f32), seconds: f32) -> (f32, f32) {
+    let mut track = Track::with(spec, 0.0);
+    track.app.world_mut().entity_mut(track.tank).insert(fitness);
+    let (start, heading) = (track.position(), track.heading());
+    track.drive(throttle, steer, seconds);
+    let turned = (track.heading() - heading + 540.0).rem_euclid(360.0) - 180.0;
+    (track.position().distance(start), turned)
+}
+
+/// Con una oruga cortada el tanque gira alrededor de ella, para el lado que se le pide, y no se va a ningún lado.
+#[test]
+fn a_broken_track_leaves_the_tank_turning_in_place() {
+    for spec in [TankSpec::panzer_ii, TankSpec::tiger, TankSpec::sherman, TankSpec::m1a2] {
+        for (tracks, forward) in [([false, true], -1.0), ([true, false], 1.0)] {
+            let broken = Fitness { tracks, ..default() };
+            // Hacia adelante gira para el lado de la oruga cortada.
+            let (gone, turned) = crippled(spec(), broken, (1.0, 0.0), 3.0);
+            println!("{}: {tracks:?} adelante: {gone:.1} m, {turned:.0}°", spec().name);
+            assert!(gone < 4.0 && turned * forward > 12.0 && turned.abs() < 150.0);
+            for steer in [-1.0, 1.0] {
+                let (gone, turned) = crippled(spec(), broken, (0.0, steer), 3.0);
+                println!("   doblando {steer}: {gone:.1} m, {turned:.0}°");
+                assert!(gone < 4.0 && turned * steer > 12.0);
+            }
+        }
+        let (gone, turned) = crippled(spec(), Fitness { tracks: [false; 2], ..default() }, (1.0, 1.0), 3.0);
+        assert!(gone < 0.1 && turned.abs() < 1.0, "con las dos cortadas se movió {gone} m y {turned}°");
+    }
+}
+
+/// Sin motor no arranca, pero andando frena; con el motor dañado anda, más despacio.
+#[test]
+fn a_dead_engine_stops_the_tank_and_a_damaged_one_slows_it() {
+    let dead = Fitness { engine: false, power: 0.0, ..default() };
+    let (gone, turned) = crippled(TankSpec::tiger(), dead, (1.0, 1.0), 4.0);
+    assert!(gone < 0.1 && turned.abs() < 0.5, "sin motor se movió {gone} m y {turned}°");
+
+    let top = |fitness: Fitness| {
+        let mut track = Track::with(TankSpec::tiger(), 0.0);
+        track.app.world_mut().entity_mut(track.tank).insert(fitness);
+        track.drive(1.0, 0.0, 15.0);
+        (track.speed(), track)
+    };
+    let ((well, mut track), (hurt, _)) = (top(Fitness::default()), top(Fitness { power: 0.5, ..default() }));
+    println!("Tiger: sano {well:.0} km/h, con medio motor {hurt:.0} km/h");
+    assert!(hurt > 0.4 * well && hurt < 0.8 * well);
+    // Se rompe en plena marcha: rueda un poco, y la marcha atrás lo frena.
+    track.app.world_mut().entity_mut(track.tank).insert(dead);
+    let start = track.position();
+    track.drive(-1.0, 0.0, 5.0);
+    assert!(track.speed().abs() < 0.5 && track.position().distance(start) < 25.0, "sigue a {} km/h", track.speed());
 }

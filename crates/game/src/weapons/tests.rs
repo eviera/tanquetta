@@ -11,7 +11,7 @@ use super::{projectile::ricochet, *};
 use crate::{
     camera::{Follow, Orbit, Shake, aim_direction},
     controls::{CameraInput, Player},
-    damage::{Damage, DamagePlugin, Dying, part_of},
+    damage::{Damage, DamagePlugin, Dying, faults::Repairs, part_of},
     physics::{PhysicsCorePlugin, TICK_RATE, ground_layers},
     sight::{Sight, lase, look_through, toggle},
     vehicle::{Driver, VehiclePlugin, spawn_body},
@@ -682,4 +682,56 @@ fn the_tiger_sight_has_two_zooms_and_a_long_scale() {
     range.app.insert_resource(CameraInput { range: 90, ..default() });
     range.app.update();
     assert_eq!(range.app.world().resource::<Sight>().range, 1200.0);
+}
+
+/// Rompe una pieza del tanque de la prueba.
+fn smash(range: &mut Range, name: &str) {
+    let mut damage = range.app.world_mut().get_mut::<Damage>(range.tank).unwrap();
+    let part = damage.armor.components.iter().position(|part| part.name == name).unwrap();
+    damage.condition.health[part] = 0.0;
+}
+
+/// Las averías se sienten en el tanque del jugador y se van cuando la tripulación termina: torreta trabada, cañón mudo y mira rota.
+#[test]
+fn broken_parts_stop_working_until_the_crew_fixes_them() {
+    let mut range = Range::with(Model::Tiger, 400.0, 0.0);
+    let armor = Arc::new(Armor::tiger());
+    range.app.world_mut().entity_mut(range.tank).insert((Player, Damage::new(armor), Repairs::default()));
+    range.app.world_mut().spawn((Transform::default(), Orbit { yaw: 0.0, pitch: 0.0, distance: 9.0 }, Follow::default()));
+    let yaw = |range: &Range| range.app.world().get::<Turret>(range.tank).unwrap().yaw;
+    let shots = |range: &Range| range.app.world().resource::<Log>().0.len();
+    let inside = |range: &mut Range| {
+        range.app.insert_resource(CameraInput { sight: true, ..default() });
+        range.app.update();
+        range.app.insert_resource(CameraInput::default());
+        range.app.world().resource::<Sight>().active
+    };
+    assert!(inside(&mut range));
+    ["anillo de la torreta", "cierre del cañón", "mira del artillero"].iter().for_each(|name| smash(&mut range, name));
+    range.run(0.1);
+    // Lo saca de la mira y no lo deja volver.
+    assert!(!range.app.world().resource::<Sight>().active);
+    assert!(!inside(&mut range));
+    let before = yaw(&range);
+    range.app.world_mut().get_mut::<Turret>(range.tank).unwrap().target = Some(Vec3::new(-200.0, 2.0, -200.0));
+    range.pull(true, false);
+    range.run(3.0);
+    assert_eq!((yaw(&range), shots(&range)), (before, 0));
+    // La ametralladora no tiene nada roto.
+    range.pull(false, true);
+    range.run(0.5);
+    range.pull(false, false);
+    range.run(1.5);
+    assert!(shots(&range) > 0);
+    // Apunta donde no hay pared: que salió el tiro se nota en que está recargando.
+    let reloading = |range: &Range| range.app.world().get::<Armament>(range.tank).unwrap().cannon.progress().is_some();
+    assert!(!reloading(&range));
+
+    range.run(20.0);
+    assert!(yaw(&range) > 0.5, "la torreta sigue trabada en {}", yaw(&range));
+    assert!(inside(&mut range));
+    range.pull(true, false);
+    range.run(1.0);
+    assert!(reloading(&range), "el cañón no volvió a tirar");
+    assert!(range.app.world().get::<Repairs>(range.tank).unwrap().jobs.is_empty());
 }

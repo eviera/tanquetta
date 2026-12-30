@@ -1,7 +1,7 @@
 //! El comandante en un campo plano, con el mismo código del juego.
 
 use super::*;
-use crate::ai::tests::Field;
+use crate::{ai::tests::Field, damage::faults::Fault};
 
 #[derive(Resource, Default)]
 struct Heard(Vec<Option<Call>>);
@@ -229,4 +229,24 @@ fn the_guess_is_worse_from_afar() {
     };
     assert_eq!(error(100.0), 0.0);
     assert!((0.1..0.25).contains(&error(1200.0)));
+}
+
+/// Avisa lo que se rompe en el propio tanque y cuándo vuelve a andar, una vez cada cosa.
+#[test]
+fn it_reports_its_own_damage() {
+    let mut field = field(Model::Tiger, Talk::Always);
+    field.run(2.5);
+    let tank = field.player;
+    let news = |field: &mut Field, fault: Fault, fixed: bool| {
+        field.app.world_mut().write_message(FaultNews { tank, fault, fixed });
+    };
+    news(&mut field, Fault::Engine, false);
+    news(&mut field, Fault::Turret, false);
+    field.run(6.0);
+    assert_eq!(heard(&mut field), [Some(Call::Lost(Fault::Engine)), Some(Call::Lost(Fault::Turret))]);
+    // Dos arreglos a la vez se festejan una sola vez.
+    news(&mut field, Fault::Engine, true);
+    news(&mut field, Fault::Turret, true);
+    field.run(6.0);
+    assert_eq!(heard(&mut field), [Some(Call::Fixed)]);
 }

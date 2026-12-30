@@ -22,7 +22,7 @@ use crate::{
     binoculars::Binoculars,
     camera::{Follow, Orbit, REST_PITCH, Shake, yaw_behind},
     controls::Player,
-    damage::Damage,
+    damage::{Damage, faults::Repairs},
     mission::Objective,
     particles::Particles,
     scatter::Unsown,
@@ -216,7 +216,7 @@ fn spawn_tanks(
         }
         tank.insert(Damage::of(unit));
         if who == Who::Player {
-            tank.insert((Player, Armament::of(unit)));
+            tank.insert((Player, Armament::of(unit), Repairs::default()));
         } else {
             ai::man(&mut tank, unit);
             if unit.counts() {

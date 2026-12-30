@@ -3,7 +3,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use super::{dynamics::Tank, spec::TurretSpec};
+use super::{Fitness, dynamics::Tank, spec::TurretSpec};
 use crate::physics::tank_layers;
 
 /// Orientación respecto del casco, en radianes. `yaw` positivo hacia la izquierda, `pitch` positivo hacia arriba.
@@ -73,13 +73,14 @@ pub fn gun_pose(spec: &TurretSpec, turret: &Turret, tank: Transform) -> Transfor
         * Transform::from_translation(spec.gun_pivot.into()).with_rotation(Quat::from_rotation_x(turret.pitch))
 }
 
-pub fn aim_turrets(time: Res<Time>, mut tanks: Query<(&Tank, &Position, &Rotation, &mut Turret)>) {
+pub fn aim_turrets(time: Res<Time>, mut tanks: Query<(&Tank, &Position, &Rotation, &Fitness, &mut Turret)>) {
     let dt = time.delta_secs();
-    for (Tank(spec), position, rotation, mut turret) in &mut tanks {
+    for (Tank(spec), position, rotation, fitness, mut turret) in &mut tanks {
         let ficha = &spec.turret;
         turret.previous = (turret.yaw, turret.pitch);
         let hull = turret.hull.replace(rotation.0).unwrap_or(rotation.0);
-        if ficha.holds_aim {
+        // Trabada, o sin quien la gire, la torreta va para donde va el casco.
+        if ficha.holds_aim && fitness.traverse > 0.0 {
             // Descuenta lo que giró el casco sobre su propio eje vertical.
             let turned = hull.inverse() * rotation.0;
             turret.yaw = wrap_angle(turret.yaw - 2.0 * f32::atan2(turned.y, turned.w));
@@ -98,11 +99,11 @@ pub fn aim_turrets(time: Res<Time>, mut tanks: Query<(&Tank, &Position, &Rotatio
         let yaw = f32::atan2(-local.x, -local.z) + (side / distance).asin();
         let pitch = f32::atan2(local.y, (distance * distance - side * side).sqrt() + ficha.gun_pivot.2);
 
-        let step = ficha.traverse_speed.to_radians() * dt;
+        let step = ficha.traverse_speed.to_radians() * fitness.traverse * dt;
         let turn = angle_difference(yaw, turret.yaw).clamp(-step, step);
         turret.yaw = wrap_angle(turret.yaw + turn);
 
-        let step = ficha.elevation_speed.to_radians() * dt;
+        let step = ficha.elevation_speed.to_radians() * fitness.elevation * dt;
         let within = pitch.clamp(ficha.elevation.0.to_radians(), ficha.elevation.1.to_radians());
         let lift = (within - turret.pitch).clamp(-step, step);
         turret.pitch += lift;

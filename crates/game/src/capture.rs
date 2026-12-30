@@ -12,6 +12,7 @@
 //! y `--incoming munición,cantidad` le tira al jugador desde adelante a la derecha. `--warmup cuadros` cambia la espera inicial.
 //! `--seed número` cambia el azar, que en las capturas es fijo. `--sight distancia` entra a la mira, con 0 para la
 //! distancia estimada. `--place x,z,orientación` lo coloca en otro punto del mapa.
+//! `--break "motor,oruga izquierda"` le rompe esas piezas al jugador, por su nombre en `armor/*.ron`.
 //! `--doom 9,final` condena a todos los que hay que destruir y `--restart cuadros` empieza de nuevo después de la carga.
 //! Las capturas son mudas; `--sound` las deja sonar y `--record archivo` guarda lo que saldría por los
 //! parlantes: muestras `f32` sueltas, en estéreo.
@@ -25,7 +26,7 @@
 
 use std::path::PathBuf;
 
-use armor::Fate;
+use armor::{Fate, Kind};
 use ballistics::Shot;
 use bevy::{
     camera::Exposure,
@@ -43,7 +44,7 @@ use crate::{
     audio::{Recorder, Speakers},
     camera::{self, FixedView, Orbit},
     controls::{self, CameraInput, Player},
-    damage::{Damage, Dying},
+    damage::{Damage, Dying, TankHit},
     graphics::ApplyGraphics,
     mission::Objective,
     sight::Sight,
@@ -86,6 +87,8 @@ pub struct CapturePlugin {
     doom: Option<(usize, usize)>,
     /// Tiros que recibe el jugador, para ver las marcas: (munición, cantidad).
     incoming: Option<(usize, u32)>,
+    /// Piezas del jugador que se rompen al terminar la carga, por su nombre en los datos.
+    broken: Vec<String>,
     fire: Option<(usize, f32)>,
     seed: Option<u64>,
     /// Empieza de nuevo tantos cuadros después de la carga.
@@ -132,6 +135,7 @@ impl CapturePlugin {
             look: values("--look").map(numbers).find(|n| n.len() == 2).map(|n| Vec2::new(n[0], n[1])),
             doom: values("--doom").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1] as usize)),
             incoming: values("--incoming").map(numbers).find(|n| n.len() == 2).map(|n| (n[0] as usize, n[1] as u32)),
+            broken: values("--break").flat_map(|text| text.split(',').map(Into::into)).collect(),
             sight: values("--sight").find_map(|text| text.parse().ok()),
             restart: values("--restart").find_map(|text| text.parse().ok()),
             seed: values("--seed").find_map(|text| text.parse().ok()),
@@ -217,7 +221,10 @@ impl Plugin for CapturePlugin {
             .add_systems(Update, run_captures)
             .add_systems(PreUpdate, scripted_drive.after(controls::drive))
             .add_systems(PreUpdate, scripted_fire.after(controls::shoot))
-            .add_systems(Update, (aim_at_target.after(camera::aim), report_impacts, doom, incoming, scripted_restart))
+            .add_systems(
+                Update,
+                (aim_at_target.after(camera::aim), report_impacts, doom, break_parts, incoming, scripted_restart),
+            )
             .add_systems(PreUpdate, scripted_sight.after(controls::shoot))
             .add_systems(PreUpdate, scripted_keys.after(InputSystems).before(controls::drive))
             .add_systems(PreUpdate, scripted_switch.after(InputSystems).before(ApplyGraphics))
@@ -374,6 +381,30 @@ fn doom(
         if let Ok(mut damage) = tanks.get_mut(tank) {
             damage.condition.doom(fate);
             commands.entity(tank).insert(Dying::new(fate));
+        }
+    }
+}
+
+/// Rompe piezas del tanque del jugador.
+fn break_parts(
+    capture: Res<CapturePlugin>,
+    mut frame: Local<u32>,
+    mut hits: MessageWriter<TankHit>,
+    mut player: Single<(Entity, &mut Damage), With<Player>>,
+) {
+    *frame += 1;
+    if *frame != capture.warmup || capture.broken.is_empty() {
+        return;
+    }
+    let (tank, damage) = &mut *player;
+    let Damage { armor, condition } = &mut **damage;
+    for (part, health) in armor.components.iter().zip(&mut condition.health) {
+        if capture.broken.contains(&part.name) {
+            *health = 0.0;
+            // A las orugas, además, les faltan los eslabones de donde les pegaron.
+            if let Kind::Track(side) = part.kind {
+                hits.write(TankHit { tank: *tank, text: part.name.clone(), broken_track: Some((side, Vec3::Y * 0.9)) });
+            }
         }
     }
 }

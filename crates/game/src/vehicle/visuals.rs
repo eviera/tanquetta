@@ -3,16 +3,23 @@
 use bevy::prelude::*;
 
 use super::{
+    Fitness,
     dynamics::{Tank, TrackState, VehicleState},
     turret::Turret,
 };
-use crate::{damage::TankHit, physics::TICK_RATE};
+use crate::{
+    damage::{
+        TankHit,
+        faults::{Fault, FaultNews},
+    },
+    physics::TICK_RATE,
+};
 
 pub struct VehicleVisualsPlugin;
 
 impl Plugin for VehicleVisualsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (collect_parts, break_tracks, animate_running_gear, animate_turret).chain());
+        app.add_systems(Update, (collect_parts, break_tracks, mend_tracks, animate_running_gear, animate_turret).chain());
     }
 }
 
@@ -34,6 +41,8 @@ struct Side {
     path: TrackPath,
     /// Último estado dibujado, para no mover lo que está quieto.
     drawn: Option<(f32, Vec<f32>)>,
+    /// Lo que giraron las ruedas sin arrastrar la oruga, porque estaba cortada.
+    slipped: f32,
 }
 
 /// Recorrido cerrado de la oruga en reposo, en el plano (y, z) del tanque.
@@ -144,6 +153,7 @@ fn collect_parts(
                 path: TrackPath::new(&links, &spec.track.wheels_z, spec.track.wheel_radius),
                 links: group(format!("Link_{side}_")).map(|part| part.1).collect(),
                 drawn: None,
+                slipped: 0.0,
             }
         });
         commands.entity(tank).insert(RunningGear { sides, turret: single("Turret"), gun: single("Gun") });
@@ -164,14 +174,24 @@ fn break_tracks(mut commands: Commands, mut hits: MessageReader<TankHit>, tanks:
     }
 }
 
+/// Al repararla vuelven los eslabones que faltaban.
+fn mend_tracks(mut commands: Commands, mut news: MessageReader<FaultNews>, tanks: Query<&RunningGear>) {
+    for news in news.read().filter(|news| news.fixed) {
+        let (Fault::Track(side), Ok(gear)) = (news.fault, tanks.get(news.tank)) else { continue };
+        for &link in &gear.sides[(side == armor::Side::Right) as usize].links {
+            commands.entity(link).insert(Visibility::Inherited);
+        }
+    }
+}
+
 fn animate_running_gear(
     time: Res<Time<Fixed>>,
-    mut tanks: Query<(&Tank, &VehicleState, &mut RunningGear)>,
+    mut tanks: Query<(&Tank, &VehicleState, &Fitness, &mut RunningGear)>,
     mut transforms: Query<&mut Transform>,
 ) {
     let ahead = time.overstep_fraction() / TICK_RATE as f32;
-    for (Tank(spec), state, mut gear) in &mut tanks {
-        for (side, track) in gear.sides.iter_mut().zip(&state.tracks) {
+    for (Tank(spec), state, fitness, mut gear) in &mut tanks {
+        for ((side, track), whole) in gear.sides.iter_mut().zip(&state.tracks).zip(fitness.tracks) {
             let TrackState { speed, travel, wheel_lift, .. } = track;
             let travel = travel + speed * ahead;
             if let Some((drawn, lifts)) = &side.drawn
@@ -179,6 +199,9 @@ fn animate_running_gear(
                 && lifts.iter().zip(wheel_lift).all(|(a, b)| (a - b).abs() < 2e-4)
             {
                 continue;
+            }
+            if let Some((drawn, _)) = side.drawn.as_ref().filter(|_| !whole) {
+                side.slipped += travel - drawn;
             }
             for (i, (entity, rest)) in side.wheels.iter().enumerate() {
                 if let Ok(mut transform) = transforms.get_mut(*entity) {
@@ -196,7 +219,7 @@ fn animate_running_gear(
             let pitch = path.length / side.links.len().max(1) as f32;
             for (i, link) in side.links.iter().enumerate() {
                 if let Ok(mut transform) = transforms.get_mut(*link) {
-                    *transform = path.link_transform(&points, i as f32 * pitch + travel * path.direction, pitch);
+                    *transform = path.link_transform(&points, i as f32 * pitch + (travel - side.slipped) * path.direction, pitch);
                 }
             }
             side.drawn = Some((travel, wheel_lift.clone()));

@@ -26,7 +26,7 @@ use crate::{
     damage::Dying,
     lang::Lang,
     vehicle::{
-        Tank, Turret,
+        Fitness, Tank, Turret,
         spec::{Reticle, SightSpec},
         turret::{angle_difference, gun_pose, wrap_angle},
     },
@@ -164,12 +164,12 @@ pub fn toggle(
     input: Res<CameraInput>,
     fixed: Option<Res<FixedView>>,
     mut sight: ResMut<Sight>,
-    mut player: Query<(&Tank, &Turret, &Transform, &mut Armament, Has<Dying>), With<Player>>,
+    mut player: Query<(&Tank, &Fitness, &Turret, &Transform, &mut Armament, Has<Dying>), With<Player>>,
     camera: Single<(&mut Orbit, &mut Follow, Option<&mut Projection>)>,
 ) {
-    let Ok((tank, turret, place, mut armament, dying)) = player.single_mut() else { return };
-    // Con el tanque destruido se sale solo, y no se vuelve a entrar.
-    let wanted = if dying { sight.active } else { input.sight };
+    let Ok((tank, fitness, turret, place, mut armament, dying)) = player.single_mut() else { return };
+    // Con el tanque destruido, o la mira rota, se sale solo, y no se vuelve a entrar.
+    let wanted = if dying || !fitness.sight { sight.active } else { input.sight };
     if !wanted || fixed.is_some() {
         return;
     }

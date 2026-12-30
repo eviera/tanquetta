@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8, el pueblo (fase 11), el Tiger y el comandante aprobados por Emi; falta que apruebe a los enemigos que disparan, el pueblo agrandado, con carreteras, y los binoculares.** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8, el pueblo (fase 11), el Tiger, el comandante, los enemigos que disparan y los binoculares aprobados por Emi; falta que apruebe las averías.** Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -122,7 +122,7 @@ cargo run -p game --features dev -- --screenshot captura.png   # guarda una imag
     # --doom objetivo,final destruye un tanque (0 explosión, 1 cook-off, 2 incendio, 3 sin tripulación; objetivo 9 = los cuatro)
     # --incoming le tira al jugador; --restart cuadros empieza de nuevo. Son mudas salvo con --sound
     # --menu empieza en la presentación (sin esto, directo al mapa) y --keys 300:ArrowDown,330:Enter aprieta teclas en esos cuadros
-    # --truce deja a los enemigos sin ver al jugador
+    # --truce deja a los enemigos sin ver al jugador; --break "motor,oruga izquierda" le rompe esas piezas al jugador
     # --lang en o es elige el idioma; --player Sherman (PanzerII, Tiger o Abrams) cambia el tanque del jugador
     # --sky hora,nubes,luna cambia el cielo del mapa (--sky 21.5,30,Full); --sun rumbo,altura,exposición mueve solo el sol
     # --record archivo guarda lo que saldría por los parlantes (f32 estéreo), para buscar chasquidos sin escuchar
@@ -334,7 +334,17 @@ Cuántos tiros aguanta un Sherman de costado: unos 59 de Pzgr. 39 y 49 de Sprgr.
 
 **Finales** (`Fate`): explosión; **cook-off** (humo, chorros de fuego por las escotillas y a veces por el cañón, y la mitad de las
 veces explota al final); incendio; o sin tripulación. Un incendio puede apagarse solo. Las probabilidades son `ESTIMADAS`. El
-jugador se destruye igual que los demás, pero sus averías (oruga cortada, motor roto) todavía no afectan su manejo: lo decide Emi.
+jugador se destruye igual que los demás.
+
+**Averías** (`damage/faults.rs`, `vehicle/fitness.rs`; pedido de Emi). Lo roto deja de andar y lo dañado rinde menos (`Fitness`), en todos los tanques:
+
+- Oruga cortada: solo gira alrededor de ella. Motor o transmisión rotos: no se mueve, pero frena. Torreta trabada: se apunta girando el tanque.
+  Cañón roto: queda la ametralladora; dañado, desparrama más. Mira rota: no se puede entrar a ella.
+- Heridos: el puesto queda vacío unos segundos y lo toma otro, que lo hace al 65 %. No se curan. En el Panzer II apunta el comandante.
+- **La tripulación del jugador repara sola** (`Repairs`), de 10 a 28 s según qué sea; menos gente, más lento. Para la oruga hay que estar quieto. Queda a
+  medias (`PATCHED`). Es una licencia de juego, para que una avería no arruine la partida: de verdad llevaba horas. Los tiempos son `ESTIMADOS`.
+- Los enemigos no reparan: dejarlos quietos es una manera de ganarles.
+- Se ven en una lista arriba del minimapa (`threat.rs`) y las canta el comandante.
 
 **Marcas** (`marks.rs`): raspón si rebotó, abolladura si no pasó, agujero negro si perforó y hollín en estrella si explotó. Son
 recortes de la malla golpeada, así que siguen la curva de la chapa. El negro es solo para lo que perforó.
@@ -522,7 +532,7 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 ### El comandante (`commander/`, pedido de Emi)
 
 - Canta cada tanque enemigo **una sola vez**, la primera que lo ve («Sherman! Elf Uhr! Neunhundert Meter!»), y contesta cuando se lo llama. A los que
-  están juntos los canta juntos. La única otra cosa que dice solo es que les tiran desde donde no veía a nadie.
+  están juntos los canta juntos. Además avisa si les tiran desde donde no veía a nadie, si se incendian, qué se rompe y cuándo vuelve a andar.
 - Ve como una tripulación veterana, con las reglas de `ai/watch.rs`: **nada que esté fuera de su vista**. Si lo hieren, se calla.
 - Al llamarlo: si se le apunta a un tanque, contesta por ese; si no, hasta tres grupos, del más peligroso (el que apunta o tiró, el que puede
   perforar, el más cercano) al menos.
@@ -680,7 +690,7 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
       Falta que Emi la pruebe.
 - [x] **Fase 11. El pueblo.** Casas, calles, luces de noche, campo verde, enemigos que andan por las calles, radar que rebota en las paredes
       y minimapa guardado. *Listo cuando:* se juega `--map saint-aurele` de principio a fin. Aprobada por Emi, que pidió después
-      agrandarlo al triple, con carreteras y manzanas verdes: hecho, falta que lo pruebe.
+      agrandarlo al triple, con carreteras y manzanas verdes: hecho y aprobado.
 
 ### Para después (lista de Emi, 29/12/2026)
 
@@ -701,7 +711,7 @@ Anotado, sin orden ni fecha. No empezar ninguno hasta que Emi lo pida.
 - [ ] Infantería estadounidense, rusa o alemana.
 - [ ] En el editor, poder limitar el mapa a la Segunda Guerra, a la guerra moderna, o dejarlo mixto.
 - [x] ~~Binoculares con aumento variable, que miran para donde canta el comandante.~~
-- [ ] Que las averías del tanque del jugador afecten su manejo: oruga cortada, motor o transmisión rotos, torreta trabada, etc.
+- [x] ~~Que las averías del tanque del jugador afecten su manejo: oruga cortada, motor o transmisión rotos, torreta trabada, etc.~~
 - [ ] Daño por choque.
 - [ ] Que la hora avance durante la partida, con un multiplicador de velocidad configurable en el editor.
 

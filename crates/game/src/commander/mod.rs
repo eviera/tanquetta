@@ -4,6 +4,8 @@
 //! de noche ve menos y lo que tiene atrás le cuesta más. No sabe nada que no haya visto. La distancia la calcula a ojo, con un error
 //! que crece con ella; en el Abrams se la da el láser.
 //!
+//! También avisa lo que se rompe en el propio tanque, y cuándo vuelve a andar.
+//!
 //! Si hay varios, primero va el más peligroso: el que les apunta o les tiró, después el que los puede perforar, y recién ahí el más cercano.
 
 mod speech;
@@ -22,7 +24,7 @@ use map::{Crew, Model, Skill};
 use crate::{
     ai::{Lines, eyes, landmarks, watch},
     controls::{AskCommander, Player},
-    damage::{Damage, Dying},
+    damage::{Damage, Dying, faults::FaultNews},
     mission::Mission,
     sky::Daylight,
     vehicle::{
@@ -90,6 +92,8 @@ const AIMED: f32 = 0.05;
 /// Los que están juntos se cantan juntos: diferencia de dirección, en radianes, y de distancia, en proporción.
 const TOGETHER: f32 = 0.35;
 const SPREAD: f32 = 1.35;
+/// Segundos que una avería sigue siendo noticia.
+const NEWS: f32 = 5.0;
 /// Gritos con los que contesta, como mucho.
 const ANSWERS: usize = 3;
 
@@ -134,6 +138,9 @@ pub struct Commander {
     /// De dónde les tiraron sin que viera a nadie, y hace cuánto. Y los segundos hasta poder avisarlo otra vez.
     alarm: Option<(Vec3, f32)>,
     alarm_wait: f32,
+    /// Averías que falta avisar, y hace cuánto fueron. Y si ya sabe que se incendian.
+    faults: VecDeque<(Call, f32)>,
+    burning: bool,
     /// Lo que falta contestar.
     answers: VecDeque<Vec<Entity>>,
     /// Lo último que cantó, y hace cuánto.
@@ -166,6 +173,8 @@ impl Commander {
             gathering: 0.0,
             alarm: None,
             alarm_wait: 0.0,
+            faults: VecDeque::new(),
+            burning: false,
             answers: VecDeque::new(),
             pointed: None,
             dice: Dice(seed),
@@ -238,13 +247,14 @@ impl Plugin for LookoutPlugin {
             .insert_resource(Commander::new(0x1943))
             .add_message::<Said>()
             .add_message::<AskCommander>()
+            .add_message::<FaultNews>()
             .add_systems(Startup, |dice: Option<Res<Dice>>, mut commander: ResMut<Commander>| {
                 if let Some(dice) = dice {
                     commander.dice = Dice(dice.0 ^ 0xC0A1);
                 }
             })
             .add_systems(FixedUpdate, look)
-            .add_systems(Update, decide.after(crate::world::Restarting));
+            .add_systems(Update, (inspect, decide).chain().after(crate::world::Restarting));
     }
 }
 
@@ -427,6 +437,32 @@ fn call(group: &[Mark], sightings: &HashMap<Entity, Sighting>, own: &TankSpec, h
     })
 }
 
+/// Se entera de lo que se rompe y de lo que se arregla en su tanque.
+fn inspect(
+    time: Res<Time>,
+    mut news: MessageReader<FaultNews>,
+    player: Query<&Damage, (With<Player>, Without<Dying>)>,
+    mut commander: ResMut<Commander>,
+) {
+    let commander = &mut *commander;
+    for (_, age) in &mut commander.faults {
+        *age += time.delta_secs();
+    }
+    commander.faults.retain(|&(_, age)| age < NEWS);
+    for news in news.read().filter(|news| commander.tank == Some(news.tank)) {
+        let call = if news.fixed { Call::Fixed } else { Call::Lost(news.fault) };
+        // Dos arreglos seguidos se festejan una vez.
+        if !commander.faults.iter().any(|&(waiting, _)| waiting == call) {
+            commander.faults.push_back((call, 0.0));
+        }
+    }
+    let burning = player.single().is_ok_and(|damage| damage.condition.on_fire());
+    if burning && !commander.burning {
+        commander.faults.push_front((Call::Burning, 0.0));
+    }
+    commander.burning = burning;
+}
+
 #[expect(clippy::too_many_arguments, reason = "sistema de Bevy")]
 fn decide(
     time: Res<Time>,
@@ -515,6 +551,9 @@ fn decide(
         // La hora y la distancia son las de ahora, no las de cuando lo llamaron.
         tanks.into_iter().filter_map(mark).collect()
     } else if *talk != Talk::Always {
+        return;
+    } else if let Some((call, _)) = commander.faults.pop_front() {
+        commander.busy = say(call, &mut commander.dice);
         return;
     } else if let Some((way, _)) = commander.alarm.take() {
         commander.alarm_wait = ALARM_WAIT;

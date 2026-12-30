@@ -11,6 +11,7 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use super::{
+    Fitness,
     drivetrain::{Driver, Drivetrain, Motion},
     spec::{Soil, TankSpec},
 };
@@ -26,6 +27,7 @@ const END_ANGLES: [f32; 4] = [0.0, 30.0, 60.0, 90.0];
 const TRACK_SUBSTEPS: usize = 4;
 
 #[derive(Component, Clone)]
+#[require(Fitness)]
 pub struct Tank(pub Arc<TankSpec>);
 
 #[derive(Component, Default, Debug)]
@@ -69,7 +71,7 @@ pub fn drive_tanks(
     time: Res<Time>,
     soil: Res<Soil>,
     spatial: SpatialQuery,
-    mut tanks: Query<(&Tank, &Driver, &mut VehicleState, Forces)>,
+    mut tanks: Query<(&Tank, &Driver, &Fitness, &mut VehicleState, Forces)>,
 ) {
     let dt = time.delta_secs();
     if dt == 0.0 {
@@ -78,7 +80,7 @@ pub fn drive_tanks(
     let ground = SpatialQueryFilter::from_mask(Layer::Ground);
     let probe = Collider::sphere(PROBE_RADIUS);
 
-    for (Tank(spec), driver, mut state, mut forces) in &mut tanks {
+    for (Tank(spec), driver, fitness, mut state, mut forces) in &mut tanks {
         let state = &mut *state;
         let rotation = forces.rotation();
         let position = forces.position();
@@ -91,7 +93,7 @@ pub fn drive_tanks(
         motion.speed = speed;
         motion.yaw_rate = -forces.angular_velocity().dot(up);
         motion.tracks = [state.tracks[0].speed, state.tracks[1].speed];
-        let drive = state.drivetrain.update(spec, driver, motion, dt);
+        let drive = state.drivetrain.update(spec, driver, motion, fitness, dt);
 
         let track = &spec.track;
         let wheels = track.wheels_z.len();

@@ -92,7 +92,7 @@ def shout(text):
 
 
 def vocabulary(language):
-    """Lo que hay que saber decir: qué tanque, a qué hora y a qué distancia."""
+    """Lo que hay que saber decir: qué tanque, a qué hora y a qué distancia, y cómo está el propio."""
     if language == "German":
         names = {"PanzerII": "Panzer Zwei", "Tiger": "Tiger", "Sherman": "Sherman", "Abrams": "Abrams"}
         counts = {2: "zwei", 3: "drei", 4: "mehrere"}
@@ -101,7 +101,20 @@ def vocabulary(language):
         who |= {f"tanks_{n}": f"{count} Panzer" for n, count in counts.items()}
         hours = {f"hour_{h}": f"{GERMAN[h]} Uhr" for h in range(1, 13)}
         far = {f"meters_{n}": f"{german_number(n)} Meter" for n in ROUGH}
-        return who, hours, far, {"fire": "wir werden beschossen"}, {"nothing": "nichts zu sehen"}
+        reports = {
+            "lost_track": "Kette gerissen",
+            "lost_engine": "Motor ausgefallen",
+            "lost_transmission": "Getriebe ausgefallen",
+            "lost_gun": "Kanone ausgefallen",
+            "lost_turret": "Turm klemmt",
+            "lost_sight": "Zielfernrohr kaputt",
+            "hurt_driver": "Fahrer verwundet",
+            "hurt_gunner": "Richtschütze verwundet",
+            "hurt_loader": "Ladeschütze verwundet",
+            "burning": "wir brennen",
+            "fixed": "wieder einsatzbereit",
+        }
+        return who, hours, far, {"fire": "wir werden beschossen"}, {"nothing": "nichts zu sehen"}, reports
     names = {"PanzerII": "Panzer Two", "Tiger": "Tiger", "Sherman": "Sherman", "Abrams": "Abrams"}
     counts = {2: "two", 3: "three", 4: "several"}
     who = {f"{key}_1": name for key, name in names.items()}
@@ -110,17 +123,31 @@ def vocabulary(language):
     hours = {f"hour_{h}": f"{ENGLISH[h]} o'clock" for h in range(1, 13)}
     # El Sherman habla en yardas, como su mira. El Abrams, en metros.
     far = {f"yards_{n}": f"{english_number(n)} yards" for n in ROUGH} | {f"meters_{n}": f"{english_number(n)} meters" for n in LASER}
-    return who, hours, far, {"fire": "we're taking fire"}, {"nothing": "nothing in sight"}
+    reports = {
+        "lost_track": "we lost a track",
+        "lost_engine": "engine's dead",
+        "lost_transmission": "transmission's gone",
+        "lost_gun": "main gun's out",
+        "lost_turret": "turret's jammed",
+        "lost_sight": "gunsight's smashed",
+        "hurt_driver": "driver's hit",
+        "hurt_gunner": "gunner's hit",
+        "hurt_loader": "loader's hit",
+        "burning": "we're on fire",
+        "fixed": "back in action",
+    }
+    return who, hours, far, {"fire": "we're taking fire"}, {"nothing": "nothing in sight"}, reports
 
 
 def script(language):
     """Las frases que se graban enteras, para que cada parte salga con la entonación que le toca."""
-    who, hours, far, fire, nothing = (list(group.items()) for group in vocabulary(language))
+    who, hours, far, fire, nothing, reports = (list(group.items()) for group in vocabulary(language))
     lines = []
     for i in range(max(len(who), len(far))):
         lines.append([who[i % len(who)], hours[i * 5 % 12], far[i % len(far)]])
     lines += [[fire[0], hours[3]], [fire[0], hours[8]], [nothing[0]], [nothing[0]]]
-    return lines
+    # Lo nuevo va al final: las tomas que ya salieron bien se guardan por número de frase.
+    return lines + [[report] for report in reports]
 
 
 def band(x, low, high):

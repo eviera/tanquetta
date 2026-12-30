@@ -15,6 +15,8 @@ pub struct Gun {
     cooldown: f64,
     reload: Option<f64>,
     fired: u32,
+    /// Rapidez de los que cargan: 1 con todos sanos.
+    pub pace: f64,
 }
 
 /// Un tiro que acaba de salir.
@@ -33,7 +35,7 @@ impl Gun {
         // Empieza cargado con la primera munición que haya.
         let selected = stock.iter().position(|magazines| !magazines.is_empty()).unwrap_or(0);
         let loaded = stock.get_mut(selected).and_then(Vec::pop);
-        Self { weapon, tables, penetrators, stock, loaded, selected, cooldown: 0.0, reload: None, fired: 0 }
+        Self { weapon, tables, penetrators, stock, loaded, selected, cooldown: 0.0, reload: None, fired: 0, pace: 1.0 }
     }
 
     pub fn selected(&self) -> usize {
@@ -97,7 +99,7 @@ impl Gun {
         // El resto de un paso se descuenta del tiro siguiente, así la cadencia media es exacta.
         self.cooldown = (self.cooldown - dt).max(-dt);
         if let Some(left) = &mut self.reload {
-            *left -= dt;
+            *left -= dt * self.pace;
             if *left > 0.0 {
                 return None;
             }

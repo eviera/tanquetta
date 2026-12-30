@@ -28,6 +28,9 @@ use crate::{
 
 /// Lado del recuadro, en puntos.
 const SIDE: f32 = 204.0;
+/// Alto al que empieza y al que termina, desde abajo.
+const FOOT: f32 = 90.0;
+pub const TOP: f32 = FOOT + SIDE + 2.0;
 /// Largo de la escala, en partes de lo que abarca.
 const RULE: f32 = 0.25;
 /// Segundos entre una mirada y la siguiente, y cuánto queda marcado un enemigo que se volvió a esconder. ESTIMADO.
@@ -181,7 +184,7 @@ fn spawn(mut commands: Commands) {
             Panel(Switch::Map),
             Node {
                 left: px(12),
-                bottom: px(90),
+                bottom: px(FOOT),
                 width: px(SIDE + 2.0),
                 height: px(SIDE + 2.0),
                 border: UiRect::all(px(1)),

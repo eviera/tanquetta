@@ -10,8 +10,16 @@
 
 use std::f32::consts::TAU;
 
-use super::spec::{EngineSpec, TankSpec};
+use super::{
+    Fitness,
+    spec::{EngineSpec, TankSpec},
+};
 use crate::physics::GRAVITY;
+
+/// Velocidad de la única oruga que queda, en m/s: el tanque gira alrededor de la otra. ESTIMADO.
+const LIMP: f32 = 1.1;
+/// Lo que se hunden y frenan las ruedas que se quedaron sin oruga, como fracción del peso del tanque. ESTIMADO.
+const BARE_WHEELS: f32 = 0.25;
 
 /// Pedido del jugador (o de la IA).
 #[derive(bevy::prelude::Component, Clone, Copy, Default, Debug)]
@@ -88,25 +96,37 @@ impl Drivetrain {
     }
 
     /// Fuerza máxima del motor en las orugas a esta velocidad, con la marcha que más convenga.
-    fn pull(spec: &TankSpec, speed: f32) -> f32 {
+    fn pull(spec: &TankSpec, speed: f32, power: f32) -> f32 {
         let max_power = spec.engine.full_torque(spec.engine.max_rpm) * spec.engine.max_rpm * TAU / 60.0;
         let first = Self::gear_speed(spec, 1);
         // Entre marcha y marcha el motor no siempre está en su mejor régimen: rinde un poco menos que el máximo.
-        max_power * spec.gearbox.efficiency * 0.9 / speed.abs().max(first / spec.gearbox.converter)
+        power * max_power * spec.gearbox.efficiency * 0.9 / speed.abs().max(first / spec.gearbox.converter)
     }
 
-    pub fn update(&mut self, spec: &TankSpec, driver: &Driver, motion: &Motion, dt: f32) -> TrackDrive {
+    pub fn update(&mut self, spec: &TankSpec, driver: &Driver, motion: &Motion, fitness: &Fitness, dt: f32) -> TrackDrive {
         let handling = &spec.handling;
-        let throttle = driver.throttle.clamp(-1.0, 1.0);
-        let steer = driver.steer.clamp(-1.0, 1.0);
+        let power = fitness.power;
+        let mut throttle = driver.throttle.clamp(-1.0, 1.0);
+        let mut steer = driver.steer.clamp(-1.0, 1.0);
+        if fitness.tracks != [true; 2] {
+            let drive = self.limp(spec, throttle, steer, motion, fitness, dt);
+            self.shift(spec, motion, fitness.engine, dt);
+            return drive;
+        }
+        if power == 0.0 {
+            // Sin fuerza se deja llevar: puede frenar y, mientras ruede, doblar.
+            throttle = if throttle * motion.speed < 0.0 { throttle } else { 0.0 };
+            steer = if motion.speed.abs() > 0.8 { steer } else { 0.0 };
+        }
 
         let before = self.cruise;
         // Velocidad: acelera, frena o se deja llevar, siempre de a poco.
-        let top = if throttle < 0.0 { spec.gearbox.reverse } else { handling.top_speed } / 3.6;
+        let vigour = (0.35 + 0.65 * power) * fitness.driving;
+        let top = if throttle < 0.0 { spec.gearbox.reverse } else { handling.top_speed } / 3.6 * vigour;
         let wanted = throttle * top;
         let speeding_up = wanted * self.cruise >= 0.0 && wanted.abs() > self.cruise.abs();
         let rate = if speeding_up {
-            handling.acceleration
+            handling.acceleration * vigour
         } else if wanted * self.cruise < 0.0 {
             handling.braking
         } else {
@@ -122,13 +142,13 @@ impl Drivetrain {
         // Giro: marcha atrás, la cola va hacia el lado pedido, como en un auto.
         let limit = handling.max_yaw_rate.to_radians().min(handling.max_lateral_acceleration / motion.speed.abs().max(0.1));
         let backing = self.cruise < -0.15;
-        let wanted_turn = steer * limit * if backing { -1.0 } else { 1.0 };
+        let wanted_turn = steer * limit * fitness.driving * if backing { -1.0 } else { 1.0 };
         self.turn = approach(self.turn, wanted_turn, handling.yaw_acceleration.to_radians() * dt);
 
         let parked = throttle == 0.0 && self.cruise.abs() < 0.05 && self.turn.abs() < 0.01 && motion.speed.abs() < 0.5;
         if parked {
             (self.effort, self.twist) = (0.0, 0.0);
-            self.shift(spec, motion, dt);
+            self.shift(spec, motion, fitness.engine, dt);
             return TrackDrive { force: [0.0; 2], brake: [spec.brake_force; 2] };
         }
 
@@ -138,7 +158,7 @@ impl Drivetrain {
         // Parado, girar sobre la oruga frenada mueve el centro del tanque.
         let center = if handling.pivots { self.cruise } else { self.cruise.abs().max(self.turn.abs() * half_tread) * direction };
         let speed = (motion.tracks[0] + motion.tracks[1]) / 2.0;
-        let limit = Self::pull(spec, speed);
+        let limit = Self::pull(spec, speed, power);
         let gap = center - speed;
         let gain = spec.mass * 2.5;
         self.effort = (self.effort + gap * gain * 1.2 * dt).clamp(-limit, limit);
@@ -169,8 +189,9 @@ impl Drivetrain {
         };
         // Si a la de afuera no le alcanza el motor, dobla igual: frena más la de adentro y pierde velocidad.
         for side in 0..2 {
-            let excess =
-                (force[side] * ways[side] - Self::pull(spec, motion.tracks[side]) - passed_on(force, side)).max(0.0) * ways[side];
+            let excess = (force[side] * ways[side] - Self::pull(spec, motion.tracks[side], power) - passed_on(force, side))
+                .max(0.0)
+                * ways[side];
             force[side] -= excess;
             if ways[0] == ways[1] {
                 force[1 - side] -= excess;
@@ -182,17 +203,40 @@ impl Drivetrain {
         let along = [0, 1].map(|side| (force[side] * ways[side]).max(0.0));
         let faster = motion.tracks[0].abs().max(motion.tracks[1].abs());
         let spare = passed_on(force, 0) + passed_on(force, 1);
-        let share = ((Self::pull(spec, faster) + spare) / (along[0] + along[1]).max(1.0)).min(1.0);
+        let share = ((Self::pull(spec, faster, power) + spare) / (along[0] + along[1]).max(1.0)).min(1.0);
         for side in 0..2 {
             drive.force[side] = along[side] * ways[side] * share;
             drive.brake[side] = (-force[side] * ways[side]).clamp(0.0, spec.brake_force);
         }
-        self.shift(spec, motion, dt);
+        self.shift(spec, motion, fitness.engine, dt);
+        drive
+    }
+
+    /// Con una oruga cortada: la que queda empuja, y el tanque gira alrededor de las ruedas desnudas. Con las dos, no se mueve.
+    fn limp(&mut self, spec: &TankSpec, throttle: f32, steer: f32, motion: &Motion, fitness: &Fitness, dt: f32) -> TrackDrive {
+        (self.cruise, self.turn, self.twist) = (motion.speed, motion.yaw_rate, 0.0);
+        let mut drive = TrackDrive { force: [0.0; 2], brake: [BARE_WHEELS * spec.mass * GRAVITY; 2] };
+        let Some(side) = fitness.tracks.iter().position(|&whole| whole) else { return drive };
+        // Para doblar a la derecha empuja la izquierda, o retrocede la derecha.
+        let toward = if side == 0 { steer } else { -steer };
+        let wanted = (throttle + toward).clamp(-1.0, 1.0) * LIMP * fitness.driving;
+        let speed = motion.tracks[side];
+        if wanted == 0.0 || fitness.power == 0.0 {
+            self.effort = 0.0;
+            drive.brake[side] = spec.brake_force;
+            return drive;
+        }
+        // El motor entero va a una sola oruga, hasta donde agarra.
+        let limit = Self::pull(spec, speed, fitness.power).min(0.5 * spec.mass * GRAVITY);
+        let gain = spec.mass * 1.5;
+        self.effort = (self.effort + (wanted - speed) * gain * 1.2 * dt).clamp(-limit, limit);
+        drive.force[side] = ((wanted - speed) * gain + self.effort).clamp(-limit, limit);
+        drive.brake[side] = 0.0;
         drive
     }
 
     /// Marcha y vueltas del motor que corresponden a la velocidad.
-    fn shift(&mut self, spec: &TankSpec, motion: &Motion, dt: f32) {
+    fn shift(&mut self, spec: &TankSpec, motion: &Motion, running: bool, dt: f32) {
         let engine = &spec.engine;
         // Manda la oruga más rápida: la otra puede estar frenada para doblar.
         let speed = if motion.tracks[0].abs() > motion.tracks[1].abs() { motion.tracks[0] } else { motion.tracks[1] };
@@ -210,6 +254,7 @@ impl Drivetrain {
             }
         }
         let target = if self.gear == 0 { engine.idle_rpm } else { rpm_in(self.gear).clamp(engine.idle_rpm, engine.max_rpm) };
+        let target = if running { target } else { 0.0 };
         self.rpm += (target - self.rpm) * (1.0 - (-dt * 6.0).exp());
     }
 }

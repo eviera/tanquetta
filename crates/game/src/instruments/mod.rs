@@ -8,6 +8,7 @@ mod scope;
 
 use std::path::PathBuf;
 
+pub use minimap::TOP as MINIMAP_TOP;
 pub use radar::Reflector;
 
 use bevy::prelude::*;
@@ -70,7 +71,7 @@ impl Instruments {
 
 /// Lo que ocupa cada uno en la pantalla.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-struct Panel(Switch);
+pub struct Panel(pub Switch);
 
 pub struct InstrumentsPlugin {
     pub remember: bool,

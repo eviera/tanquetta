@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, sync::OnceLock};
 
 use map::Model;
 
-use crate::lang::Lang;
+use crate::{damage::faults::Fault, lang::Lang};
 
 /// Metros en una yarda.
 const YARD: f32 = 0.9144;
@@ -104,6 +104,11 @@ pub enum Call {
         hour: u32,
     },
     Nothing,
+    /// Se rompió algo del propio tanque, o hirieron a alguien.
+    Lost(Fault),
+    /// Ya funciona de nuevo.
+    Fixed,
+    Burning,
 }
 
 impl Call {
@@ -116,6 +121,22 @@ impl Call {
             }
             Self::UnderFire { hour } => vec!["fire".into(), format!("hour_{hour}")],
             Self::Nothing => vec!["nothing".into()],
+            Self::Lost(fault) => vec![
+                match fault {
+                    Fault::Track(_) => "lost_track",
+                    Fault::Engine => "lost_engine",
+                    Fault::Transmission => "lost_transmission",
+                    Fault::Gun => "lost_gun",
+                    Fault::Turret => "lost_turret",
+                    Fault::Sight => "lost_sight",
+                    Fault::Driver => "hurt_driver",
+                    Fault::Gunner => "hurt_gunner",
+                    Fault::Loader => "hurt_loader",
+                }
+                .into(),
+            ],
+            Self::Fixed => vec!["fixed".into()],
+            Self::Burning => vec!["burning".into()],
         }
     }
 
@@ -142,6 +163,21 @@ impl Call {
                 lang.of((format!("They're firing at us, {at}!"), format!("¡Nos tiran, {at}!")))
             }
             Self::Nothing => lang.of(("Nothing in sight", "No se ve nada")).into(),
+            Self::Lost(fault) => lang
+                .of(match fault {
+                    Fault::Track(_) => ("We lost a track!", "¡Se cortó una oruga!"),
+                    Fault::Engine => ("The engine's dead!", "¡Se rompió el motor!"),
+                    Fault::Transmission => ("The transmission's gone!", "¡Se rompió la transmisión!"),
+                    Fault::Gun => ("The main gun's out!", "¡El cañón no funciona!"),
+                    Fault::Turret => ("The turret's jammed!", "¡Se trabó la torreta!"),
+                    Fault::Sight => ("The gunsight's broken!", "¡Se rompió la mira!"),
+                    Fault::Driver => ("The driver's hit!", "¡Hirieron al conductor!"),
+                    Fault::Gunner => ("The gunner's hit!", "¡Hirieron al artillero!"),
+                    Fault::Loader => ("The loader's hit!", "¡Hirieron al cargador!"),
+                })
+                .into(),
+            Self::Fixed => lang.of(("Back in action!", "¡Ya funciona de nuevo!")).into(),
+            Self::Burning => lang.of(("We're on fire!", "¡Nos incendiamos!")).into(),
         })
     }
 }
@@ -218,6 +254,12 @@ mod tests {
                     check(Call::Tanks { model: Some(own), count: 1, hour: 12, distance });
                 }
                 check(Call::Nothing);
+                check(Call::Fixed);
+                check(Call::Burning);
+                use Fault::*;
+                for fault in [Track(armor::Side::Left), Engine, Transmission, Gun, Turret, Sight, Driver, Gunner, Loader] {
+                    check(Call::Lost(fault));
+                }
                 let path = format!("{}/../../assets/{}", env!("CARGO_MANIFEST_DIR"), voice.file());
                 let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
                 let decoder = AudioSource { bytes: bytes.into() }.decoder();

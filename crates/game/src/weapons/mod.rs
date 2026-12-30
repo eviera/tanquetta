@@ -14,7 +14,7 @@ use map::{Crew, Model, Unit};
 use crate::{
     damage::Dying,
     vehicle::{
-        Tank, Turret,
+        Fitness, Tank, Turret,
         spec::TankSpec,
         turret::{aim_turrets, gun_pose},
     },
@@ -257,9 +257,9 @@ fn operate_guns(
     time: Res<Time>,
     mut dice: ResMut<Dice>,
     mut fired: MessageWriter<Fired>,
-    mut tanks: Query<(Entity, &Tank, &Turret, &mut Armament, &mut Trigger, Forces), Without<Dying>>,
+    mut tanks: Query<(Entity, &Tank, &Fitness, &Turret, &mut Armament, &mut Trigger, Forces), Without<Dying>>,
 ) {
-    for (owner, Tank(spec), turret, mut armament, mut trigger, mut forces) in &mut tanks {
+    for (owner, Tank(spec), fitness, turret, mut armament, mut trigger, mut forces) in &mut tanks {
         if let Some(slot) = trigger.select.take() {
             armament.choose(slot, 0.0);
         }
@@ -277,14 +277,15 @@ fn operate_guns(
         let muzzles = muzzles(spec, turret, place);
         let armament = &mut *armament;
         let guns = [
-            (&mut armament.cannon, trigger.main && !on_coaxial),
-            (&mut armament.coaxial, trigger.coaxial || (trigger.main && on_coaxial)),
+            (&mut armament.cannon, trigger.main && !on_coaxial && fitness.cannon, fitness.spread),
+            (&mut armament.coaxial, (trigger.coaxial || (trigger.main && on_coaxial)) && fitness.coaxial, 1.0),
         ];
-        for ((gun, pulled), (muzzle, axis)) in guns.into_iter().zip(muzzles) {
+        for ((gun, pulled, spread), (muzzle, axis)) in guns.into_iter().zip(muzzles) {
+            gun.pace = fitness.loading as f64;
             let Some(discharge) = gun.update(time.delta_secs_f64(), pulled) else { continue };
             let round = &gun.weapon.rounds[discharge.round];
             let carrier = forces.velocity_at_point(muzzle);
-            let direction = scatter(axis.as_dvec3(), gun.weapon.dispersion, dice.normal());
+            let direction = scatter(axis.as_dvec3(), gun.weapon.dispersion * spread as f64, dice.normal());
             let shot = Shot::fire(round, muzzle.as_dvec3(), direction, carrier.as_dvec3());
             // El retroceso: el mismo impulso que se lleva el proyectil, al revés.
             forces.apply_linear_impulse_at_point(-axis * (round.mass * round.muzzle_velocity) as f32, muzzle);

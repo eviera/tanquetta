@@ -2,6 +2,7 @@
 
 pub mod bar;
 pub mod fate;
+pub mod faults;
 pub mod hitcam;
 pub mod marks;
 
@@ -26,7 +27,8 @@ impl Plugin for DamagePlugin {
         app.init_resource::<Lang>()
             .add_message::<TankHit>()
             .add_message::<Pierced>()
-            .add_systems(FixedUpdate, (apply, burn).chain().after(projectile::fly));
+            .add_message::<faults::FaultNews>()
+            .add_systems(FixedUpdate, (apply, burn, faults::tend).chain().after(projectile::fly));
     }
 }
 
