@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8 hechas y aprobadas por Emi; falta que apruebe a los enemigos que disparan y el pueblo (fase 11).** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8 y el pueblo (fase 11) aprobados por Emi; falta que apruebe a los enemigos que disparan y el pueblo agrandado, con carreteras.** Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
@@ -483,19 +483,26 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
 
 ### Pueblo (`map::town` y `town/` en el juego, pedido de Emi)
 
-- **Receta** (`Town`, dentro de `Land`): lugar, número, giro, calles en cada sentido (5 × 6, normalmente) y cuánto se tuercen. Con los mismos
-  números salen las mismas casas. El terreno se empareja debajo. `cargo run --release -p map --example plano` dibuja el plano.
+- **Receta** (`Town`, dentro de `Land`): lugar, número, giro, calles en cada sentido (13 × 16, normalmente: unos 800 × 870 m y 2.400 casas; de 2 a
+  18) y cuánto se tuercen. Con los mismos números salen las mismas casas. El terreno se empareja debajo. `cargo run --release -p map --example plano` dibuja el plano.
 - `plan.rs` traza calles, plaza, casas, tapias y cosas de la calle; `field.rs` mide distancias en una grilla: qué hay en cada punto (`look`),
   cuánto lugar (`room`) y por dónde ir (`route`). Negocios, iglesia y municipalidad en el centro; casas, galpones y graneros afuera. Las dos
   calles principales están asfaltadas y las demás son de barro.
+- **Carreteras** (`roads.rs`, pedido de Emi: tienen que venir como de otro pueblo): dos cruzan el pueblo, y tres si tiene 9 calles o más. Siguen con
+  curvas amplias hasta 3 km, más allá del borde del mapa, buscando dónde se sube menos; el terreno se empareja debajo y no crece nada
+  encima. Fuera de la zona del pueblo están en `shape.roads()`, no en la grilla, y se dibujan con su propia imagen (`roads_image`).
+- **Manzanas verdes** (`Green`, pedido de Emi): una cada 32, vacías, con pasto y barro mezclados en distinta proporción.
+- **Rendimiento con el pueblo grande**, medido en la Mac en `alto`: desde 120 m (`PLAIN`) cada casa se dibuja con una versión simplificada
+  (`Shape::coarse`), con seis veces menos triángulos. Con todo el pueblo a la vista eso sube de 46 a 57 fps; en la calle no baja respecto del pueblo chico.
 - **Casas** (`house.rs`): armadas por código, con un solo material de texturas apiladas (`building.wesl`). De noche se prenden faroles y ventanas.
   Son sólidas las casas, las tapias y la fuente (`Masonry`); árboles, faroles, mesas y barriles se voltean o se aplastan. Los tiros dejan marca
   en la pared (`Surface::Masonry`). Todavía no se rompen.
-- **Los enemigos** andan con `Layout::route` por las calles y, si se traban, prueban maniobras (`escape`). La prueba
+- **Los enemigos** andan con `Layout::route` por las calles y, si se traban o van y vienen en el mismo lugar, prueban maniobras, cada vez una
+  distinta (`escape`). La prueba
   `patrols_find_their_way_around_town` maneja 20 tanques en 4 pueblos y falla si alguno queda 16 s quieto.
 - **Paisaje** (`Climate`): desierto o campo verde, con lotes, setos y árboles (`parcel.rs`). El campo lleva el cielo de Normandía del 10 de junio
   de 1944; hay que llamar a `Map::settle` al cambiarlo.
-- **`maps/saint-aurele.ron`**: pueblo inventado, con tres Sherman escondidos en patios y dos que patrullan. Un Panzer II en Normandía contra
+- **`maps/saint-aurele.ron`**: pueblo inventado, con cinco Sherman escondidos en patios y tres que patrullan. Un Panzer II en Normandía contra
   Sherman es raro para 1944: se eligió por ser el tanque de Emi, y se cambia en el editor.
 - En el editor: panel «Pueblo»; en el mapa, la casita lo mueve y el punto lo gira.
 
@@ -614,7 +621,8 @@ Cada fase termina en algo que se puede ejecutar y probar. Primero jugable con ca
 - [x] **Fase 10. Presentación.** Pantalla inicial, pausa, ayuda con el control y el teclado dibujados, y confirmación al salir.
       Falta que Emi la pruebe.
 - [x] **Fase 11. El pueblo.** Casas, calles, luces de noche, campo verde, enemigos que andan por las calles, radar que rebota en las paredes
-      y minimapa guardado. *Listo cuando:* se juega `--map saint-aurele` de principio a fin. Falta que Emi la pruebe.
+      y minimapa guardado. *Listo cuando:* se juega `--map saint-aurele` de principio a fin. Aprobada por Emi, que pidió después
+      agrandarlo al triple, con carreteras y manzanas verdes: hecho, falta que lo pruebe.
 
 ### Para después (lista de Emi, 29/12/2026)
 

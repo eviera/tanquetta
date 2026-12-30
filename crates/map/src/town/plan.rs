@@ -4,26 +4,49 @@
 use glam::Vec2;
 
 use super::{
-    Building, Chance, Cover, Fence, Footprint, Layout, Masonry, Prop, Purpose, Roof, Street, Thing, Town, Trade, field::Field,
+    Building, Chance, Cover, Fence, Footprint, Green, Layout, Masonry, Prop, Purpose, Roof, Street, Thing, Town, Trade,
+    field::Field,
+    roads::{Roads, Web},
 };
-use crate::noise::fbm;
+use crate::{SIZE, noise::fbm};
 
 /// Separación media entre calles, en metros.
 const BLOCK: Vec2 = Vec2::new(66.0, 58.0);
 /// Ancho de la calzada: la principal y las otras. Tienen que pasar dos tanques, o uno que gira.
-const MAIN: f32 = 11.0;
+pub const MAIN: f32 = 11.0;
 const LANE: f32 = 8.2;
 /// Entre la calzada y las casas.
 const SIDEWALK: f32 = 1.7;
 /// Paso a los patios: entra un Abrams, que mide 3,7 m de ancho.
 const GATE: (f32, f32) = (6.6, 8.4);
-/// Metros que sigue la calle principal fuera del pueblo.
-const WAY_OUT: f32 = 150.0;
+/// Metros de cada carretera que se tratan como calle: la entrada al pueblo.
+const WAY_IN: f32 = 130.0;
+/// Manzanas por cada una que queda verde.
+const PER_GREEN: f32 = 32.0;
 
 /// Mitad de los lados del rectángulo en el que entran las calles.
 pub fn extent(town: &Town) -> Vec2 {
     let (cols, rows) = town.streets;
     Vec2::new((cols - 1) as f32 * BLOCK.x, (rows - 1) as f32 * BLOCK.y) / 2.0
+}
+
+/// Mitad del lado del cuadrado, sin girar, en el que entra el pueblo girado.
+pub fn span(town: &Town) -> f32 {
+    let (turn, extent) = (Vec2::from_angle(town.turn.to_radians()), extent(town));
+    [extent, extent * Vec2::new(1.0, -1.0)].map(|v| turn.rotate(v).abs().max_element()).into_iter().fold(0.0, f32::max)
+}
+
+/// Qué calles están asfaltadas y siguen como carreteras, en cada sentido. La primera de cada uno es la principal; un pueblo grande
+/// tiene una más.
+fn through(town: &Town) -> [Vec<usize>; 2] {
+    let (cols, rows) = town.streets;
+    let mut lines = [vec![(cols / 2) as usize], vec![(rows / 2) as usize]];
+    if cols >= 9 {
+        lines[0].push((cols / 5) as usize);
+    } else if rows >= 9 {
+        lines[1].push((rows / 5) as usize);
+    }
+    lines
 }
 
 /// Posición de cada calle a lo largo de un eje, con manzanas de distinto largo.
@@ -39,7 +62,7 @@ fn lines(count: u32, step: f32, chance: &mut Chance) -> Vec<f32> {
 }
 
 /// Une puntos con una curva suave que pasa por todos.
-fn smooth(nodes: &[Vec2]) -> Vec<Vec2> {
+pub fn smooth(nodes: &[Vec2]) -> Vec<Vec2> {
     let mut points = Vec::new();
     for i in 0..nodes.len() - 1 {
         let (a, b) = (nodes[i], nodes[i + 1]);
@@ -87,7 +110,7 @@ pub fn distance(points: &[Vec2], at: Vec2) -> f32 {
 }
 
 /// Si un punto está dentro de un cuadrilátero, a más de `margin` metros de sus lados.
-fn within(corners: &[Vec2; 4], at: Vec2, margin: f32) -> bool {
+pub fn within(corners: &[Vec2; 4], at: Vec2, margin: f32) -> bool {
     let side = |i: usize| {
         let (a, b) = (corners[i], corners[(i + 1) % 4]);
         (b - a).normalize_or(Vec2::X).perp_dot(at - a)
@@ -100,7 +123,9 @@ struct Planner {
     town: Town,
     chance: Chance,
     streets: Vec<Street>,
+    web: Web,
     square: [Vec2; 4],
+    greens: Vec<Green>,
     plaza: Vec2,
     buildings: Vec<Building>,
     plans: Vec<Footprint>,
@@ -121,61 +146,123 @@ struct Lot {
     gap: f32,
 }
 
-pub fn draw(town: Town) -> Layout {
-    let mut chance = Chance::new(town.seed.wrapping_mul(7919).wrapping_add(0x70E));
-    let (cols, rows) = town.streets;
-    let (us, vs) = (lines(cols, BLOCK.x, &mut chance), lines(rows, BLOCK.y, &mut chance));
-    let turn = Vec2::from_angle(town.turn.to_radians());
-    let wave = town.seed.wrapping_mul(131);
-    let mut jitter = Vec::new();
-    for _ in 0..cols * rows {
-        jitter.push(Vec2::new(chance.range(-1.0, 1.0), chance.range(-1.0, 1.0)));
-    }
-    let place = |local: Vec2, shake: Vec2| {
-        // Una deformación amplia, que tuerce las calles sin que se crucen, y un corrimiento propio de cada esquina.
-        let bend = Vec2::new(fbm(local.x / 150.0, local.y / 150.0, 2, wave), fbm(local.x / 150.0, local.y / 150.0, 2, wave + 50));
-        let local = local + (bend * 34.0 + shake * 5.0) * town.winding;
-        town.center() + turn.rotate(local)
-    };
-    let node = |i: usize, j: usize| place(Vec2::new(us[i], vs[j]), jitter[i * rows as usize + j]);
+/// Las esquinas de todas las calles.
+struct Trace {
+    /// Por columna y fila.
+    nodes: Vec<Vec<Vec2>>,
+}
 
-    // La principal cruza el pueblo de lado a lado y sigue hacia afuera. La otra asfaltada la corta en la plaza.
-    let (main_col, main_row) = ((cols / 2) as usize, (rows / 2) as usize);
-    let mut streets = Vec::new();
-    let mut lay = |mut nodes: Vec<Vec2>, main: bool, through: bool, chance: &mut Chance| {
-        if through {
-            for end in 0..2 {
-                let (last, before) = (nodes[nodes.len() - 1], nodes[nodes.len() - 2]);
-                let way = (last - before).normalize_or(Vec2::X);
-                let mut at = last;
-                for part in 1..=3 {
-                    at += (way + way.perp() * chance.range(-0.22, 0.22) * part as f32 / 3.0) * (WAY_OUT / 3.0);
-                    nodes.push(at);
-                }
-                nodes.reverse();
-                _ = end;
+impl Trace {
+    fn new(town: &Town, chance: &mut Chance) -> Self {
+        let (cols, rows) = town.streets;
+        let (us, vs) = (lines(cols, BLOCK.x, chance), lines(rows, BLOCK.y, chance));
+        let turn = Vec2::from_angle(town.turn.to_radians());
+        let wave = town.seed.wrapping_mul(131);
+        let mut node = |u: f32, v: f32| {
+            // Una deformación amplia, que tuerce las calles sin que se crucen, y un corrimiento propio de cada esquina.
+            let local = Vec2::new(u, v);
+            let shake = Vec2::new(chance.range(-1.0, 1.0), chance.range(-1.0, 1.0));
+            let bend = |salt: u32| fbm(u / 150.0, v / 150.0, 2, wave + salt);
+            town.center() + turn.rotate(local + (Vec2::new(bend(0), bend(50)) * 34.0 + shake * 5.0) * town.winding)
+        };
+        Self { nodes: us.iter().map(|&u| vs.iter().map(|&v| node(u, v)).collect()).collect() }
+    }
+
+    fn column(&self, i: usize) -> Vec<Vec2> {
+        self.nodes[i].clone()
+    }
+
+    fn row(&self, j: usize) -> Vec<Vec2> {
+        self.nodes.iter().map(|column| column[j]).collect()
+    }
+
+    /// Las cuatro esquinas de una manzana.
+    fn block(&self, i: usize, j: usize) -> [Vec2; 4] {
+        [self.nodes[i][j], self.nodes[i + 1][j], self.nodes[i + 1][j + 1], self.nodes[i][j + 1]]
+    }
+
+    /// Las dos puntas de una calle que sigue, y hacia dónde.
+    fn ends(line: &[Vec2]) -> [(Vec2, Vec2); 2] {
+        let last = line.len() - 1;
+        let end = |at: usize, before: usize| (line[at], (line[at] - line[before]).normalize_or(Vec2::X));
+        [end(0, 1), end(last, last - 1)]
+    }
+}
+
+fn dice(town: &Town) -> Chance {
+    Chance::new(town.seed.wrapping_mul(7919).wrapping_add(0x70E))
+}
+
+/// De dónde salen las carreteras y hacia qué lado: dos puntas por cada calle que cruza el pueblo.
+pub fn exits(town: &Town) -> Vec<(Vec2, Vec2)> {
+    let trace = Trace::new(town, &mut dice(town));
+    let [cols, rows] = through(town);
+    let lines = cols.into_iter().map(|i| trace.column(i)).chain(rows.into_iter().map(|j| trace.row(j)));
+    lines.flat_map(|line| Trace::ends(&line)).collect()
+}
+
+/// Elige las manzanas que quedan verdes: separadas entre ellas, lejos de la plaza y, si se puede, no en el borde.
+fn greens(town: &Town, trace: &Trace, square: (usize, usize), chance: &mut Chance) -> Vec<Green> {
+    let (cols, rows) = (town.streets.0 as usize - 1, town.streets.1 as usize - 1);
+    let wanted = if cols * rows < 20 { 0 } else { ((cols * rows) as f32 / PER_GREEN).round().max(1.0) as usize };
+    let edge = |count: usize| if count > 4 { 1..count - 1 } else { 0..count };
+    let mut taken = vec![square];
+    for apart in [3, 2] {
+        for _ in 0..80 {
+            let place =
+                |range: std::ops::Range<usize>, roll: f32| range.start + (roll * range.len() as f32) as usize % range.len();
+            let block = (place(edge(cols), chance.roll()), place(edge(rows), chance.roll()));
+            let away = |other: &(usize, usize)| block.0.abs_diff(other.0).max(block.1.abs_diff(other.1));
+            if taken.len() <= wanted && taken.iter().all(|other| away(other) >= apart) {
+                taken.push(block);
             }
         }
-        streets.push(Street { points: smooth(&nodes), width: if main { MAIN } else { LANE }, paved: main });
+    }
+    let count = taken.len().max(2) - 1;
+    let green = |(k, &(i, j)): (usize, &(usize, usize))| {
+        // De casi todo pasto a casi todo barro, para que haya de las dos.
+        let mud = 0.27 + 0.42 * (k as f32 + chance.roll()) / count as f32;
+        Green { corners: trace.block(i, j), mud }
     };
-    for i in 0..cols as usize {
-        let nodes = (0..rows as usize).map(|j| node(i, j)).collect();
-        lay(nodes, i == main_col, i == main_col, &mut chance);
-    }
-    for j in 0..rows as usize {
-        let nodes = (0..cols as usize).map(|i| node(i, j)).collect();
-        lay(nodes, j == main_row, false, &mut chance);
-    }
+    taken[1..].iter().enumerate().map(green).collect()
+}
+
+pub fn draw(town: Town, roads: &Roads) -> Layout {
+    let mut chance = dice(&town);
+    let trace = Trace::new(&town, &mut chance);
+    let (cols, rows) = (town.streets.0 as usize, town.streets.1 as usize);
+    let [main_cols, main_rows] = through(&town);
+    let mut streets = Vec::new();
+    let mut highways = roads.lines().iter();
+    // Las asfaltadas cruzan el pueblo de lado a lado y empalman con las carreteras, en el mismo orden que en `exits`.
+    let mut lay = |nodes: Vec<Vec2>, main: bool| {
+        let mut points = smooth(&nodes);
+        if main {
+            for _ in 0..2 {
+                points.reverse();
+                let road = highways.next().map_or(&[][..], |line| &line[1..]);
+                points.extend(road.iter().take((WAY_IN / 5.0) as usize));
+            }
+        }
+        streets.push(Street { points, width: if main { MAIN } else { LANE }, paved: main });
+    };
+    main_cols.iter().for_each(|&i| lay(trace.column(i), true));
+    main_rows.iter().for_each(|&j| lay(trace.row(j), true));
+    (0..cols).filter(|i| !main_cols.contains(i)).for_each(|i| lay(trace.column(i), false));
+    (0..rows).filter(|j| !main_rows.contains(j)).for_each(|j| lay(trace.row(j), false));
     // La plaza ocupa la manzana que queda antes del cruce de las dos principales.
-    let (i, j) = (main_col - 1, main_row - 1);
-    let square = [node(i, j), node(i + 1, j), node(i + 1, j + 1), node(i, j + 1)];
+    let block = (main_cols[0] - 1, main_rows[0] - 1);
+    let square = trace.block(block.0, block.1);
+    let greens = greens(&town, &trace, block, &mut chance);
     let plaza = square.iter().sum::<Vec2>() / 4.0;
 
     let mut planner = Planner {
         town,
         chance,
+        web: Web::new(streets.iter().map(|street: &Street| street.points.clone()).collect()),
         streets,
         square,
+        greens,
         plaza,
         buildings: Vec::new(),
         plans: Vec::new(),
@@ -188,11 +275,12 @@ pub fn draw(town: Town) -> Layout {
     planner.join();
     planner.fences();
     planner.yards();
-    let field = Field::new(&planner.town, &planner.streets, &planner.square, &planner.buildings, &planner.fences);
+    let field = Field::new(&planner.town, &planner.streets, roads, &planner.square, &planner.buildings, &planner.fences);
     planner.furnish(&field);
+    planner.avenues(roads, &field);
     let field = field.with_props(&planner.props);
-    let Planner { streets, buildings, fences, props, .. } = planner;
-    Layout { town, streets, square, buildings, fences, props, field }
+    let Planner { streets, greens, buildings, fences, props, .. } = planner;
+    Layout { town, streets, square, greens, buildings, fences, props, field }
 }
 
 impl Planner {
@@ -203,22 +291,28 @@ impl Planner {
 
     /// Si un edificio entra: sin pisar la calle, la plaza ni otro edificio.
     fn fits(&self, plan: &Footprint, slack: f32, on_square: bool) -> bool {
-        let clear_of_streets = self.streets.iter().all(|street| {
-            let need = street.width / 2.0 + SIDEWALK - 0.35;
-            // Se miran puntos cada un par de metros por todo el borde.
-            let corners = plan.corners();
+        // Se miran puntos cada un par de metros por todo el borde.
+        let corners = plan.corners();
+        let clear_of_streets = || {
             (0..4).all(|side| {
                 let (a, b) = (corners[side], corners[(side + 1) % 4]);
                 let steps = (a.distance(b) / 2.0).ceil() as usize;
-                (0..steps).all(|step| distance(&street.points, a.lerp(b, step as f32 / steps as f32)) > need)
+                (0..steps).all(|step| self.off_street(a.lerp(b, step as f32 / steps as f32)) > SIDEWALK - 0.35)
             })
-        });
-        clear_of_streets
-            && (on_square || !within(&self.square, plan.at, 2.0))
+        };
+        (on_square || !within(&self.square, plan.at, 2.0))
+            && !self.greens.iter().any(|green| within(&green.corners, plan.at, 2.0))
+            && clear_of_streets()
             && self
                 .plans
                 .iter()
                 .all(|other| plan.at.distance(other.at) > plan.radius() + other.radius() || plan.overlap(other) < slack)
+    }
+
+    /// Metros hasta el borde de la calzada más cercana, o muchos si no hay ninguna cerca.
+    fn off_street(&self, at: Vec2) -> f32 {
+        let edges = self.web.near(at).map(|(line, away, ..)| away - self.streets[line].width / 2.0);
+        edges.fold(Web::SIGHT, f32::min)
     }
 
     fn build(&mut self, purpose: Purpose, plan: Footprint, front: Vec2) {
@@ -497,9 +591,8 @@ impl Planner {
     fn fence(&mut self, from: Vec2, to: Vec2, height: f32) {
         let fence = Fence { from, to, height };
         let length = from.distance(to);
-        let crosses =
-            |street: &Street| (0..=8).any(|i| distance(&street.points, from.lerp(to, i as f32 / 8.0)) < street.width / 2.0 + 0.6);
-        if length > 1.0 && !self.streets.iter().any(crosses) {
+        let crosses = (0..=8).any(|i| self.off_street(from.lerp(to, i as f32 / 8.0)) < 0.6);
+        if length > 1.0 && !crosses {
             self.fences.push(fence);
         }
     }
@@ -531,6 +624,32 @@ impl Planner {
         }
     }
 
+    /// Las carreteras llegan entre filas de álamos, que a la distancia se cortan y vuelven a aparecer.
+    fn avenues(&mut self, roads: &Roads, field: &Field) {
+        let mut chance = Chance::new(self.town.seed.wrapping_mul(53).wrapping_add(0xA1A));
+        for (index, line) in roads.lines().iter().enumerate() {
+            let length = measure(line);
+            let mut reach = 26.0;
+            while reach < length {
+                let (at, way) = along(line, reach);
+                if at.abs().max_element() > SIZE / 2.0 {
+                    break;
+                }
+                let patch = fbm(reach / 230.0, index as f32 * 7.3, 2, self.town.seed.wrapping_add(90));
+                if reach < 150.0 || patch > 0.04 {
+                    for away in [way.perp(), -way.perp()] {
+                        let spot = at + away * (MAIN / 2.0 + 3.4);
+                        if chance.likely(0.92) && field.room(spot) > 2.4 && roads.distance(spot).is_none_or(|edge| edge > 2.5) {
+                            let size = chance.range(0.85, 1.15);
+                            self.props.push(Prop { thing: Thing::Tree, at: spot, front: away, size, seed: chance.seed() });
+                        }
+                    }
+                }
+                reach += chance.range(12.5, 15.5);
+            }
+        }
+    }
+
     /// Faroles, árboles, bancos, barriles y cajones.
     fn furnish(&mut self, field: &Field) {
         let mut chance = Chance::new(self.town.seed.wrapping_mul(31).wrapping_add(0xFA5));
@@ -544,6 +663,10 @@ impl Planner {
                 Thing::Hay => 2.2,
                 _ => 0.55,
             };
+            // Las manzanas verdes quedan vacías; los faroles van en la vereda.
+            if thing != Thing::Lamp && self.greens.iter().any(|green| within(&green.corners, at, 0.0)) {
+                return;
+            }
             let apart = if thing == Thing::Tree { 5.0 } else { 0.9 };
             if field.room(at) > need && props.iter().all(|other: &Prop| other.at.distance(at) > apart) {
                 props.push(Prop { thing, at, front, size, seed: chance.seed() });
@@ -559,18 +682,9 @@ impl Planner {
                 let outside = (turn.rotate(at - self.town.center()).abs() - extent).max_element();
                 let away = way.perp() * side;
                 let edge = street.width / 2.0;
-                if outside < 14.0 {
-                    let clear =
-                        self.streets.iter().all(|other| distance(&other.points, at + away * (edge + 0.7)) > other.width / 2.0);
-                    if clear {
-                        put(Thing::Lamp, at + away * (edge + 0.7), -away, 1.0, &mut chance);
-                    }
-                } else if street.paved && outside > 26.0 {
-                    // La ruta entra al pueblo entre dos filas de árboles.
-                    for away in [away, -away] {
-                        put(Thing::Tree, at + away * (edge + 3.4), away, chance.range(0.85, 1.15), &mut chance);
-                    }
-                    reach -= step - 13.0;
+                let post = at + away * (edge + 0.7);
+                if outside < 14.0 && self.off_street(post) > 0.0 {
+                    put(Thing::Lamp, post, -away, 1.0, &mut chance);
                 }
                 side = -side;
                 reach += step * chance.range(0.9, 1.1);

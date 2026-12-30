@@ -265,6 +265,7 @@ fn scan(
             .town()
             .into_iter()
             .flat_map(|town| town.solids())
+            .filter(|(plan, _)| plan.at.distance_squared(antenna.xz()) < (range + 30.0) * (range + 30.0))
             .filter_map(|(plan, tall)| Some((plan.hit(antenna.xz(), ahead, range)?, terrain.height(plan.at.x, plan.at.y) + tall)))
             .collect();
         walls.sort_by(|a, b| a.0.total_cmp(&b.0));

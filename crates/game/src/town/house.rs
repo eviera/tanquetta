@@ -135,11 +135,11 @@ struct Builder<'a> {
     half: Vec2,
 }
 
-/// Arma la malla de una casa.
-pub fn build(house: &Building) -> Shape {
+/// Arma la malla de una casa: con todos sus detalles, o la que se ve de lejos.
+pub fn build(house: &Building, coarse: bool) -> Shape {
     let mut luck = Luck(house.seed, 0);
     let style = Style::of(house, &mut luck);
-    let mut builder = Builder { house, style, luck, shape: Shape::default(), half: Vec2::new(house.width, house.depth) / 2.0 };
+    let mut builder = Builder { house, style, luck, shape: Shape::new(coarse), half: Vec2::new(house.width, house.depth) / 2.0 };
     match house.purpose {
         Purpose::House | Purpose::Cottage | Purpose::Shop(_) => builder.home(),
         Purpose::Store(trade) => builder.store(trade),
@@ -176,6 +176,9 @@ impl Builder<'_> {
 
     /// Los costados de un hueco, hasta el fondo.
     fn reveal(&mut self, hole: Hole, deep: f32, look: Paint) {
+        if self.shape.coarse {
+            return;
+        }
         let (Vec2 { x: a, y: b }, Vec2 { x: c, y: d }) = (hole.low, hole.high);
         let p = Vec3::new;
         self.shape.face(&[p(a, b, 0.0), p(a, b, -deep), p(a, d, -deep), p(a, d, 0.0)], look);
@@ -187,6 +190,7 @@ impl Builder<'_> {
     /// Un vidrio con su marco y sus varillas: `panes` cuadros a lo ancho y a lo alto.
     fn glazing(&mut self, hole: Hole, deep: f32, frame: Paint, panes: (u32, u32), glow: f32) {
         let (low, high) = (hole.low, hole.high);
+        let deep = if self.shape.coarse { -0.035 } else { deep };
         let p = |x: f32, y: f32| Vec3::new(x, y, -deep);
         let look = Paint { stuff: Stuff::Glass, tint: [1.0; 3], extra: glow };
         let (w, h) = (high.x - low.x, high.y - low.y);
@@ -194,6 +198,9 @@ impl Builder<'_> {
         let id = (self.luck.roll() * 64.0).floor();
         let points = [p(low.x, low.y), p(high.x, low.y), p(high.x, high.y), p(low.x, high.y)];
         self.shape.face_with(&points, &[[id, 1.0], [id + 0.999, 1.0], [id + 0.999, 0.0], [id, 0.0]], Vec3::Z, look);
+        if self.shape.coarse {
+            return;
+        }
         let bar = 0.055;
         let front = -deep + 0.05;
         let mut strip = |a: f32, b: f32, c: f32, d: f32| {

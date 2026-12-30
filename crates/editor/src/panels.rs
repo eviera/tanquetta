@@ -461,6 +461,8 @@ fn town_section(editor: &mut Editor, ui: &mut Ui) {
         ui.add(DragValue::new(&mut town.turn).range(0.0..=359.0).speed(0.5).fixed_decimals(0).suffix("°"));
         ui.end_row();
     });
+    // Al agrandarlo o girarlo puede quedar fuera del mapa.
+    town.tidy();
     ui.weak(lang.of((
         "On the map, drag the little house to move it and the dot to turn it.",
         "En el mapa, la casita lo mueve y el punto lo gira.",

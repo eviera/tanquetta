@@ -8,7 +8,7 @@ use std::{
 
 use glam::Vec2;
 
-use super::{Building, Fence, Layout, Prop, Street, Thing, Town, plan};
+use super::{Building, Fence, Layout, Prop, Street, Thing, Town, plan, roads::Roads};
 use crate::smoothstep;
 
 /// Metros entre casilleros.
@@ -54,6 +54,8 @@ pub enum Look<'a> {
     Paved,
     Square,
     Mud,
+    /// Una manzana verde, y cuánto barro hay en ese punto, de 0 a 1.
+    Green(f32),
     /// Patio o jardín, de 0 a 1 según lo pisado que esté.
     Yard(f32),
 }
@@ -78,12 +80,15 @@ pub struct Field {
 const PATCH: f32 = 8.0;
 
 impl Field {
-    pub fn new(town: &Town, streets: &[Street], square: &[Vec2; 4], buildings: &[Building], fences: &[Fence]) -> Self {
-        let turn = Vec2::from_angle(town.turn.to_radians());
-        let extent = plan::extent(town);
-        let half =
-            [extent, extent * Vec2::new(1.0, -1.0)].map(|v| turn.rotate(v).abs().max_element()).into_iter().fold(0.0, f32::max);
-        let half = (half + MARGIN).ceil();
+    pub fn new(
+        town: &Town,
+        streets: &[Street],
+        roads: &Roads,
+        square: &[Vec2; 4],
+        buildings: &[Building],
+        fences: &[Fence],
+    ) -> Self {
+        let half = (plan::span(town) + MARGIN).ceil();
         let side = (2.0 * half / CELL) as usize + 1;
         let corner = town.center() - half;
         let mut spots = vec![Spot::NOWHERE; side * side];
@@ -91,6 +96,9 @@ impl Field {
         let row = |z: f32| (((z - corner.y) / CELL).max(0.0) as usize).min(side - 1);
         // Cada cosa se mide solo en los casilleros que tiene cerca.
         let mut stamp = |low: Vec2, high: Vec2, measure: &dyn Fn(Vec2, &mut Spot)| {
+            if (high + FAR - corner).min_element() < 0.0 || (low - FAR - corner).max_element() > 2.0 * half {
+                return;
+            }
             for j in row(low.y - FAR)..=row(high.y + FAR) {
                 for i in column(low.x - FAR)..=column(high.x + FAR) {
                     measure(corner + Vec2::new(i as f32, j as f32) * CELL, &mut spots[j * side + i]);
@@ -112,14 +120,16 @@ impl Field {
         for street in streets {
             for pair in street.points.windows(2) {
                 stamp(pair[0].min(pair[1]) - street.width, pair[0].max(pair[1]) + street.width, &|at, spot| {
-                    // Fuera del pueblo la ruta se angosta hasta perderse en el campo.
-                    let edge = half - (at - town.center()).abs().max_element();
-                    let fade = 1.0 - smoothstep(4.0, 46.0, edge);
-                    let away = plan::distance(pair, at) - street.width / 2.0 + 8.0 * fade;
+                    let away = plan::distance(pair, at) - street.width / 2.0;
                     let value = if street.paved { &mut spot.paved } else { &mut spot.mud };
                     *value = value.min(away);
                 });
             }
+        }
+        for pair in roads.lines().iter().flat_map(|line| line.windows(2)) {
+            stamp(pair[0].min(pair[1]) - plan::MAIN, pair[0].max(pair[1]) + plan::MAIN, &|at, spot| {
+                spot.paved = spot.paved.min(plan::distance(pair, at) - plan::MAIN / 2.0);
+            });
         }
         let center = square.iter().sum::<Vec2>() / 4.0;
         let reach = square.iter().map(|corner| corner.distance(center)).fold(0.0, f32::max);
@@ -273,6 +283,7 @@ impl Layout {
             Spot { paved, .. } if paved < 0.0 => Look::Paved,
             Spot { square, .. } if square < 0.0 => Look::Square,
             Spot { mud, .. } if mud < 0.0 => Look::Mud,
+            _ if let Some(mud) = self.green(at) => Look::Green(mud),
             Spot { room, mud, paved, .. } => Look::Yard(1.0 - smoothstep(1.0, 9.0, room.min(mud.min(paved) + 1.0))),
         })
     }
@@ -289,7 +300,11 @@ impl Layout {
             (grid.x, grid.y)
         };
         let place = |(x, y): (i32, i32)| field.corner + Vec2::new(x as f32, y as f32) * CELL * PACE as f32;
-        let side = (field.side as i32 - 1) / PACE;
+        // Se busca alrededor, y no en el pueblo entero: un rodeo más largo no sirve.
+        let slack = 90.0 + 0.5 * from.distance(to);
+        let last = (field.side as i32 - 1) / PACE;
+        let (low, high) = (cell(from.min(to) - slack), cell(from.max(to) + slack));
+        let (low, high) = ((low.0.max(0), low.1.max(0)), (high.0.min(last), high.1.min(last)));
         let room = |at: Vec2| {
             let around = avoid.iter().map(|&(center, radius)| center.distance(at) - radius + berth);
             around.fold(field.room(at), f32::min)
@@ -301,10 +316,10 @@ impl Layout {
         let guess = |at: (i32, i32)| place(at).distance(place(goal));
         let mut open = BinaryHeap::from([Open { cost: guess(start), cell: start }]);
         // Lo que cuesta llegar a cada casillero, y desde cuál.
-        let wide = side as usize + 1;
-        let slot = |(x, y): (i32, i32)| y as usize * wide + x as usize;
-        let mut best = vec![(f32::INFINITY, start); wide * wide];
-        let mut done = vec![false; wide * wide];
+        let (wide, tall) = ((high.0 - low.0) as usize + 1, (high.1 - low.1) as usize + 1);
+        let slot = |(x, y): (i32, i32)| (y - low.1) as usize * wide + (x - low.0) as usize;
+        let mut best = vec![(f32::INFINITY, start); wide * tall];
+        let mut done = vec![false; wide * tall];
         best[slot(start)].0 = 0.0;
         while let Some(Open { cell: here, .. }) = open.pop() {
             if std::mem::replace(&mut done[slot(here)], true) {
@@ -327,7 +342,7 @@ impl Layout {
             let cost = best[slot(here)].0;
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
                 let next = (here.0 + dx, here.1 + dy);
-                if next.0 < 0 || next.1 < 0 || next.0 > side || next.1 > side || done[slot(next)] {
+                if next.0 < low.0 || next.1 < low.1 || next.0 > high.0 || next.1 > high.1 || done[slot(next)] {
                     continue;
                 }
                 let at = place(next);

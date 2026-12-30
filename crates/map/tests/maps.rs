@@ -202,5 +202,5 @@ fn the_town_map_is_ready_to_play() {
     assert!(problems.is_empty(), "{:?}", problems.iter().map(|problem| &problem.text.1).collect::<Vec<_>>());
     let town = ground.town().unwrap();
     assert!(!town.covers(map.player.position()) || !town.inside(map.player.position(), 0.0));
-    assert_eq!(map.enemies.iter().filter(|unit| unit.counts() && town.inside(unit.position(), 0.0)).count(), 5);
+    assert_eq!(map.enemies.iter().filter(|unit| unit.counts() && town.inside(unit.position(), 0.0)).count(), 8);
 }

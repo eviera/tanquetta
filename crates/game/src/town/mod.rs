@@ -6,6 +6,7 @@ mod shape;
 
 use avian3d::prelude::*;
 use bevy::{
+    camera::visibility::VisibilityRange,
     pbr::{ExtendedMaterial, MaterialExtension},
     platform::collections::HashMap,
     prelude::*,
@@ -62,6 +63,9 @@ pub struct Masonry;
 #[derive(Component)]
 struct Lantern(f32, f32);
 
+/// Desde esta distancia las casas se dibujan simplificadas, en metros.
+const PLAIN: f32 = 120.0;
+
 const WARM: Color = Color::linear_rgb(1.0, 0.60, 0.27);
 
 pub struct TownPlugin;
@@ -96,19 +100,25 @@ fn spawn_town(
 
     let shapes = ComputeTaskPool::get().scope(|scope| {
         for house in &town.buildings {
-            scope.spawn(async move { house::build(house) });
+            scope.spawn(async move { [false, true].map(|coarse| house::build(house, coarse)) });
         }
     });
-    let triangles: usize = shapes.iter().map(Shape::triangles).sum();
-    for (house, shape) in town.buildings.iter().zip(shapes) {
+    let triangles = [0, 1].map(|i| shapes.iter().map(|shape| shape[i].triangles()).sum::<usize>() / 1000);
+    for (house, [shape, simple]) in town.buildings.iter().zip(shapes) {
         let place = stand(&terrain, &house.footprint(), house.front);
         let mut entity = commands.spawn((Scenery, Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(material.clone()), place));
+        if !matches!(house.purpose, Purpose::Church | Purpose::TownHall) {
+            entity.insert(VisibilityRange::abrupt(0.0, PLAIN));
+            let range = VisibilityRange::abrupt(PLAIN, 1.0e6);
+            entity.with_child((Mesh3d(meshes.add(simple.mesh())), MeshMaterial3d(material.clone()), range));
+        }
         // La luz que sale de los negocios abiertos y alumbra la vereda.
         if matches!(house.purpose, Purpose::Shop(Trade::Cafe | Trade::Hotel | Trade::Bakery | Trade::Grocer)) {
             entity.with_child((Lantern(1.6e6, 13.0), Transform::from_xyz(0.0, 2.0, house.depth / 2.0 + 1.6)));
         }
     }
-    info!("{} casas, {} tapias, {} mil triángulos", town.buildings.len(), town.fences.len(), triangles / 1000);
+    let [full, simple] = triangles;
+    info!("{} casas, {} tapias, {full} mil triángulos; de lejos, {simple} mil", town.buildings.len(), town.fences.len());
 
     for fence in &town.fences {
         for (shape, _, place) in fence_pieces(&terrain, fence) {
@@ -128,7 +138,10 @@ fn spawn_town(
         let place = Transform::from_translation(at)
             .with_rotation(Quat::from_rotation_y(prop.front.x.atan2(prop.front.y)))
             .with_scale(Vec3::splat(prop.size));
-        let mut entity = commands.spawn((Scenery, Mesh3d(models[&key].clone()), MeshMaterial3d(material.clone()), place));
+        let look = (Mesh3d(models[&key].clone()), MeshMaterial3d(material.clone()));
+        // De lejos no llegan a verse los barriles ni las mesas.
+        let far = if matches!(prop.thing, Thing::Fountain | Thing::Lamp | Thing::Hay) { 420.0 } else { 160.0 };
+        let mut entity = commands.spawn((Scenery, look, place, VisibilityRange::abrupt(0.0, far)));
         match prop.thing {
             Thing::Fountain => {}
             Thing::Lamp => {

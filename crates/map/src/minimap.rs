@@ -22,7 +22,7 @@ pub const PIXELS: usize = 2048;
 /// Metros entre curvas de nivel.
 const CONTOURS: f32 = 10.0;
 /// Se sube al cambiar cómo se dibuja o cómo sale el terreno de la receta: lo guardado antes deja de valer.
-const EDITION: u32 = 1;
+const EDITION: u32 = 2;
 /// Con qué nombre va la marca adentro del archivo.
 const MARK: &str = "tanquetta";
 

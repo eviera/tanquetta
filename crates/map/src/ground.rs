@@ -36,7 +36,7 @@ impl Ground {
                 });
             }
         });
-        let town = shape.land().town.map(Layout::new);
+        let town = shape.land().town.map(|town| Layout::on(town, shape.roads()));
         Self { shape, heights, town }
     }
 

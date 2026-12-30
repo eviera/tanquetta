@@ -470,7 +470,8 @@ fn the_town_is_moved_and_turned_on_the_map() {
     let [center, _] = town_handles(&town(&bench), bench.editor.view);
     let corner = bench.at(990.0, 990.0);
     bench.drag(center, corner);
-    assert_eq!(town(&bench).at, (map::Town::EDGE, map::Town::EDGE));
+    let edge = town(&bench).edge();
+    assert_eq!(town(&bench).at, (edge, edge));
 
     let field = bench.editor.workshop.wait();
     assert!(field.is_none_or(|field| field.ground.town().is_some()));

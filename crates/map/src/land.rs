@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     noise::{fbm, hash, ridged, value},
-    town::{Layout, Town},
+    town::{Layout, Roads, Town},
 };
 
 /// Qué paisaje es.
@@ -184,6 +184,7 @@ pub struct Shape {
     /// Altura de cada cima emparejada.
     levels: Vec<f32>,
     site: Option<Site>,
+    roads: Roads,
 }
 
 /// El suelo de un pueblo: casi plano, con la inclinación que ya tenía el terreno.
@@ -230,14 +231,21 @@ impl Site {
 
 impl Shape {
     pub fn new(land: Land) -> Self {
-        let mut shape = Self { land, levels: Vec::new(), site: None };
+        let mut shape = Self { land, levels: Vec::new(), site: None, roads: Roads::default() };
         shape.levels = shape.land.summits.iter().map(|summit| shape.natural(summit.at.0, summit.at.1) + summit.lift).collect();
         shape.site = shape.land.town.map(|town| Site::new(&town, |x, z| shape.natural(x, z)));
+        // Las carreteras se trazan sobre el terreno con el pueblo ya puesto.
+        shape.roads = shape.land.town.map(|town| Roads::new(&town, |at| shape.at(at.x, at.y))).unwrap_or_default();
         shape
     }
 
     pub fn land(&self) -> &Land {
         &self.land
+    }
+
+    /// Las carreteras que llegan al pueblo.
+    pub fn roads(&self) -> &Roads {
+        &self.roads
     }
 
     pub fn at(&self, x: f32, z: f32) -> f32 {
@@ -254,6 +262,9 @@ impl Shape {
         }
         if let Some(site) = &self.site {
             let (level, weight) = site.at(Vec2::new(x, z), ground);
+            ground += (level - ground) * weight;
+        }
+        if let Some((level, weight)) = self.roads.level(Vec2::new(x, z)) {
             ground += (level - ground) * weight;
         }
         ground

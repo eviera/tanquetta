@@ -39,6 +39,8 @@ const ELBOW: f32 = 0.65;
 /// Distancia de cada tramo por el pueblo, en línea recta, y lo más que puede medir el rodeo.
 const TOWN_LEG: (f32, f32) = (25.0, 150.0);
 const DETOUR: f32 = 260.0;
+/// Segundos en el mismo lugar, aunque se mueva, desde los que busca otra cosa que hacer. Dar media vuelta lleva unos diez.
+const NOWHERE: f32 = 14.0;
 /// Las piedras más bajas que esto pasan por debajo.
 const LOW: f32 = 0.35;
 
@@ -56,6 +58,10 @@ pub struct Patrol {
     /// Segundos que lleva con el plan actual, y pidiendo avanzar sin moverse.
     clock: f32,
     stuck: f32,
+    /// Dónde estaba la última vez que avanzó algo, y cuánto hace. Descubre al que va y viene en el mismo lugar.
+    since: (Vec2, f32),
+    /// Maniobras que ya probó para salir de ahí.
+    tries: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -86,11 +92,11 @@ enum Why {
 
 impl Patrol {
     pub fn new(home: Vec2, radius: f32) -> Self {
-        Self { home, radius, plan: Plan::Rest(2.0), clock: 0.0, stuck: 0.0 }
+        Self { home, radius, plan: Plan::Rest(2.0), clock: 0.0, stuck: 0.0, since: (home, 0.0), tries: 0 }
     }
 
     fn change(&mut self, plan: Plan) {
-        (self.plan, self.clock, self.stuck) = (plan, 0.0, 0.0);
+        (self.plan, self.clock, self.stuck, self.since.1) = (plan, 0.0, 0.0, 0.0);
     }
 }
 
@@ -253,7 +259,14 @@ pub fn face_the_enemy(
 
 /// Sigue un camino: apunta el casco a un punto un poco más adelante y afloja antes de cada esquina. Va sacando los puntos que ya pasó.
 /// Devuelve también hacia dónde sigue después, para mirar antes de llegar.
-fn follow(way: &mut Vec<Vec2>, here: Vec2, ahead: Vec2, pace: f32, terrain: &Terrain, half: Vec2) -> (Driver, Vec2) {
+fn follow(
+    way: &mut Vec<Vec2>,
+    (here, ahead, speed): (Vec2, Vec2, f32),
+    cornered: bool,
+    pace: f32,
+    terrain: &Terrain,
+    half: Vec2,
+) -> (Driver, Vec2) {
     let Some(&goal) = way.last() else { return (Driver::default(), ahead) };
     let town = terrain.town().filter(|town| town.covers(here));
     let Some(town) = town.filter(|_| way.len() > 1) else {
@@ -268,7 +281,9 @@ fn follow(way: &mut Vec<Vec2>, here: Vec2, ahead: Vec2, pace: f32, terrain: &Ter
     let aim = way[reach - 1];
     let later = way.iter().copied().find(|at| at.distance(here) > 17.0).unwrap_or(goal);
     // En un paso angosto no entra atravesado: si tiene que volver, sale marcha atrás hasta donde pueda girar.
-    if (aim - here).angle_to(ahead).abs() > 1.4 && town.room(here) < half.length() + 0.9 {
+    // Si así no salió, prueba girando (`cornered`). Si ya está saliendo, sigue hasta tener lugar de sobra: con un solo límite iría y vendría sin parar.
+    let (behind, enough) = if speed < -0.1 { (1.1, 2.2) } else { (1.4, 0.9) };
+    if !cornered && (aim - here).angle_to(ahead).abs() > behind && town.room(here) < half.length() + enough {
         let error = angle_difference(heading(aim - here), heading(-ahead));
         let aligned = (1.0 - wrap_angle(error).abs() / 1.2).clamp(0.25, 1.0);
         return (Driver { throttle: -0.55 * aligned, steer: (-1.8 * error).clamp(-1.0, 1.0) }, later - here);
@@ -280,8 +295,15 @@ fn follow(way: &mut Vec<Vec2>, here: Vec2, ahead: Vec2, pace: f32, terrain: &Ter
 }
 
 /// Cómo despegarse de lo que lo frena. En el campo, marcha atrás doblando; entre las casas prueba varias maniobras de memoria y elige la
-/// que deja más lugar alrededor del casco.
-fn escape(terrain: &Terrain, spec: &TankSpec, here: Vec2, ahead: Vec2, around: &[Vec2], dice: &mut Dice) -> Driver {
+/// que deja más lugar alrededor del casco. Si las anteriores (`tries`) no alcanzaron, sigue con la próxima de la lista.
+fn escape(
+    terrain: &Terrain,
+    spec: &TankSpec,
+    (here, ahead): (Vec2, Vec2),
+    around: &[Vec2],
+    tries: &mut usize,
+    dice: &mut Dice,
+) -> Driver {
     let Some(town) = terrain.town().filter(|town| town.covers(here)) else {
         return Driver { throttle: -0.8, steer: 0.5 * dice.range(-1.0, 1.0).signum() };
     };
@@ -302,9 +324,11 @@ fn escape(terrain: &Terrain, spec: &TankSpec, here: Vec2, ahead: Vec2, around: &
         let end = town.room(at + way * half.y * gear).min(town.room(at)).min(4.0);
         worst + 0.4 * end + dice.range(0.0, 0.5)
     };
-    let tries = [(-1.0, 0.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, 0.0), (1.0, 1.0), (1.0, -1.0)];
-    let best = tries.map(|(gear, turn)| (room(gear, turn), gear, turn)).into_iter().max_by(|a, b| a.0.total_cmp(&b.0));
-    let (_, gear, turn) = best.unwrap_or((0.0, -1.0, 0.0));
+    let moves = [(-1.0, 0.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, 0.0), (1.0, 1.0), (1.0, -1.0)];
+    let mut ranked = moves.map(|(gear, turn)| (room(gear, turn), gear, turn));
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let (_, gear, turn) = ranked[*tries % ranked.len()];
+    *tries += 1;
     // En marcha atrás el volante gira el casco para el otro lado.
     Driver { throttle: 0.7 * gear, steer: 0.7 * turn * gear }
 }
@@ -383,8 +407,11 @@ pub fn patrol(
         }
 
         let idle = lookout.as_ref().is_none_or(|lookout| lookout.contact.is_none() && lookout.cue().is_none());
-        let Patrol { plan, clock, stuck, .. } = &mut *patrol;
+        let Patrol { plan, clock, stuck, since, tries, .. } = &mut *patrol;
         let mut next = None;
+        if since.0.distance(here) > 2.5 {
+            (*since, *tries) = ((here, 0.0), 0);
+        }
         *driver = match plan {
             Plan::Fight => match contact {
                 Some(contact) if lookout.as_ref().is_some_and(|lookout| lookout.crew.faces) => {
@@ -406,7 +433,7 @@ pub fn patrol(
                             Plan::Go { way, pace: dice.range(0.45, 0.95), why: Why::Stroll }
                         }
                         // Encerrado: retrocede un poco y prueba de nuevo.
-                        None => Plan::BackOff(escape(&terrain, spec, here, ahead, &around, &mut dice)),
+                        None => Plan::BackOff(escape(&terrain, spec, (here, ahead), &around, tries, &mut dice)),
                     });
                 }
                 Driver::default()
@@ -421,16 +448,17 @@ pub fn patrol(
                     around.iter().any(|&other| (other - here).dot(ahead) > 0.0 && other.distance(here) < BERTH + 5.0)
                 };
                 *stuck = if state.motion.speed.abs() < 0.3 { *stuck + dt } else { 0.0 };
+                since.1 += dt;
                 if goal.distance(here) < 4.0 || blocked {
                     // Entre las casas espera poco: si no, tapa la calle.
                     let longest = if blocked && in_town { 2.5 } else { 8.0 };
                     next = Some(Plan::Rest(if dice.range(0.0, 1.0) < 0.4 { 0.3 } else { dice.range(1.0, longest) }));
                     Driver { throttle: halt(state), steer: 0.0 }
-                } else if *stuck > if in_town { 2.5 } else { 5.0 } {
-                    next = Some(Plan::BackOff(escape(&terrain, spec, here, ahead, &around, &mut dice)));
+                } else if *stuck > (if in_town { 2.5 } else { 5.0 }) || since.1 > NOWHERE {
+                    next = Some(Plan::BackOff(escape(&terrain, spec, (here, ahead), &around, tries, &mut dice)));
                     Driver::default()
                 } else {
-                    let (driver, later) = follow(way, here, ahead, *pace, &terrain, half);
+                    let (driver, later) = follow(way, (here, ahead, state.motion.speed), *tries % 2 == 1, *pace, &terrain, half);
                     if in_town && idle {
                         // Entre las casas el peligro está en la próxima esquina.
                         let look = later.normalize_or(ahead);

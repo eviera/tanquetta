@@ -2,11 +2,13 @@
 //! relieve, así el juego, el editor, el minimapa, el radar y los enemigos hablan siempre de las mismas casas.
 //!
 //! Es un pueblo francés inventado, como los de Normandía antes de la guerra: calles torcidas de barro, una principal asfaltada que
-//! llega de afuera, la plaza con la iglesia, negocios alrededor, casas pegadas en el centro y sueltas, con galpones, en las afueras.
+//! llega de afuera, la plaza con la iglesia, negocios alrededor, casas pegadas en el centro y sueltas, con galpones, en las afueras. Cada
+//! tanto hay una manzana verde, sin nada.
 
 mod building;
 mod field;
 mod plan;
+mod roads;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -14,6 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use building::{Building, Cover, Footprint, Masonry, Purpose, Roof, Trade};
 use field::Field;
 pub use field::{FOUNTAIN, Look, Spot};
+pub use roads::Roads;
 
 /// Receta de un pueblo: con los mismos números salen siempre las mismas casas.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -32,24 +35,30 @@ pub struct Town {
 
 impl Default for Town {
     fn default() -> Self {
-        Self { at: (0.0, 0.0), seed: 0, turn: 0.0, streets: (5, 6), winding: 0.7 }
+        Self { at: (0.0, 0.0), seed: 0, turn: 0.0, streets: (13, 16), winding: 0.7 }
     }
 }
 
 impl Town {
     /// Entre cuántas calles se puede elegir en cada sentido.
-    pub const STREETS: std::ops::RangeInclusive<u32> = 2..=8;
+    pub const STREETS: std::ops::RangeInclusive<u32> = 2..=18;
+    /// Lo que tiene que quedar libre entre las últimas casas y el borde del mapa, en metros.
+    const OUTSKIRTS: f32 = 90.0;
+
     /// Lo más lejos del centro del mapa que puede quedar, en cada eje: tiene que entrar entero.
-    pub const EDGE: f32 = 620.0;
+    pub fn edge(&self) -> f32 {
+        (crate::SIZE / 2.0 - plan::span(self) - Self::OUTSKIRTS).max(0.0).floor()
+    }
 
     /// Deja todo dentro de lo posible, aunque el archivo se haya escrito a mano.
     pub fn tidy(&mut self) {
         let limit = |value: f32, edge: f32, usual: f32| if value.is_finite() { value.clamp(-edge, edge) } else { usual };
-        self.at = (limit(self.at.0, Self::EDGE, 0.0), limit(self.at.1, Self::EDGE, 0.0));
         self.turn = limit(self.turn, 3600.0, 0.0).rem_euclid(360.0);
         self.winding = limit(self.winding, 1.0, 0.7).max(0.0);
         let count = |streets: u32| streets.clamp(*Self::STREETS.start(), *Self::STREETS.end());
         self.streets = (count(self.streets.0), count(self.streets.1));
+        let edge = self.edge();
+        self.at = (limit(self.at.0, edge, 0.0), limit(self.at.1, edge, 0.0));
     }
 
     pub fn center(&self) -> Vec2 {
@@ -70,6 +79,14 @@ pub struct Street {
     pub width: f32,
     /// Asfaltada. Las demás son de barro.
     pub paved: bool,
+}
+
+/// Una manzana entera sin construir: pasto y barro mezclados.
+#[derive(Clone, Copy, Debug)]
+pub struct Green {
+    pub corners: [Vec2; 4],
+    /// Cuánto barro tiene, de 0 a 1.
+    pub mud: f32,
 }
 
 /// Una tapia de piedra.
@@ -124,6 +141,8 @@ pub struct Layout {
     pub streets: Vec<Street>,
     /// Las cuatro esquinas de la plaza.
     pub square: [Vec2; 4],
+    /// Las manzanas verdes.
+    pub greens: Vec<Green>,
     pub buildings: Vec<Building>,
     pub fences: Vec<Fence>,
     pub props: Vec<Prop>,
@@ -131,8 +150,20 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// En un terreno plano.
     pub fn new(town: Town) -> Self {
-        plan::draw(town)
+        Self::on(town, &Roads::new(&town, |_| 0.0))
+    }
+
+    /// Con las carreteras que le tocan en su terreno.
+    pub fn on(town: Town, roads: &Roads) -> Self {
+        plan::draw(town, roads)
+    }
+
+    /// Si un punto cae en una manzana verde, cuánto barro hay ahí, de 0 a 1.
+    pub fn green(&self, at: Vec2) -> Option<f32> {
+        let green = self.greens.iter().find(|green| plan::within(&green.corners, at, 0.0))?;
+        Some(crate::smoothstep(-0.10, 0.10, green.mud - 0.5 - 0.62 * crate::noise::fbm(at.x / 17.0, at.y / 17.0, 3, 505)))
     }
 
     /// Mitad de los lados del rectángulo que ocupa, girado con el pueblo.

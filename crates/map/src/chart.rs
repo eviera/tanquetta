@@ -91,6 +91,8 @@ fn roof(house: &Building) -> Rgb {
     color.map(|channel| channel * tone)
 }
 
+const ASPHALT: Rgb = [0.52, 0.52, 0.53];
+
 /// Lo que se ve de un pueblo en un punto, y cuánto tapa lo que hay debajo.
 fn town_color(town: &Layout, at: Vec2) -> Option<(Rgb, f32)> {
     Some(match town.look(at)? {
@@ -100,9 +102,10 @@ fn town_color(town: &Layout, at: Vec2) -> Option<(Rgb, f32)> {
             (roof(house).map(|channel| channel * light), 1.0)
         }
         Look::Fence => ([0.36, 0.33, 0.29], 1.0),
-        Look::Paved => ([0.52, 0.52, 0.53], 1.0),
+        Look::Paved => (ASPHALT, 1.0),
         Look::Square => ([0.76, 0.71, 0.62], 1.0),
         Look::Mud => ([0.62, 0.51, 0.39], 1.0),
+        Look::Green(mud) => (mix([0.50, 0.62, 0.33], [0.56, 0.46, 0.33], mud), 1.0),
         Look::Yard(worn) => ([0.66, 0.60, 0.44], 0.55 * worn),
     })
 }
@@ -145,7 +148,10 @@ fn shade(ground: &Ground, style: Style, x: f32, z: f32, metres: f32, step: f32) 
         Style::Satellite if green => {
             let lot = parcel(Vec2::new(x, z), ground.shape().land().seed);
             let color = mix(crop(lot.crop), [0.44, 0.47, 0.27], 0.25 + 0.3 * noise::value(x / 23.0, z / 23.0, 78));
-            let color = if lot.hedge && lot.edge < 2.2 { [0.20, 0.27, 0.13] } else { color };
+            // Entre las casas no se siembra.
+            let built = ground.town().is_some_and(|town| town.inside(Vec2::new(x, z), 14.0));
+            let color = if built { [0.45, 0.53, 0.27] } else { color };
+            let color = if !built && lot.hedge && lot.edge < 2.2 { [0.20, 0.27, 0.13] } else { color };
             mix(color, [0.40, 0.38, 0.33], smoothstep(0.32, 0.75, climb))
         }
         Style::Satellite => {
@@ -186,6 +192,8 @@ fn shade(ground: &Ground, style: Style, x: f32, z: f32, metres: f32, step: f32) 
             let seen = look.map_or(under, |(over, weight)| mix(under, over, weight));
             color = std::array::from_fn(|i| color[i] + 0.25 * seen[i]);
         }
+    } else if let Some(edge) = ground.shape().roads().distance(Vec2::new(x, z)) {
+        color = mix(color, ASPHALT, (0.5 - edge / metres).clamp(0.0, 1.0));
     }
     let [r, g, b] = color.map(|channel| (channel.clamp(0.0, 1.0) * 255.0) as u8);
     [r, g, b, 255]

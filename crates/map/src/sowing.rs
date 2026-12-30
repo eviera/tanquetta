@@ -247,7 +247,8 @@ pub fn sow(ground: &Ground, index: usize, clearings: &[(Vec2, f32)]) -> Vec<Spro
                 continue;
             }
             // En el pueblo no crece nada por su cuenta, ni sobre los caminos que llegan.
-            if ground.town().is_some_and(|town| town.inside(at, 16.0) || town.spot(at).mud.min(town.spot(at).paved) < 3.0) {
+            let near_road = ground.shape().roads().distance(at).is_some_and(|edge| edge < 3.0);
+            if near_road || ground.town().is_some_and(|town| town.inside(at, 16.0) || town.spot(at).mud < 3.0) {
                 continue;
             }
             let size = kind.scale.0 + (kind.scale.1 - kind.scale.0) * random(3).powi(2);

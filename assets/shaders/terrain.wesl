@@ -31,6 +31,8 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(109) var street_normal: texture_2d_array<f32>;
 // Trigo, tierra arada, pasto alto y setos.
 @group(constants::MATERIAL_BIND_GROUP) @binding(110) var fields: texture_2d<f32>;
+// Distancia a las carreteras, y barro de las manzanas verdes.
+@group(constants::MATERIAL_BIND_GROUP) @binding(113) var roads: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(111) var map_sampler: sampler;
 
 struct Place {
@@ -43,6 +45,8 @@ struct Place {
 // Los mismos que en `terrain.rs`.
 const REACH: f32 = 6.0;
 const FIELDS: f32 = 4000.0;
+const ROADS: f32 = 6000.0;
+const ROADSIDE: f32 = 12.0;
 
 const MUD: i32 = 0;
 const ASPHALT: i32 = 1;
@@ -147,8 +151,7 @@ fn over(under: Surface, layer: Layer, rough: f32, weight: f32) -> Surface {
 }
 
 // Las calles y los patios del pueblo, sobre el suelo que ya había.
-fn paint_town(ground: Surface, p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, distance_fade: f32) -> Surface {
-    let near = town_at(p);
+fn paint_town(ground: Surface, p: vec2<f32>, near: vec4<f32>, green: f32, dx: vec2<f32>, dy: vec2<f32>, distance_fade: f32) -> Surface {
     let rough_edge = (fbm(p / 1.7 + 7.0) - 0.5) * 2.4;
     let patches = fbm(p / 5.3 + 70.0);
     var out = ground;
@@ -161,6 +164,15 @@ fn paint_town(ground: Surface, p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, dista
     dry.color = mud.color * vec3(1.42, 1.34, 1.22);
     dry.tilt = mud.tilt * 0.6;
     out = over(out, dry, 0.95, worn * 0.86);
+
+    // Una manzana verde: pasto pisado, y barro donde se gastó.
+    let bare = smoothstep(0.52, 0.86, green + rough_edge * 0.10) * smoothstep(0.0, 0.4, green);
+    if bare > 0.0 {
+        var field = mud;
+        let wetness = smoothstep(0.42, 0.62, patches);
+        field.color = mud.color * mix(1.25, 0.70, wetness);
+        out = over(out, field, mix(0.92, 0.55, wetness), bare * 0.94);
+    }
 
     // Barro: dos huellas hondas a lo largo de la calle y charcos donde está más bajo.
     let mud_w = smoothstep(0.7, -0.6, near.x + rough_edge * 0.8);
@@ -272,9 +284,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let flat_tilt = mix(sand.tilt * 0.65, gravel.tilt * 1.1, gravel_w);
     let cliff_n = normalize(n + rock_n * mix(1.2, 0.6, distance_fade));
     var top = Surface(color, flat_tilt + vec2(furrows.x, -furrows.y), mix(mix(sand.ao, gravel.ao, gravel_w), rock_ao, rock_w), 0.94);
-    let in_town = (p.xz - place.corner) / max(place.span, 1.0);
-    if place.span > 0.0 && all(in_town > vec2(0.0)) && all(in_town < vec2(1.0)) {
-        top = paint_town(top, p.xz, dx, dy, distance_fade);
+    if place.span > 0.0 {
+        let on_map = p.xz / ROADS + 0.5;
+        // Más allá de la imagen no queda nada.
+        let far = max(abs(on_map.x - 0.5), abs(on_map.y - 0.5));
+        let road = textureSampleLevel(roads, map_sampler, on_map, 0.0).rg;
+        let in_town = (p.xz - place.corner) / place.span;
+        var near = vec4(REACH);
+        if all(in_town > vec2(0.0)) && all(in_town < vec2(1.0)) {
+            near = town_at(p.xz);
+        } else if far < 0.499 {
+            near.y = min(REACH, (road.r - 0.5) * 2.0 * ROADSIDE);
+        }
+        if any(near < vec4(REACH * 0.99)) || road.g > 0.0 {
+            top = paint_town(top, p.xz, near, road.g, dx, dy, distance_fade);
+        }
     }
     let flat_n = normalize(n + vec3(top.tilt.x, 0.0, -top.tilt.y));
 

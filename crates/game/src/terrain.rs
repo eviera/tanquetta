@@ -51,6 +51,9 @@ pub struct TerrainLayers {
     /// Qué hay sembrado en cada lote.
     #[texture(110)]
     fields: Option<Handle<Image>>,
+    /// Distancia a las carreteras, y cuánto barro tienen las manzanas verdes.
+    #[texture(113)]
+    roads: Option<Handle<Image>>,
     #[uniform(112)]
     place: Place,
 }
@@ -70,10 +73,15 @@ const REACH: f32 = 6.0;
 /// Lado de la imagen de los lotes, y los metros que cubre: bastante más que el mapa, para que las lomas de alrededor también tengan.
 const FIELDS: (usize, f32) = (2048, 4000.0);
 
+/// Lo mismo para las carreteras, que siguen por las lomas del horizonte.
+const ROADS: (usize, f32) = (2048, 6000.0);
+/// Distancia más grande a una carretera que entra en su imagen, en metros. También está en `terrain.wesl`.
+const ROADSIDE: f32 = 12.0;
+
 /// Una imagen de datos que no se repite.
-fn data_image(side: usize, pixels: Vec<u8>) -> Image {
+fn data_image(side: usize, pixels: Vec<u8>, format: TextureFormat) -> Image {
     let size = Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 };
-    let mut image = Image::new(size, TextureDimension::D2, pixels, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
+    let mut image = Image::new(size, TextureDimension::D2, pixels, format, RenderAssetUsages::RENDER_WORLD);
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
     image
 }
@@ -83,27 +91,49 @@ fn town_image(town: &Layout) -> (Place, Image) {
     let store = |distance: f32| ((distance / REACH * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
     let pixels = spots.iter().flat_map(|spot| [spot.mud, spot.paved, spot.square, spot.room].map(store)).collect();
     // Los puntos medidos caen en el centro de cada píxel.
-    (Place { corner: corner - 0.5, span: side as f32, green: 0.0 }, data_image(side, pixels))
+    (Place { corner: corner - 0.5, span: side as f32, green: 0.0 }, data_image(side, pixels, TextureFormat::Rgba8Unorm))
 }
 
 /// Trigo, tierra arada, pasto alto y setos, uno por canal.
-fn fields_image(seed: u32) -> Image {
+fn fields_image(seed: u32, town: Option<&Layout>) -> Image {
     let (side, span) = FIELDS;
     let row = |j: usize| {
         (0..side).flat_map(move |i| {
             let at = (Vec2::new(i as f32, j as f32) + 0.5) / side as f32 * span - span / 2.0;
+            // Entre las casas no se siembra.
+            if town.is_some_and(|town| town.inside(at, 14.0)) {
+                return [0; 4];
+            }
             let lot = parcel(at, seed);
             let kind = map::chart::kind(lot.crop);
             let sown = |wanted: usize| if kind == wanted { 255 } else { 0 };
             [sown(2), sown(3), sown(1), if lot.hedge { (255.0 * (1.0 - lot.edge / 4.0).clamp(0.0, 1.0)) as u8 } else { 0 }]
         })
     };
+    data_image(side, in_bands(side, row), TextureFormat::Rgba8Unorm)
+}
+
+/// Calcula las filas de una imagen entre todos los procesadores.
+fn in_bands<R: Iterator<Item = u8>>(side: usize, row: impl Fn(usize) -> R + Copy + Send + Sync) -> Vec<u8> {
     let bands = ComputeTaskPool::get().scope(|scope| {
         for band in 0..32 {
             scope.spawn(async move { (side * band / 32..side * (band + 1) / 32).flat_map(row).collect::<Vec<u8>>() });
         }
     });
-    data_image(side, bands.concat())
+    bands.concat()
+}
+
+fn roads_image(terrain: &Terrain, town: &Layout) -> Image {
+    let (side, span) = ROADS;
+    let row = |j: usize| {
+        (0..side).flat_map(move |i| {
+            let at = (Vec2::new(i as f32, j as f32) + 0.5) / side as f32 * span - span / 2.0;
+            let edge = terrain.shape().roads().distance(at).unwrap_or(ROADSIDE);
+            let green = if town.inside(at, 0.0) { town.green(at).map_or(0.0, |mud| 0.4 + 0.6 * mud) } else { 0.0 };
+            [edge / ROADSIDE * 0.5 + 0.5, green].map(|value| (value * 255.0).round().clamp(0.0, 255.0) as u8)
+        })
+    };
+    data_image(side, in_bands(side, row), TextureFormat::Rg8Unorm)
 }
 
 impl MaterialExtension for TerrainLayers {
@@ -294,7 +324,8 @@ fn spawn_terrain(
             street_color: town.is_some().then(|| color("street")),
             street_normal: town.is_some().then(|| normal("street")),
             town: town.map(|image| images.add(image)),
-            fields: green.then(|| images.add(fields_image(land.seed))),
+            roads: terrain.town().map(|town| images.add(roads_image(&terrain, town))),
+            fields: green.then(|| images.add(fields_image(land.seed, terrain.town()))),
             place: place.unwrap_or_default(),
         },
     });

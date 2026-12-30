@@ -77,9 +77,19 @@ pub struct Shape {
     colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
     pub place: Transform,
+    /// Para mirar de lejos: las paredes van sin huecos, con las ventanas pintadas encima, y se saltea lo que no llega a verse.
+    pub coarse: bool,
 }
 
+/// Lo más chico que se nota en una casa lejana, y lo que sobresale tan poco que alcanza con su cara de adelante, en metros.
+const SMALL: f32 = 0.11;
+const FLAT: f32 = 0.16;
+
 impl Shape {
+    pub fn new(coarse: bool) -> Self {
+        Self { coarse, ..default() }
+    }
+
     pub fn at(&mut self, place: Transform) -> &mut Self {
         self.place = place;
         self
@@ -120,6 +130,16 @@ impl Shape {
 
     /// Caja entre dos esquinas, sin la cara de abajo.
     pub fn block(&mut self, low: Vec3, high: Vec3, look: Paint) {
+        let size = high - low;
+        if self.coarse && size.x.min(size.y) < SMALL {
+            return;
+        }
+        if self.coarse && size.z < FLAT {
+            // Lo que iba hundido en un hueco queda apoyado sobre la pared.
+            let z = if (-0.4..0.02).contains(&high.z) { 0.02 } else { high.z };
+            let p = |x: f32, y: f32| Vec3::new(x, y, z);
+            return self.face(&[p(low.x, low.y), p(high.x, low.y), p(high.x, high.y), p(low.x, high.y)], look);
+        }
         let p = |x: bool, y: bool, z: bool| {
             Vec3::new(if x { high.x } else { low.x }, if y { high.y } else { low.y }, if z { high.z } else { low.z })
         };
@@ -140,6 +160,12 @@ impl Shape {
             [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(u, v)| at + side * u * half.x + other * v * half.y)
         };
         let (a, b) = (ring(from), ring(to));
+        if self.coarse {
+            if half.max_element() * 2.0 >= SMALL {
+                self.face(&[a[1], a[2], b[2], b[1]], look);
+            }
+            return;
+        }
         for i in 0..4 {
             let j = (i + 1) % 4;
             self.face(&[a[i], a[j], b[j], b[i]], look);
@@ -150,6 +176,10 @@ impl Shape {
 
     /// Un cuerpo de revolución alrededor de Y: pares de radio y altura, de abajo hacia arriba.
     pub fn lathe(&mut self, at: Vec3, profile: &[(f32, f32)], sides: usize, look: Paint) {
+        let sides = if self.coarse { sides.min(6) } else { sides };
+        if self.coarse && profile.iter().all(|(radius, _)| *radius < 2.0 * SMALL) {
+            return;
+        }
         let spoke = |k: usize| Vec2::from_angle(std::f32::consts::TAU * k as f32 / sides as f32);
         let span = look.stuff.span();
         for pair in profile.windows(2) {
@@ -188,6 +218,7 @@ pub struct Hole {
 
 /// Una pared rectangular con huecos. Se corta en franjas verticales y cada una se saltea lo que está abierto.
 pub fn wall(shape: &mut Shape, size: Vec2, holes: &[Hole], look: Paint) {
+    let holes = if shape.coarse { &[] } else { holes };
     let mut cuts: Vec<f32> = holes.iter().flat_map(|hole| [hole.low.x, hole.high.x]).chain([0.0, size.x]).collect();
     cuts.retain(|&x| (0.0..=size.x).contains(&x));
     cuts.sort_by(f32::total_cmp);
