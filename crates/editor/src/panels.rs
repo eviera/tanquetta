@@ -34,7 +34,7 @@ pub fn menu_bar(editor: &mut Editor, ui: &mut Ui) {
             ui.add_space(12.0);
             ui.menu_button(lang.of(("File", "Archivo")), |ui| {
                 if ui.add(Button::new(lang.of(("New", "Nuevo"))).shortcut_text(keys("N"))).clicked() {
-                    editor.request(&ctx, Request::New);
+                    editor.starting = true;
                 }
                 if ui.add(Button::new(lang.of(("Open…", "Abrir…"))).shortcut_text(keys("O"))).clicked() {
                     editor.request(&ctx, Request::Open);
@@ -239,7 +239,7 @@ pub fn tool_bar(editor: &mut Editor, ui: &mut Ui) {
                 };
                 group(ui, lang.of(("MAP", "MAPA")));
                 if icon_button(ui, Icon::New, false, true, lang.of(("New map", "Mapa nuevo"))).clicked() {
-                    editor.request(&ctx, Request::New);
+                    editor.starting = true;
                 }
                 if icon_button(ui, Icon::Open, false, true, lang.of(("Open a map", "Abrir un mapa"))).clicked() {
                     editor.request(&ctx, Request::Open);
@@ -866,6 +866,7 @@ pub fn dialogs(editor: &mut Editor, ctx: &Context) {
     if editor.help {
         help(editor, ctx);
     }
+    crate::start::show(editor, ctx);
     let Some(request) = editor.asking.clone() else { return };
     let mut answer = None;
     let modal = Modal::new(Id::unique("sin guardar")).show(ctx, |ui| {

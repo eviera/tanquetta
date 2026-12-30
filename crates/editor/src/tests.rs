@@ -5,11 +5,12 @@ use eframe::egui::{
     Context, CursorGrab, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2,
     ViewportCommand, pos2, vec2,
 };
-use map::{Map, Model, Motion, SIZE, Skill, Who};
+use map::{Climate, Ground, Map, Model, Motion, SIZE, Skill, Who};
 
 use crate::{
     canvas::{handle, label_place, town_handles},
     editor::{Card, Editor, Measure, Request, Tool, file_name},
+    start::Setting,
     theme,
     view::{View, bearing, coordinates, square},
 };
@@ -328,6 +329,48 @@ fn squares_and_coordinates() {
     assert_eq!(file_name("¿?"), "map");
 }
 
+/// Cada lugar deja el mapa listo para jugar, y el jugador del pueblo aparece en una carretera, mirando hacia las casas.
+#[test]
+fn a_new_map_starts_somewhere() {
+    let mut bench = Bench::new();
+    let ctx = bench.ctx.clone();
+    for (key, setting) in [Key::Num1, Key::Num2, Key::Num3].into_iter().zip(Setting::ALL) {
+        for _ in 0..3 {
+            bench.key(Key::N, Modifiers::COMMAND);
+            bench.key(key, Modifiers::NONE);
+            assert!(!bench.editor.starting && !bench.editor.changed(), "un mapa recién creado no tiene nada que guardar");
+            let map = &bench.editor.map;
+            assert_eq!(map.land.climate == Climate::Countryside, setting != Setting::Desert);
+            assert_eq!((map.land.town.is_some(), map.sky.climate), (setting == Setting::Town, map.land.climate));
+            let ground = Ground::new(&map.land);
+            // Lo único que falta es a quién enfrentar.
+            assert!(map.problems(&ground).iter().all(|problem| problem.who.is_none()));
+            if let Some(town) = ground.town() {
+                let at = map.player.position();
+                let road = ground.shape().roads().distance(at).unwrap();
+                assert!(road < -4.0 && !town.inside(at, 60.0), "{at} está a {road} m de la carretera");
+                let turn =
+                    (bearing(vec2(at.x, at.y), town.town.at.into()) - map.player.heading + 180.0).rem_euclid(360.0) - 180.0;
+                assert!(turn.abs() < 75.0, "mira para otro lado: {turn}°");
+            }
+        }
+    }
+
+    // Con cambios sin guardar pregunta recién al elegir. Si se cancela, no se pierde nada.
+    bench.editor.map.name = "Con cambios".into();
+    let before = bench.editor.map.clone();
+    bench.key(Key::N, Modifiers::COMMAND);
+    bench.key(Key::Escape, Modifiers::NONE);
+    assert!(!bench.editor.starting && bench.editor.asking.is_none() && bench.editor.map == before);
+    bench.key(Key::N, Modifiers::COMMAND);
+    bench.key(Key::Num2, Modifiers::NONE);
+    assert_eq!(bench.editor.asking, Some(Request::New(Setting::Town)));
+    assert!(bench.editor.map == before);
+    bench.editor.fulfil(&ctx, Request::New(Setting::Town));
+    bench.frame(vec![]);
+    assert!(!bench.editor.starting && bench.editor.map.land.town.is_some());
+}
+
 /// Todo se dibuja en los dos idiomas, y el elegido llega a los nombres y a los avisos.
 #[test]
 fn the_language_changes_on_the_spot() {
@@ -342,7 +385,9 @@ fn the_language_changes_on_the_spot() {
     std::fs::remove_file(file).unwrap();
     for lang in Lang::ALL {
         bench.editor.lang = lang;
-        bench.editor.fulfil(&ctx, Request::New);
+        bench.key(Key::N, Modifiers::COMMAND);
+        assert!(bench.editor.starting);
+        bench.editor.fulfil(&ctx, Request::New(Setting::Desert));
         assert_eq!(bench.editor.map.name, lang.of(map::UNTITLED));
         let at = bench.at(0.0, 0.0);
         bench.editor.open_card(Card::Unit(Who::Player), at);

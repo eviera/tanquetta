@@ -13,6 +13,7 @@ path = "src/main.rs"
 common = { path = "../common" }
 eframe = "0.38.1"
 map = { path = "../map" }
+png = "0.18.1"
 # Ventanas de abrir y guardar del sistema.
 rfd = "0.18.0"
 

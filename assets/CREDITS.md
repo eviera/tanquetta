@@ -67,6 +67,7 @@ cargador están en su mayor parte sintetizados en ese script.
   `tools/textures/build_hud_icons.py`. CC0.
 - Miras (`textures/hud/sight_*`): dibujadas para el juego con `tools/textures/build_sight.py`. CC0. Fuentes en el script; la del
   Sherman reproduce la retícula del manual TM 9-759 del ejército de Estados Unidos, de dominio público. La del Abrams es una reconstrucción.
+- Fotos del editor para empezar un mapa (`textures/editor/*`): capturas del propio juego, recortadas.
 - Presentación (`textures/menu/*`): el fondo es una captura del propio juego, retocada con `tools/textures/build_title.py`; usa el
   modelo del Panzer II de vmatthew (CC-BY 4.0, ver arriba). El mouse lo dibuja `tools/textures/build_controls.py`. CC0.
   Las letras se dibujaron con [UnifrakturCook](https://fonts.google.com/specimen/UnifrakturCook) y

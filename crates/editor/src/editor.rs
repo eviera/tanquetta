@@ -13,6 +13,7 @@ use map::{EDGE, Ground, Land, Map, Model, Motion, Skill, Town, Unit, Who};
 use crate::{
     canvas::{Gesture, Painted},
     relief::{Field, Style, Workshop},
+    start::{Pictures, Setting},
     trackpad::Trackpad,
     view::{View, bearing},
 };
@@ -53,7 +54,7 @@ pub enum Card {
 /// Lo que se pidió hacer y puede perder cambios sin guardar.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-    New,
+    New(Setting),
     Open,
     OpenFile(PathBuf),
     OpenDemo,
@@ -112,6 +113,9 @@ pub struct Editor {
     /// Pedido que espera la respuesta sobre los cambios sin guardar.
     pub asking: Option<Request>,
     pub help: bool,
+    /// La ventanita para elegir de dónde es un mapa nuevo, y sus fotos.
+    pub starting: bool,
+    pub pictures: Pictures,
     /// Cierra sin preguntar.
     pub leaving: bool,
     title: String,
@@ -154,6 +158,8 @@ impl Editor {
             notice: None,
             asking: None,
             help: false,
+            starting: false,
+            pictures: Pictures::default(),
             leaving: false,
             title: String::new(),
             game: None,
@@ -330,12 +336,14 @@ impl Editor {
     pub fn fulfil(&mut self, ctx: &Context, request: Request) {
         self.asking = None;
         match request {
-            Request::New => {
+            Request::New(setting) => {
+                self.starting = false;
                 let mut map = Map::new(0);
                 map.name = self.lang.of(map::UNTITLED).into();
                 map.land = Land { rocks: self.map.land.rocks, plants: self.map.land.plants, ..map.land };
                 self.replace(map, None);
                 self.generate();
+                setting.apply(&mut self.map);
                 // Un mapa recién creado no tiene nada que perder.
                 (self.saved, self.stable) = (self.map.clone(), self.map.clone());
             }
@@ -526,7 +534,7 @@ impl Editor {
     }
 
     fn shortcuts(&mut self, ctx: &Context) {
-        if self.asking.is_some() {
+        if self.asking.is_some() || self.starting {
             return;
         }
         let pressed =
@@ -546,7 +554,7 @@ impl Editor {
             self.request(ctx, Request::Quit);
         }
         if pressed(command, Key::N) {
-            self.request(ctx, Request::New);
+            self.starting = true;
         }
         if ctx.egui_wants_keyboard_input() {
             return;

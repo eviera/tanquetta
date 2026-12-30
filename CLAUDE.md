@@ -538,6 +538,9 @@ No usar Ctrl + flechas ni Cmd: macOS los reserva para el sistema.
   esquina suroeste (`view.rs`).
 - El jugador y los enemigos pueden ser cualquier `Model`: se elige en el panel, en la ficha de cada tanque o con clic derecho. Los modelos y cuánta munición llevan están en `units.ron`;
   el reparto de la del Sherman es `ESTIMADO`. Con 100 % de daño un enemigo aparece como carcasa. Sin tiros de cañón, no explota.
+- **Mapa nuevo** (`start.rs`, pedido de Emi): una ventanita con una foto de cada lugar (`Setting`: desierto, pueblo de la Segunda Guerra, campo
+  verde). Es solo el punto de partida: un mapa no guarda de qué tipo es, sino su `climate` y su `town`, que se cambian en el panel. Un lugar
+  nuevo se agrega ahí, con su foto en `textures/editor/` (capturas del juego, 640 × 320).
 - `editor.rs` lleva el estado y la historia para deshacer; `canvas.rs`, el mapa y el mouse; `relief.rs`, el fondo; `panels.rs`, el resto.
   Las pruebas manejan el editor entero con un mouse simulado. No llamar a `ctx` dentro de `input(|…|)`: egui se traba.
 - **Tres dedos en el pad** (`trackpad.rs`, pedido de Emi; solo en la Mac): hacia arriba acerca y hacia abajo aleja, con cualquier herramienta y

@@ -8,6 +8,7 @@ mod editor;
 mod panels;
 mod relief;
 mod sky;
+mod start;
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -62,6 +63,7 @@ impl eframe::App for App {
 
 /// Opciones de las capturas: `--style relieve|satelite|pendientes`, `--look este,sur,escala`, `--select n` (0 es el jugador),
 /// `--card n` abre la ficha de un tanque, `--measure x,z,x,z` y `--ring x,z,radio`, `--seed n` genera otro terreno, `--sky hora,nubes`, `--help-card`,
+/// `--new` abre la ventanita del mapa nuevo,
 /// `--save archivo` guarda el mapa, `--play` abre el juego y `--lang en|es` elige el idioma.
 fn scripted(editor: &mut Editor, ctx: &egui::Context) {
     let args: Vec<String> = std::env::args().collect();
@@ -107,6 +109,7 @@ fn scripted(editor: &mut Editor, ctx: &egui::Context) {
     if args.iter().any(|arg| arg == "--play") {
         editor.play(ctx);
     }
+    editor.starting = args.iter().any(|arg| arg == "--new");
     editor.help = args.iter().any(|arg| arg == "--help-card");
 }
 
