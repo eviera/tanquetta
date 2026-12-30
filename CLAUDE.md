@@ -4,7 +4,7 @@ Juego de tanques en 3D (Segunda Guerra Mundial y posteriores), en Rust, en la l�
 pero con la **balística y el blindaje simulados en serio**. Tiene que correr bien en macOS (M5 Pro) y en
 Windows (RTX 3090).
 
-**Estado: fases 0 a 8, el pueblo (fase 11) y el Tiger aprobados por Emi; falta que apruebe a los enemigos que disparan, el pueblo agrandado, con carreteras, y el comandante que canta los blancos.** Se juega de principio a fin: dos Sherman
+**Estado: fases 0 a 8, el pueblo (fase 11), el Tiger y el comandante aprobados por Emi; falta que apruebe a los enemigos que disparan y el pueblo agrandado, con carreteras.** Se juega de principio a fin: dos Sherman
 pasean y dos están quietos, si te descubren te tiran, y se gana al dejar fuera de combate a los cuatro o se pierde si te destruyen. Actualizar este párrafo y las casillas de la sección 10 al avanzar.
 
 ## 1. Reglas de trabajo
