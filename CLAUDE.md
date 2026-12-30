@@ -390,7 +390,7 @@ Tiene 10 y 3 aumentos, que se cambian con los botones de la distancia o con C y 
 **Binoculares** (`binoculars.rs`, pedido de Emi): B, o mantener LB. Son del comandante: se mira para cualquier lado y el cañón sigue apuntando a
 donde estaba. Mientras tanto no se tira. Al ponérselos **miran para donde el comandante acaba de cantar** (`Commander::pointing`, hasta 12 s
 después y una sola vez); si no, para donde se apuntaba. Al bajarlos, la cámara queda en lo que se miraba; si se pide la mira, la torreta gira
-hacia ahí. El aumento es variable, de 4 a 12 (a 20 en el Abrams), y se recuerda: es una licencia pedida por Emi, los reales eran fijos,
+hacia ahí. El aumento es variable, de 4 a 12 (a 20 en el Abrams), y se recuerda; C o R3 recorren cuatro niveles (`next_level`): es una licencia pedida por Emi, los reales eran fijos,
 de 6 aumentos y unos 8,5° de campo. La escala está en milésimas: un Sherman de frente que ocupa 3 está a unos 900 m. El Abrams tiene láser.
 Lo que dependa de estar mirando por un ocular usa `Eyepiece::up`.
 
@@ -416,7 +416,7 @@ Recorrerlos no toca el cargador hasta que el jugador se detiene en uno; pasar a 
 | Recargar | R | X |
 | Distancia de la mira (Panzer II, Tiger) o aumento (Abrams, binoculares) | Rueda, o Z / X | Cruceta ↑ ↓ |
 | Frenar | Tecla contraria a la marcha (S si avanza); si se mantiene, retrocede | Stick izquierdo, igual |
-| Cámara a su posición original; por la mira, aumento (Tiger y Abrams) | C | R3 |
+| Cámara a su posición original; por la mira (Tiger y Abrams) y los binoculares, aumento | C | R3 |
 | Enderezar el tanque | Retroceso | Vista |
 | Empezar de nuevo | F5; tras ganar, Enter | Mantener Menú 1 s; tras ganar, un toque |
 | Ayuda / formas de choque / nivel gráfico | H / F3 / G | – |

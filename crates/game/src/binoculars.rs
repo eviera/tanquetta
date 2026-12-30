@@ -78,6 +78,14 @@ impl BinocularsSpec {
     fn field(&self, zoom: f32) -> f32 {
         self.apparent / zoom
     }
+
+    /// El nivel que sigue a un aumento; después del último, el primero. Son el menor, el de siempre, uno intermedio y el mayor.
+    fn next_level(&self, zoom: f32) -> f32 {
+        let (closest, farthest) = self.zoom;
+        let levels = [closest, self.usual, (self.usual * farthest).sqrt().round(), farthest];
+        // Con la rueda se queda en cualquier lado: el que está casi encima no cuenta.
+        levels.into_iter().find(|&level| level > zoom * 1.04).unwrap_or(closest)
+    }
 }
 
 /// Si se está mirando por la mira o por los binoculares.
@@ -176,6 +184,9 @@ pub fn look_through(
     let Ok((Tank(spec), place, velocity)) = player.single() else { return };
     let (closest, farthest) = spec.binoculars.zoom;
     binoculars.wanted = (binoculars.wanted * STEP.powi(input.range)).clamp(closest, farthest);
+    if input.recenter {
+        binoculars.wanted = spec.binoculars.next_level(binoculars.wanted);
+    }
     let dt = time.delta_secs();
     let ease = 1.0 - (-dt * 14.0).exp();
     binoculars.zoom += (binoculars.wanted - binoculars.zoom) * ease;
@@ -346,9 +357,9 @@ mod tests {
 
     /// Repite un pedido tantos cuadros.
     fn press(app: &mut App, input: CameraInput, frames: usize) {
-        let CameraInput { look, sight, binoculars, range, .. } = input;
+        let CameraInput { look, sight, binoculars, range, recenter, .. } = input;
         for _ in 0..frames {
-            app.insert_resource(CameraInput { look, sight, binoculars, range, ..default() });
+            app.insert_resource(CameraInput { look, sight, binoculars, range, recenter, ..default() });
             app.update();
         }
         app.insert_resource(CameraInput::default());
@@ -405,6 +416,22 @@ mod tests {
         assert!((app.world().resource::<Binoculars>().zoom - spec.zoom.1).abs() < 0.01);
         press(&mut app, CameraInput { range: -1, ..default() }, 60);
         assert!((app.world().resource::<Binoculars>().wanted - spec.zoom.0).abs() < 0.01);
+    }
+
+    /// Apretar el stick derecho recorre los niveles y vuelve a empezar, también desde uno puesto con la rueda.
+    #[test]
+    fn pressing_the_stick_goes_through_the_zoom_levels() {
+        let (mut app, _, _) = setup();
+        press(&mut app, toggle(), 1);
+        let click = |app: &mut App| {
+            press(app, CameraInput { recenter: true, ..default() }, 1);
+            app.world().resource::<Binoculars>().wanted
+        };
+        assert_eq!([(); 5].map(|()| click(&mut app)), [8.0, 12.0, 4.0, 6.0, 8.0]);
+        press(&mut app, CameraInput { range: -1, ..default() }, 1);
+        assert_eq!(click(&mut app), 8.0);
+        let abrams = &TankSpec::m1a2().binoculars;
+        assert_eq!([4.0, 7.0, 12.0, 20.0].map(|zoom| abrams.next_level(zoom)), [7.0, 12.0, 20.0, 4.0]);
     }
 
     /// De los binoculares a la mira: se bajan y el artillero lleva el cañón a lo que se miraba. Y al revés, también se puede.

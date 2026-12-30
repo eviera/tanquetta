@@ -169,7 +169,7 @@ const NOTES: [(Topic, &[(Pair, Pair)]); 7] = [
         Topic::View,
         &[
             (("Mouse or arrows", "Mouse o flechas"), ("look around and aim", "girar la cámara y apuntar")),
-            (same("C"), ("camera back in place", "cámara a su lugar")),
+            (same("C"), ("camera back in place, or zoom", "cámara a su lugar, o aumento")),
         ],
     ),
     (
@@ -259,7 +259,7 @@ const CALLOUTS: [Callout; 11] = [
     callout("pad_rb", Trigger::Pad(GamepadButton::RightTrigger), Topic::Fire, true, 194.0, ("RB   Machine gun", "RB   Ametralladora"), ("without selecting it", "sin tener que elegirla")),
     callout("pad_a", Trigger::Pad(GamepadButton::South), Topic::Map, true, 465.0, ("Commander", "Comandante"), ("ask what he sees", "preguntarle qué ve")),
     callout("pad_x", Trigger::Pad(GamepadButton::West), Topic::Ammo, true, 574.0, ("Reload", "Recargar"), same("")),
-    callout("pad_right_stick", Trigger::RightStick, Topic::View, true, 650.0, ("Camera and turret", "Cámara y torreta"), ("press it: camera back in place,\nor zoom through the gunsight", "apretarlo: cámara a su lugar,\no aumento por la mira")),
+    callout("pad_right_stick", Trigger::RightStick, Topic::View, true, 650.0, ("Camera and turret", "Cámara y torreta"), ("press it: camera back in place;\ngunsight and binoculars: zoom", "apretarlo: cámara a su lugar;\nmira y binoculares: aumento")),
 ];
 
 /// Ancho del diseño: lo que entra en la pantalla más angosta.

@@ -49,7 +49,7 @@ Machine gun, without selecting it: F / RB
 Gunsight: right click or Q / LT (on and off)     Range (Panzer II, Tiger) or zoom (Abrams): wheel or Z / X, D-pad ↑ ↓
 Binoculars: B / hold LB     Zoom: wheel or Z / X, D-pad ↑ ↓     They look where the commander has just called
 White dot: where you want to aim. Circle: where the shot will land
-Camera back in place: C / press the right stick     Through the gunsight (Tiger, Abrams): zoom
+Camera back in place: C / press the right stick     Through the gunsight (Tiger, Abrams) or binoculars: zoom
 Set upright if you roll over: Backspace / View button     Restart: F5 / hold Menu
 Minimap: M / hold D-pad ↑     Radar: N / hold D-pad ↓     (on and off; not through the gunsight)
 Ask the commander what he sees: T / A
@@ -64,7 +64,7 @@ Ametralladora sin elegirla: F / RB
 Mira: L2 o clic derecho o Q (entrar y salir)     Distancia (Panzer II, Tiger) o aumento (Abrams): cruceta ↑ ↓, rueda o Z / X
 Binoculares: B / mantener LB     Aumento: rueda o Z / X, cruceta ↑ ↓     Miran para donde el comandante acaba de cantar
 Punto blanco: a dónde querés apuntar. Círculo: dónde pega el tiro
-Cámara a su lugar: C / apretar stick derecho     Por la mira (Tiger, Abrams): aumento
+Cámara a su lugar: C / apretar stick derecho     Por la mira (Tiger, Abrams) o los binoculares: aumento
 Enderezar si volcaste: Retroceso / botón Vista     Empezar de nuevo: F5 / mantener Menú
 Minimapa: M / mantener cruceta ↑     Radar: N / mantener cruceta ↓     (prender y apagar; no por la mira)
 Preguntarle al comandante qué ve: T / A
